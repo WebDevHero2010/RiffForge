@@ -60,6 +60,18 @@ struct Unit : juce::Component
     void paint (juce::Graphics& g) override
     {
         auto r = getLocalBounds().toFloat().reduced (0.5f);
+        if (Theme::modern())
+        {
+            if (amp) g.setGradientFill (juce::ColourGradient (juce::Colour (0xff2a2520), 0, r.getY(), juce::Colour (0xff1d1a17), 0, r.getBottom(), false));
+            else g.setColour (Theme::panel);
+            g.fillRoundedRectangle (r, 12);
+            g.setColour (amp ? juce::Colour (0xff4a3d2c) : Theme::line2); g.drawRoundedRectangle (r, 12, 1);
+            g.setColour (amp ? juce::Colour (0xffffcf70) : Theme::muted);
+            g.setFont (juce::FontOptions (11.5f, juce::Font::bold).withKerningFactor (0.08f));
+            g.drawText (title.toUpperCase(), 16, 6, getWidth() - 70, 18, juce::Justification::centredLeft);
+            if (! led.getToggleState()) { g.setColour (Theme::bg.withAlpha (0.45f)); g.fillRoundedRectangle (r.withTrimmedTop (28), 12); }
+            return;
+        }
         g.setColour (juce::Colours::black.withAlpha (0.6f)); g.fillRoundedRectangle (r.translated (0, 2), 6);
         if (amp) g.setGradientFill (juce::ColourGradient (juce::Colour (0xffc8231b), 0, r.getY(), juce::Colour (0xff6e0d08), 0, r.getBottom(), false));
         else g.setGradientFill (juce::ColourGradient (juce::Colour (0xff2c2b2a), 0, r.getY(), juce::Colour (0xff121212), 0, r.getBottom(), false));
@@ -552,6 +564,29 @@ void DrumPanel::paint (juce::Graphics& g)
 {
     paintPresetColumn (g, colTex, getLocalBounds().removeFromLeft (150), "DRUM PRESETS");
     auto f = faceplate().toFloat();
+    const bool md = Theme::modern();
+    if (md)
+    {
+        g.setColour (Theme::panel); g.fillRoundedRectangle (f, 12);
+        g.setColour (Theme::line2); g.drawRoundedRectangle (f, 12, 1);
+        g.setColour (Theme::muted); g.setFont (juce::FontOptions (11.0f, juce::Font::bold).withKerningFactor (0.15f));
+        auto lab = [&] (juce::Component& c, const char* t) { g.drawText (t, c.getBounds().translated (0, -18).withHeight (16), juce::Justification::centredLeft); };
+        lab (style, "STYLE"); lab (unit, "FEEL");
+        g.drawText ("ON", enabled.getBounds().translated (0, -14), juce::Justification::centred);
+        auto sc = screen().toFloat();
+        g.setColour (Theme::screen); g.fillRoundedRectangle (sc, 8);
+        g.setColour (Theme::line); g.drawRoundedRectangle (sc, 8, 1);
+        auto in = sc.reduced (10);
+        const auto& d = st.riff().drums;
+        g.setColour (Theme::accent); g.setFont (juce::FontOptions (20.0f, juce::Font::bold));
+        g.drawText (d.enabled ? d.style : juce::String ("Drums off"), in.removeFromTop (in.getHeight() * 0.55f), juce::Justification::bottomLeft);
+        g.setColour (Theme::muted); g.setFont (juce::FontOptions (12.0f));
+        g.drawText ("Riff \"" + st.riff().name + "\"   " + juce::String (st.riff().bars) + " bars   " + juce::String (st.project.bpm) + " BPM   "
+                    + juce::String (st.project.beatsPerBar) + "/4", in, juce::Justification::topLeft);
+        auto gb = grid.getBounds().toFloat().expanded (6, 6);
+        g.setColour (Theme::screen); g.fillRoundedRectangle (gb, 8);
+        return;
+    }
     g.setColour (juce::Colours::black.withAlpha (0.6f)); g.fillRoundedRectangle (f.translated (0, 2), 6);
     g.setGradientFill (juce::ColourGradient (juce::Colour (0xffd2281f), 0, f.getY(), juce::Colour (0xff7a0f09), 0, f.getBottom(), false));
     g.fillRoundedRectangle (f, 6);
@@ -647,10 +682,11 @@ void DrumPanel::Grid::paint (juce::Graphics& g)
         {
             auto cell = juce::Rectangle<float> ((float) area.getX() + i * colW, y, colW, rowH).reduced (1.5f);
             const int v = d.pattern[(size_t) l][(size_t) i];
-            if (v) { Skin::led (g, cell.reduced (1), true, v == 2 ? Theme::rec : juce::Colour (0xffff8a3d)); }
+            if (v && Theme::modern()) { g.setColour (v == 2 ? Theme::accent : juce::Colour (0xffb37a14)); g.fillRoundedRectangle (cell, 4); }
+            else if (v) { Skin::led (g, cell.reduced (1), true, v == 2 ? Theme::rec : juce::Colour (0xffff8a3d)); }
             else
             {
-                g.setColour (i % 4 == 0 ? juce::Colour (0xff2c3044) : juce::Colour (0xff22263a));
+                g.setColour (Theme::modern() ? (i % 4 == 0 ? juce::Colour (0xff313139) : juce::Colour (0xff2a2a30)) : (i % 4 == 0 ? juce::Colour (0xff2c3044) : juce::Colour (0xff22263a)));
                 g.fillRoundedRectangle (cell, 2);
             }
             if (i == playStep) { g.setColour (juce::Colours::white); g.drawRoundedRectangle (cell, 2, 1.5f); }

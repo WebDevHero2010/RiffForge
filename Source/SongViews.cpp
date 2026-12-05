@@ -10,7 +10,32 @@ void RoundButton::paintButton (juce::Graphics& g, bool over, bool down)
     auto b = getLocalBounds().toFloat();
     const float d = juce::jmin (b.getWidth(), b.getHeight()) - 2;
     auto c = b.withSizeKeepingCentre (d, d);
-    const bool on = getToggleState();
+    bool on = getToggleState();
+    if (Theme::modern())
+    {
+        auto sq = c.reduced (d * 0.08f);
+        const bool outlineOnly = on && icon == stop;   // "stopped" is a resting state: keep it quiet
+        const auto onCol = icon == stop ? Theme::accent : icon == record ? Theme::rec : Theme::ok;
+        auto fill = (on && ! outlineOnly) ? onCol : (over ? juce::Colour (0xff2a2a30) : Theme::panel2);
+        if (down) fill = fill.brighter (0.1f);
+        g.setColour (fill); g.fillRoundedRectangle (sq, 8);
+        g.setColour (on ? onCol : Theme::line2); g.drawRoundedRectangle (sq, 8, outlineOnly ? 1.5f : 1.0f);
+        if (outlineOnly) on = false;
+        const auto ct = sq.getCentre(); const float z = sq.getWidth() * 0.2f;
+        juce::Path q;
+        switch (icon)
+        {
+            case play:    q.addTriangle (ct.x - z * 0.8f, ct.y - z, ct.x - z * 0.8f, ct.y + z, ct.x + z * 1.1f, ct.y); break;
+            case pause:   q.addRectangle (ct.x - z * 0.8f, ct.y - z, z * 0.6f, z * 2); q.addRectangle (ct.x + z * 0.2f, ct.y - z, z * 0.6f, z * 2); break;
+            case stop:    q.addRoundedRectangle (ct.x - z * 0.85f, ct.y - z * 0.85f, z * 1.7f, z * 1.7f, 2); break;
+            case record:  q.addEllipse (ct.x - z, ct.y - z, z * 2, z * 2); break;
+            case rewind:  q.addTriangle (ct.x, ct.y - z * 0.8f, ct.x, ct.y + z * 0.8f, ct.x - z * 1.1f, ct.y); q.addTriangle (ct.x + z * 1.1f, ct.y - z * 0.8f, ct.x + z * 1.1f, ct.y + z * 0.8f, ct.x, ct.y); break;
+            case forward: q.addTriangle (ct.x, ct.y - z * 0.8f, ct.x, ct.y + z * 0.8f, ct.x + z * 1.1f, ct.y); q.addTriangle (ct.x - z * 1.1f, ct.y - z * 0.8f, ct.x - z * 1.1f, ct.y + z * 0.8f, ct.x, ct.y); break;
+        }
+        g.setColour (icon == record ? (on ? juce::Colours::white : Theme::rec) : (on ? juce::Colour (0xff111111) : Theme::text));
+        g.fillPath (q);
+        return;
+    }
     // glow ring
     if (on)
     {
@@ -100,10 +125,10 @@ void SongTimeline::setPlayhead (double s) { if (std::abs (s - playSec) > 1e-3) {
 void SongTimeline::paint (juce::Graphics& g)
 {
     auto r = getLocalBounds().toFloat();
-    g.setColour (juce::Colour (0xff07080c)); g.fillRoundedRectangle (r, 4);
+    g.setColour (Theme::screen); g.fillRoundedRectangle (r, 4);
     // ruler
     auto ruler = r.reduced (6, 4).withHeight (kRulerH);
-    g.setColour (juce::Colour (0xffe9e6df)); g.fillRect (ruler);
+    g.setColour (Theme::rulerBg); g.fillRect (ruler);
     const double pps = pixelsPerSecond();
     double step = 1;
     for (double c : { 0.5, 1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0 }) { step = c; if (c * pps >= 72) break; }
@@ -111,18 +136,18 @@ void SongTimeline::paint (juce::Graphics& g)
     for (double t = 0; ruler.getX() + t * pps < ruler.getRight(); t += step)
     {
         const float x = ruler.getX() + (float) (t * pps);
-        g.setColour (juce::Colour (0xff1a1a1a)); g.fillRect (x, ruler.getY(), 1.0f, ruler.getHeight());
+        g.setColour (Theme::rulerInk); g.fillRect (x, ruler.getY(), 1.0f, ruler.getHeight());
         const int m = (int) t / 60; const double sec = std::fmod (t, 60.0);
         g.drawText (juce::String (m).paddedLeft ('0', 2) + ":" + juce::String (sec, 1).paddedLeft ('0', 4), juce::Rectangle<float> (x + 3, ruler.getY(), 70, ruler.getHeight()), juce::Justification::centredLeft);
         for (int k = 1; k < 4; ++k) g.fillRect (x + (float) (k * step * pps / 4), ruler.getBottom() - 4, 1.0f, 4.0f);
     }
     // track
     auto track = trackArea();
-    g.setColour (juce::Colour (0xff111420)); g.fillRect (track);
+    g.setColour (Theme::trackBg); g.fillRect (track);
     auto rects = blockRects();
     if (rects.empty())
     {
-        g.setColour (Theme::lcd);
+        g.setColour (Theme::modern() ? Theme::muted : Theme::lcd);
         g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
         g.drawText ("Drag Riffs Here To Build A Song", track.reduced (10, 0), juce::Justification::centredLeft);
     }
@@ -142,7 +167,7 @@ void SongTimeline::paint (juce::Graphics& g)
             g.setColour (juce::Colours::black.withAlpha (0.35f));
             for (float y = rc.getY() + 3; y < rc.getBottom() - 3; y += 4) g.fillRect (x, y, 1.0f, 2.0f);
         }
-        g.setColour (juce::Colour (0xff111111));
+        g.setColour (Theme::blockText);
         g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
         juce::String label = rf ? rf->name : "?";
         if (b.repeats > 1) label << "  x" << b.repeats;
@@ -151,7 +176,7 @@ void SongTimeline::paint (juce::Graphics& g)
     if (insertAt >= 0)
     {
         const float x = insertAt < (int) rects.size() ? rects[(size_t) insertAt].getX() : (rects.empty() ? track.getX() : rects.back().getRight());
-        g.setColour (Theme::lcd); g.fillRect (x - 1.5f, track.getY() - 2, 3.0f, track.getHeight() + 4);
+        g.setColour (Theme::modern() ? Theme::accent : Theme::lcd); g.fillRect (x - 1.5f, track.getY() - 2, 3.0f, track.getHeight() + 4);
     }
     if (playSec >= 0)
     {
@@ -275,7 +300,8 @@ int RiffGrid::indexAt (juce::Point<float> p) const
 void RiffGrid::paint (juce::Graphics& g)
 {
     auto r = getLocalBounds().toFloat();
-    g.setColour (juce::Colour (0xff07080c)); g.fillRoundedRectangle (r, 4);
+    g.setColour (Theme::screen); g.fillRoundedRectangle (r, 4);
+    const bool md = Theme::modern();
     for (int vi = 0; vi < cols * rows; ++vi)
     {
         const int idx = rowOffset * cols + vi;
@@ -284,8 +310,10 @@ void RiffGrid::paint (juce::Graphics& g)
         const bool has = idx < (int) st.project.riffs.size();
         if (! has)
         {
-            g.setColour (juce::Colour (0xfff1efe9).withAlpha (0.92f)); g.fillRect (cell);
-            g.setColour (col); g.drawRect (cell, 1.5f);
+            g.setColour (Theme::cellEmpty.withAlpha (md ? 1.0f : 0.92f));
+            if (md) g.fillRoundedRectangle (cell, 4); else g.fillRect (cell);
+            g.setColour (md ? col.withAlpha (0.35f) : col);
+            if (md) g.drawRoundedRectangle (cell, 4, 1.0f); else g.drawRect (cell, 1.5f);
             continue;
         }
         const auto& rf = st.project.riffs[(size_t) idx];
@@ -295,7 +323,7 @@ void RiffGrid::paint (juce::Graphics& g)
             g.setGradientFill (juce::ColourGradient (col.brighter (0.15f), 0, cell.getY(), col.darker (0.25f), 0, cell.getBottom(), false));
             g.fillRect (cell);
         }
-        else { g.setColour (juce::Colour (0xfffbfaf6)); g.fillRect (cell); }
+        else { g.setColour (Theme::cellFill); g.fillRect (cell); }
         g.setColour (isLive ? Theme::ok : col.darker (sel ? 0.5f : 0.0f));
         g.drawRect (cell, isLive ? 2.5f : 1.5f);
         // little layers icon: one dot per recorded track
@@ -307,7 +335,7 @@ void RiffGrid::paint (juce::Graphics& g)
             g.setColour (on ? Theme::trackColour (t) : juce::Colour (0xff3a3a3a));
             g.fillRect (icon.getX() + 2 + (t % 2) * (icon.getWidth() / 2 - 1), icon.getY() + 2 + (t / 2) * ((icon.getHeight() - 4) / 4), icon.getWidth() / 2 - 3, (icon.getHeight() - 4) / 4 - 1);
         }
-        g.setColour (juce::Colour (0xff141414));
+        g.setColour (sel ? juce::Colour (0xff141414) : Theme::cellText);
         g.setFont (juce::FontOptions (12.5f, sel ? juce::Font::bold : juce::Font::plain));
         g.drawFittedText (rf.name, cell.reduced (4, 0).toNearestInt(), juce::Justification::centred, 1, 0.8f);
         if (isLive) Skin::led (g, juce::Rectangle<float> (6, 6).withCentre ({ cell.getRight() - 7, cell.getY() + 7 }), true, Theme::ok);
@@ -393,9 +421,10 @@ void RiffGrid::showRiffMenu (int idx)
 void RiffProgress::paint (juce::Graphics& g)
 {
     auto r = getLocalBounds().toFloat();
-    g.setColour (juce::Colour (0xff07080c)); g.fillRoundedRectangle (r, 4);
+    g.setColour (Theme::screen); g.fillRoundedRectangle (r, 4);
     auto tape = r.reduced (6, 5);
-    g.setGradientFill (juce::ColourGradient (juce::Colour (0xfffdfcf8), 0, tape.getY(), juce::Colour (0xffcfccc4), 0, tape.getBottom(), false));
+    if (Theme::modern()) g.setColour (Theme::rulerBg);
+    else g.setGradientFill (juce::ColourGradient (juce::Colour (0xfffdfcf8), 0, tape.getY(), juce::Colour (0xffcfccc4), 0, tape.getBottom(), false));
     g.fillRect (tape);
     const auto& rf = st.riff();
     const int bpb = st.project.beatsPerBar, beats = rf.bars * bpb;
@@ -408,7 +437,7 @@ void RiffProgress::paint (juce::Graphics& g)
     {
         const float x = tape.getX() + tape.getWidth() * b / (beats * 4.0f);
         const bool bar = b % (bpb * 4) == 0, beat = b % 4 == 0;
-        g.setColour (juce::Colour (0xff222222).withAlpha (bar ? 1.0f : beat ? 0.7f : 0.35f));
+        g.setColour ((Theme::modern() ? Theme::muted : juce::Colour (0xff222222)).withAlpha (bar ? 1.0f : beat ? 0.7f : 0.35f));
         const float h = bar ? tape.getHeight() : beat ? tape.getHeight() * 0.55f : tape.getHeight() * 0.25f;
         g.fillRect (x, tape.getBottom() - h, bar ? 1.5f : 1.0f, h);
         if (bar && b / (bpb * 4) < rf.bars)
@@ -420,7 +449,7 @@ void RiffProgress::paint (juce::Graphics& g)
     if (prog >= 0)
     {
         const float x = tape.getX() + (float) (tape.getWidth() * prog);
-        g.setColour (rec ? Theme::rec : juce::Colour (0xff111111));
+        g.setColour (rec ? Theme::rec : (Theme::modern() ? Theme::accent : juce::Colour (0xff111111)));
         g.fillRect (x - 1, tape.getY() - 2, 2.0f, tape.getHeight() + 4);
     }
     if (count)

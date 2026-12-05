@@ -27,11 +27,15 @@ public:
 
         // Developer aid: --screenshot=<folder> saves a PNG of every tab, then quits.
         for (auto arg : juce::StringArray::fromTokens (commandLine, true))
+        {
+            if (arg == "--theme=modern" && window && window->main) window->main->setThemeForTesting (Theme::Style::modernDark);
+            else if (arg == "--theme=og" && window && window->main) window->main->setThemeForTesting (Theme::Style::og);
             if (arg.startsWith ("--screenshot="))
             {
                 const juce::File dir (arg.fromFirstOccurrenceOf ("=", false, false).unquoted());
                 juce::Timer::callAfterDelay (1500, [this, dir] { snapshotTab (dir, 0); });
             }
+        }
     }
 
     void snapshotTab (juce::File dir, int tab)

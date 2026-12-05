@@ -11,37 +11,62 @@
 // =====================================================================================
 namespace Theme
 {
-    // content displays (navy "screens" inside the bezels)
-    const juce::Colour bg     { 0xff15171f };
-    const juce::Colour panel  { 0xff1b1e2b };
-    const juce::Colour panel2 { 0xff23273a };
-    const juce::Colour line   { 0xff2e3348 };
-    const juce::Colour line2  { 0xff454b66 };
-    const juce::Colour text   { 0xffece6d6 };
-    const juce::Colour muted  { 0xff9b98a8 };
-    const juce::Colour accent { 0xfff5c518 };   // LCD yellow
-    const juce::Colour rec    { 0xffff3b30 };
-    const juce::Colour ok     { 0xff57e36c };
-    const juce::Colour solo   { 0xfff5c518 };
-    const juce::Colour mute   { 0xff6b8cff };
-    // hardware
-    const juce::Colour leather  { 0xff2b1d15 };
-    const juce::Colour bronzeHi { 0xff6b4e3a };
-    const juce::Colour bronzeLo { 0xff3c2a1f };
-    const juce::Colour steelHi  { 0xffb9b6b0 };
-    const juce::Colour steelLo  { 0xff7c7974 };
-    const juce::Colour beigeHi  { 0xffddd4c3 };
-    const juce::Colour beigeLo  { 0xffbcb19c };
-    const juce::Colour keyHi    { 0xffefe9dc };
-    const juce::Colour keyLo    { 0xffcfc6b3 };
-    const juce::Colour keyText  { 0xff1d1b18 };
-    const juce::Colour lcd      { 0xfff2dc1b };
-    const juce::Colour lcdText  { 0xff1f1b02 };
-    const juce::Colour ink      { 0xff2a2520 };    // text printed on beige metal
+    // Two looks share one layout: the hardware-rack skin ("THE OG THEME") and the
+    // flat dark palette from RiffForge's first design ("Modern Dark").
+    enum class Style { og = 1, modernDark = 2 };
+    inline Style style = Style::og;
+    inline int version = 0;                    // bumps on every theme change (invalidates caches)
+    inline bool modern() { return style == Style::modernDark; }
+    inline juce::String nameOf (Style s) { return s == Style::modernDark ? "Modern Dark" : "THE OG THEME"; }
+
+    // content displays
+    inline juce::Colour bg { 0xff15171f }, panel { 0xff1b1e2b }, panel2 { 0xff23273a }, line { 0xff2e3348 }, line2 { 0xff454b66 };
+    inline juce::Colour text { 0xffece6d6 }, muted { 0xff9b98a8 }, accent { 0xfff5c518 }, rec { 0xffff3b30 }, ok { 0xff57e36c };
+    inline juce::Colour solo { 0xfff5c518 }, mute { 0xff6b8cff };
+    // hardware surfaces (become flat panels in Modern Dark)
+    inline juce::Colour leather { 0xff2b1d15 }, bronzeHi { 0xff6b4e3a }, bronzeLo { 0xff3c2a1f }, steelHi { 0xffb9b6b0 }, steelLo { 0xff7c7974 };
+    inline juce::Colour beigeHi { 0xffddd4c3 }, beigeLo { 0xffbcb19c }, keyHi { 0xffefe9dc }, keyLo { 0xffcfc6b3 }, keyText { 0xff1d1b18 };
+    inline juce::Colour lcd { 0xfff2dc1b }, lcdText { 0xff1f1b02 }, ink { 0xff2a2520 };
+    // views
+    inline juce::Colour screen { 0xff07080c }, rulerBg { 0xffe9e6df }, rulerInk { 0xff1a1a1a }, trackBg { 0xff111420 };
+    inline juce::Colour cellEmpty { 0xfff1efe9 }, cellFill { 0xfffbfaf6 }, cellText { 0xff141414 }, blockText { 0xff111111 };
+    inline juce::Colour notesBg { 0xfff2e24a }, notesText { 0xff1d1a10 }, sidePanelHi { 0xff20243a }, sidePanelLo { 0xff15182a }, sidePanelLine { 0xff5d6070 };
+
     inline juce::Colour trackColour (int i)
     {
-        static const juce::uint32 c[] = { 0xff59c96b, 0xffff8a3d, 0xffa07cff, 0xfff0d43a, 0xff4ec9e6, 0xffff6b9a, 0xff9fd356, 0xffe8e6e3 };
-        return juce::Colour (c[(size_t) (i % 8)]);
+        static const juce::uint32 og[] = { 0xff59c96b, 0xffff8a3d, 0xffa07cff, 0xfff0d43a, 0xff4ec9e6, 0xffff6b9a, 0xff9fd356, 0xffe8e6e3 };
+        static const juce::uint32 md[] = { 0xffffb020, 0xff5ec8ff, 0xffff6b9a, 0xff8bd450, 0xffb48cff, 0xffff8a3d, 0xff3ee0c0, 0xffe8e6e3 };
+        return juce::Colour ((modern() ? md : og)[(size_t) (i % 8)]);
+    }
+
+    inline void apply (Style s)
+    {
+        style = s; ++version;
+        using C = juce::Colour;
+        if (s == Style::modernDark)
+        {
+            bg = C (0xff111113); panel = C (0xff18181b); panel2 = C (0xff1f1f23); line = C (0xff2b2b31); line2 = C (0xff3a3a42);
+            text = C (0xffecebe8); muted = C (0xff8d8c93); accent = C (0xffffb020); rec = C (0xffff4f4f); ok = C (0xff4ade80);
+            solo = C (0xffffb020); mute = C (0xff6b7cff);
+            leather = C (0xff111113); bronzeHi = bronzeLo = C (0xff141416); steelHi = steelLo = C (0xff2b2b31);
+            beigeHi = beigeLo = C (0xff18181b); keyHi = keyLo = C (0xff1f1f23); keyText = C (0xffecebe8);
+            lcd = C (0xff0b0b0c); lcdText = C (0xffffb020); ink = C (0xff8d8c93);
+            screen = C (0xff0b0b0c); rulerBg = C (0xff141416); rulerInk = C (0xff8d8c93); trackBg = C (0xff111113);
+            cellEmpty = C (0xff1a1a1e); cellFill = C (0xff1f1f23); cellText = C (0xffecebe8); blockText = C (0xff111111);
+            notesBg = C (0xff1f1f23); notesText = C (0xffecebe8); sidePanelHi = sidePanelLo = C (0xff18181b); sidePanelLine = C (0xff2b2b31);
+        }
+        else
+        {
+            bg = C (0xff15171f); panel = C (0xff1b1e2b); panel2 = C (0xff23273a); line = C (0xff2e3348); line2 = C (0xff454b66);
+            text = C (0xffece6d6); muted = C (0xff9b98a8); accent = C (0xfff5c518); rec = C (0xffff3b30); ok = C (0xff57e36c);
+            solo = C (0xfff5c518); mute = C (0xff6b8cff);
+            leather = C (0xff2b1d15); bronzeHi = C (0xff6b4e3a); bronzeLo = C (0xff3c2a1f); steelHi = C (0xffb9b6b0); steelLo = C (0xff7c7974);
+            beigeHi = C (0xffddd4c3); beigeLo = C (0xffbcb19c); keyHi = C (0xffefe9dc); keyLo = C (0xffcfc6b3); keyText = C (0xff1d1b18);
+            lcd = C (0xfff2dc1b); lcdText = C (0xff1f1b02); ink = C (0xff2a2520);
+            screen = C (0xff07080c); rulerBg = C (0xffe9e6df); rulerInk = C (0xff1a1a1a); trackBg = C (0xff111420);
+            cellEmpty = C (0xfff1efe9); cellFill = C (0xfffbfaf6); cellText = C (0xff141414); blockText = C (0xff111111);
+            notesBg = C (0xfff2e24a); notesText = C (0xff1d1a10); sidePanelHi = C (0xff20243a); sidePanelLo = C (0xff15182a); sidePanelLine = C (0xff5d6070);
+        }
     }
 }
 
@@ -68,15 +93,19 @@ namespace Skin
     struct Texture
     {
         juce::Image img; int w = 0, h = 0;
+        int ver = -1;
         void draw (juce::Graphics& g, juce::Rectangle<int> r, juce::Colour top, juce::Colour bottom, juce::uint32 seed, float grain = 0.06f)
         {
-            if (r.getWidth() != w || r.getHeight() != h) { img = brushed (r.getWidth(), r.getHeight(), top, bottom, seed, grain); w = r.getWidth(); h = r.getHeight(); }
+            if (Theme::modern()) { g.setColour (top); g.fillRect (r); return; }
+            if (r.getWidth() != w || r.getHeight() != h || ver != Theme::version)
+            { img = brushed (r.getWidth(), r.getHeight(), top, bottom, seed, grain); w = r.getWidth(); h = r.getHeight(); ver = Theme::version; }
             g.drawImageAt (img, r.getX(), r.getY());
         }
     };
 
     inline void screw (juce::Graphics& g, juce::Point<float> c, float r = 5.0f, float angle = 0.6f)
     {
+        if (Theme::modern()) return;
         g.setColour (juce::Colours::black.withAlpha (0.45f));
         g.fillEllipse (c.x - r + 0.8f, c.y - r + 1.2f, r * 2, r * 2);
         g.setGradientFill (juce::ColourGradient (juce::Colour (0xffe4e2dc), c.x - r, c.y - r, juce::Colour (0xff6e6b66), c.x + r, c.y + r, false));
@@ -91,6 +120,12 @@ namespace Skin
     // Recessed "screen" with a chrome bezel, like the displays on a rack unit.
     inline void bezel (juce::Graphics& g, juce::Rectangle<float> r, float rad = 8.0f, juce::Colour fill = Theme::panel)
     {
+        if (Theme::modern())
+        {
+            g.setColour (fill.getBrightness() < 0.06f ? Theme::screen : Theme::panel); g.fillRoundedRectangle (r, juce::jmin (rad, 10.0f));
+            g.setColour (Theme::line); g.drawRoundedRectangle (r.reduced (0.5f), juce::jmin (rad, 10.0f), 1.0f);
+            return;
+        }
         g.setColour (juce::Colours::black.withAlpha (0.35f));
         g.fillRoundedRectangle (r.translated (0, 1.5f).expanded (1), rad + 1);
         g.setGradientFill (juce::ColourGradient (juce::Colour (0xffd7d4ce), r.getX(), r.getY(), juce::Colour (0xff55534f), r.getX(), r.getBottom(), false));
@@ -105,6 +140,19 @@ namespace Skin
     // Dark strip with vertical engraved lettering at the left of each section.
     inline void sectionLabel (juce::Graphics& g, juce::Rectangle<int> r, const juce::String& text)
     {
+        if (Theme::modern())
+        {
+            g.setColour (juce::Colour (0xff141416)); g.fillRect (r);
+            g.setColour (Theme::line); g.fillRect (r.getRight() - 1, r.getY(), 1, r.getHeight());
+            juce::Graphics::ScopedSaveState s (g);
+            g.addTransform (juce::AffineTransform::rotation (-juce::MathConstants<float>::halfPi, (float) r.getCentreX(), (float) r.getCentreY()));
+            auto t = juce::Rectangle<float> ((float) r.getCentreX() - r.getHeight() / 2.0f, (float) r.getCentreY() - r.getWidth() / 2.0f, (float) r.getHeight(), (float) r.getWidth());
+            const float fs = juce::jlimit (8.0f, 11.0f, r.getHeight() / (text.length() * 0.95f + 1.0f));
+            g.setColour (Theme::muted);
+            g.setFont (juce::FontOptions (fs, juce::Font::bold).withKerningFactor (0.18f));
+            g.drawText (text.toUpperCase(), t.toNearestInt(), juce::Justification::centred);
+            return;
+        }
         g.setGradientFill (juce::ColourGradient (juce::Colour (0xff34353a), (float) r.getX(), 0, juce::Colour (0xff1f2024), (float) r.getRight(), 0, false));
         g.fillRect (r);
         g.setColour (juce::Colours::black.withAlpha (0.5f)); g.fillRect (r.getRight() - 1, r.getY(), 1, r.getHeight());
@@ -121,6 +169,7 @@ namespace Skin
     // Steel rail between sections, with rivets.
     inline void rail (juce::Graphics& g, juce::Rectangle<int> r)
     {
+        if (Theme::modern()) { g.setColour (Theme::bg); g.fillRect (r); g.setColour (Theme::line); g.fillRect (r.getX(), r.getCentreY(), r.getWidth(), 1); return; }
         g.setGradientFill (juce::ColourGradient (Theme::steelHi, 0, (float) r.getY(), Theme::steelLo, 0, (float) r.getBottom(), false));
         g.fillRect (r);
         g.setColour (juce::Colours::black.withAlpha (0.55f)); g.fillRect (r.getX(), r.getBottom() - 1, r.getWidth(), 1);
@@ -142,6 +191,12 @@ namespace Skin
 
     inline void lcdBox (juce::Graphics& g, juce::Rectangle<float> r)
     {
+        if (Theme::modern())
+        {
+            g.setColour (Theme::lcd); g.fillRoundedRectangle (r, 6);
+            g.setColour (Theme::line2); g.drawRoundedRectangle (r.reduced (0.5f), 6, 1);
+            return;
+        }
         g.setColour (juce::Colour (0xff1a1a1a)); g.fillRoundedRectangle (r, 3);
         auto in = r.reduced (1.5f);
         g.setGradientFill (juce::ColourGradient (Theme::lcd.brighter (0.15f), 0, in.getY(), Theme::lcd.darker (0.12f), 0, in.getBottom(), false));
@@ -163,23 +218,27 @@ namespace Skin
 class RFLook : public juce::LookAndFeel_V4
 {
 public:
-    RFLook()
+    RFLook() { refresh(); }
+
+    // Re-read the palette (call after Theme::apply).
+    void refresh()
     {
         using namespace Theme;
-        setColour (juce::ResizableWindow::backgroundColourId, leather);
+        setColour (juce::ResizableWindow::backgroundColourId, modern() ? bg : leather);
         setColour (juce::DocumentWindow::backgroundColourId, leather);
         setColour (juce::TextButton::buttonColourId, keyLo);
         setColour (juce::TextButton::buttonOnColourId, lcd);
         setColour (juce::TextButton::textColourOffId, keyText);
         setColour (juce::TextButton::textColourOnId, keyText);
-        setColour (juce::ComboBox::backgroundColourId, juce::Colour (0xff0e0f16));
+        setColour (juce::ComboBox::backgroundColourId, modern() ? juce::Colour (0xff0d0d0f) : juce::Colour (0xff0e0f16));
         setColour (juce::ComboBox::outlineColourId, line2);
         setColour (juce::ComboBox::textColourId, text);
         setColour (juce::ComboBox::arrowColourId, muted);
         setColour (juce::PopupMenu::backgroundColourId, juce::Colour (0xff23252e));
-        setColour (juce::PopupMenu::highlightedBackgroundColourId, lcd);
+        setColour (juce::PopupMenu::backgroundColourId, modern() ? panel : juce::Colour (0xff23252e));
+        setColour (juce::PopupMenu::highlightedBackgroundColourId, modern() ? accent.withAlpha (0.25f) : lcd);
         setColour (juce::PopupMenu::textColourId, text);
-        setColour (juce::PopupMenu::highlightedTextColourId, lcdText);
+        setColour (juce::PopupMenu::highlightedTextColourId, modern() ? text : lcdText);
         setColour (juce::PopupMenu::headerTextColourId, muted);
         setColour (juce::TextEditor::backgroundColourId, juce::Colours::transparentBlack);
         setColour (juce::TextEditor::outlineColourId, juce::Colours::transparentBlack);
@@ -187,9 +246,9 @@ public:
         setColour (juce::TextEditor::textColourId, text);
         setColour (juce::TextEditor::highlightColourId, accent.withAlpha (0.4f));
         setColour (juce::TextEditor::highlightedTextColourId, juce::Colours::black);
-        setColour (juce::CaretComponent::caretColourId, juce::Colours::black);
+        setColour (juce::CaretComponent::caretColourId, modern() ? accent : juce::Colours::black);
         setColour (juce::Label::textColourId, text);
-        setColour (juce::Slider::thumbColourId, juce::Colour (0xffe9e4d8));
+        setColour (juce::Slider::thumbColourId, modern() ? juce::Colour (0xff9ec5ff) : juce::Colour (0xffe9e4d8));
         setColour (juce::Slider::trackColourId, line2);
         setColour (juce::Slider::backgroundColourId, juce::Colour (0xff0d0d0f));
         setColour (juce::Slider::textBoxTextColourId, lcdText);
@@ -200,7 +259,7 @@ public:
         setColour (juce::ToggleButton::tickDisabledColourId, line2);
         setColour (juce::ListBox::backgroundColourId, panel);
         setColour (juce::ScrollBar::thumbColourId, juce::Colour (0xff6d6a66));
-        setColour (juce::AlertWindow::backgroundColourId, juce::Colour (0xff23252e));
+        setColour (juce::AlertWindow::backgroundColourId, modern() ? panel : juce::Colour (0xff23252e));
         setColour (juce::AlertWindow::textColourId, text);
         setColour (juce::AlertWindow::outlineColourId, steelLo);
         setColour (juce::TableHeaderComponent::backgroundColourId, panel2);
@@ -225,6 +284,25 @@ public:
         auto r = b.getLocalBounds().toFloat().reduced (0.5f);
         const bool on = b.getToggleState();
         auto& p = b.getProperties();
+        if (Theme::modern())
+        {
+            if (p["tab"])
+            {
+                if (on) { g.setColour (Theme::panel2); g.fillRoundedRectangle (r, 7); g.setColour (Theme::accent); g.fillRect (r.withHeight (2).reduced (6, 0)); }
+                else if (over) { g.setColour (Theme::panel2.withAlpha (0.5f)); g.fillRoundedRectangle (r, 7); }
+                return;
+            }
+            juce::Colour fill = Theme::panel2, border = over ? juce::Colour (0xff4a4a54) : Theme::line2;
+            const float rad = p["round"] ? juce::jmin (r.getWidth(), r.getHeight()) / 2 : 7.0f;
+            if (on && p["led"]) { fill = Theme::accent.withAlpha (0.08f); border = Theme::accent; }
+            else if (on && p.contains ("onColour")) fill = border = juce::Colour ((juce::uint32) (juce::int64) p["onColour"]);
+            else if (on) fill = border = Theme::accent;
+            if (over && ! on) fill = fill.brighter (0.06f);
+            if (down) fill = fill.brighter (0.12f);
+            g.setColour (fill); g.fillRoundedRectangle (r, rad);
+            g.setColour (border); g.drawRoundedRectangle (r, rad, 1.0f);
+            return;
+        }
         if (p["tab"])
         {
             g.setGradientFill (juce::ColourGradient (on ? juce::Colour (0xff4a4c55) : juce::Colour (0xff35363d), 0, r.getY(),
@@ -267,6 +345,18 @@ public:
         auto& p = b.getProperties();
         const bool tab = p["tab"];
         auto col = tab ? (b.getToggleState() ? Theme::text : Theme::text.withAlpha (0.75f)) : (p["dark"] ? Theme::text : Theme::keyText);
+        if (Theme::modern())
+        {
+            const bool on = b.getToggleState();
+            col = tab ? (on ? Theme::text : Theme::muted) : on ? (p["led"] ? Theme::accent : juce::Colour (0xff1a1205)) : Theme::text;
+            if (on && p.contains ("onColour") && ! p["led"]) col = juce::Colours::white;
+            if (p.contains ("textColour") && ! on) col = juce::Colour ((juce::uint32) (juce::int64) p["textColour"]);
+            if (! b.isEnabled()) col = col.withAlpha (0.35f);
+            g.setColour (col);
+            g.setFont (juce::FontOptions (tab ? 14.0f : (float) juce::jmin (13, b.getHeight() - 8), juce::Font::bold));
+            g.drawFittedText (b.getButtonText(), b.getLocalBounds().reduced (4, 0), juce::Justification::centred, 1);
+            return;
+        }
         if (p.contains ("textColour") && ! b.getToggleState()) col = juce::Colour ((juce::uint32) (juce::int64) p["textColour"]);
         if (! b.isEnabled()) col = col.withAlpha (0.35f);
         g.setColour (col);
@@ -295,6 +385,27 @@ public:
     {
         const auto style = s.getProperties()["knob"].toString();
         auto area = juce::Rectangle<float> ((float) x, (float) y, (float) w, (float) h);
+        if (Theme::modern())
+        {
+            const bool gold = style == "black";
+            auto rr = area.reduced (3);
+            const float dd = juce::jmin (rr.getWidth(), rr.getHeight());
+            auto c = rr.withSizeKeepingCentre (dd, dd);
+            juce::Path track; track.addCentredArc (c.getCentreX(), c.getCentreY(), dd / 2, dd / 2, 0, a0, a1, true);
+            g.setColour (Theme::line); g.strokePath (track, juce::PathStrokeType (2.0f));
+            juce::Path val; val.addCentredArc (c.getCentreX(), c.getCentreY(), dd / 2, dd / 2, 0, a0, a0 + pos * (a1 - a0), true);
+            g.setColour (gold ? juce::Colour (0xfff2d48a) : Theme::accent.withAlpha (0.85f)); g.strokePath (val, juce::PathStrokeType (2.0f));
+            auto cap = c.reduced (5);
+            g.setGradientFill (juce::ColourGradient (gold ? juce::Colour (0xfff2d48a) : juce::Colour (0xff4a4a52), cap.getX() + cap.getWidth() * 0.35f, cap.getY() + cap.getHeight() * 0.3f,
+                                                     gold ? juce::Colour (0xff9a7428) : juce::Colour (0xff1b1b1f), cap.getRight(), cap.getBottom(), true));
+            g.fillEllipse (cap);
+            g.setColour (gold ? juce::Colour (0xffc9a24a) : juce::Colour (0xff55555e)); g.drawEllipse (cap, 1.0f);
+            const float ang = a0 + pos * (a1 - a0);
+            juce::Path p; p.addRoundedRectangle (-1.5f, -cap.getHeight() / 2 + 3, 3.0f, cap.getHeight() * 0.32f, 1.5f);
+            g.setColour (gold ? juce::Colour (0xff1a1205) : Theme::text);
+            g.fillPath (p, juce::AffineTransform::rotation (ang).translated (cap.getCentreX(), cap.getCentreY()));
+            return;
+        }
         const float d = juce::jmin (area.getWidth(), area.getHeight());
         auto c = area.withSizeKeepingCentre (d, d);
         const auto ctr = c.getCentre();
@@ -349,6 +460,15 @@ public:
     {
         if (style == juce::Slider::LinearBar) { LookAndFeel_V4::drawLinearSlider (g, x, y, w, h, pos, 0, 0, style, s); return; }
         const float cy = (float) y + (float) h * 0.5f;
+        if (Theme::modern())
+        {
+            g.setColour (Theme::line2); g.fillRoundedRectangle ((float) x, cy - 2, (float) w, 4, 2);
+            const bool bip = s.getMinimum() < 0;
+            const float z = bip ? (float) x + (float) w * 0.5f : (float) x;
+            g.setColour (juce::Colour (0xff9ec5ff).withAlpha (0.6f)); g.fillRoundedRectangle (juce::jmin (z, pos), cy - 2, std::abs (pos - z), 4, 2);
+            g.setColour (juce::Colour (0xff9ec5ff)); g.fillEllipse (pos - 6, cy - 6, 12, 12);
+            return;
+        }
         g.setColour (juce::Colour (0xff07080b));
         g.fillRoundedRectangle ((float) x, cy - 2.5f, (float) w, 5, 2.5f);
         const bool bipolar = s.getMinimum() < 0;
@@ -366,6 +486,15 @@ public:
     void drawComboBox (juce::Graphics& g, int w, int h, bool, int, int, int, int, juce::ComboBox& box) override
     {
         auto r = juce::Rectangle<float> (0, 0, (float) w, (float) h);
+        if (Theme::modern())
+        {
+            g.setColour (juce::Colour (0xff0d0d0f)); g.fillRoundedRectangle (r.reduced (0.5f), 6);
+            g.setColour (box.hasKeyboardFocus (true) ? Theme::accent : Theme::line2); g.drawRoundedRectangle (r.reduced (0.5f), 6, 1);
+            juce::Path a; const float ax = (float) w - 13, ay = (float) h * 0.5f;
+            a.addTriangle (ax - 4, ay - 2, ax + 4, ay - 2, ax, ay + 3);
+            g.setColour (Theme::muted); g.fillPath (a);
+            return;
+        }
         if (box.getProperties()["lcd"])
         {
             Skin::lcdBox (g, r);
@@ -384,7 +513,7 @@ public:
     {
         label.setBounds (6, 1, box.getWidth() - 22, box.getHeight() - 2);
         label.setFont (getComboBoxFont (box));
-        if (box.getProperties()["lcd"]) label.setColour (juce::Label::textColourId, Theme::lcdText);
+        label.setColour (juce::Label::textColourId, box.getProperties()["lcd"] ? Theme::lcdText : Theme::text);
     }
     void drawComboBoxTextWhenNothingSelected (juce::Graphics& g, juce::ComboBox& box, juce::Label& label) override
     {
@@ -400,6 +529,7 @@ public:
         if (e.getProperties()["lcd"]) { Skin::lcdBox (g, { 0, 0, (float) w, (float) h }); return; }
         if (e.getProperties()["notes"])
         {
+            if (Theme::modern()) { g.setColour (Theme::notesBg); g.fillRoundedRectangle (0, 0, (float) w, (float) h, 6); g.setColour (Theme::line2); g.drawRoundedRectangle (0.5f, 0.5f, w - 1.0f, h - 1.0f, 6, 1); return; }
             g.setGradientFill (juce::ColourGradient (juce::Colour (0xfff7ec5e), 0, 0, juce::Colour (0xffe9d93a), 0, (float) h, false));
             g.fillRoundedRectangle (0, 0, (float) w, (float) h, 3);
             return;
@@ -446,6 +576,11 @@ public:
     }
     void setValue (double v) { slider.setValue (v, juce::dontSendNotification); updateText(); }
     double getValue() const { return slider.getValue(); }
+    void lookAndFeelChanged() override
+    {
+        label.setColour (juce::Label::textColourId, Theme::text.withAlpha (0.9f));
+        value.setColour (juce::Label::textColourId, Theme::text.withAlpha (0.65f));
+    }
     void resized() override
     {
         auto r = getLocalBounds();
@@ -469,6 +604,16 @@ public:
     LedToggle() : juce::Button ("toggle") { setClickingTogglesState (true); setSize (26, 16); }
     void paintButton (juce::Graphics& g, bool over, bool) override
     {
+        if (Theme::modern())
+        {
+            auto m = getLocalBounds().toFloat().withSizeKeepingCentre (26, 14);
+            const bool on = getToggleState();
+            g.setColour (on ? Theme::accent.withAlpha (0.25f) : juce::Colour (0xff333333)); g.fillRoundedRectangle (m, 7);
+            g.setColour (on ? Theme::accent : juce::Colour (over ? 0xff666666 : 0xff444444)); g.drawRoundedRectangle (m, 7, 1);
+            g.setColour (on ? Theme::accent : juce::Colour (0xff777777));
+            g.fillEllipse (juce::Rectangle<float> (9, 9).withCentre ({ on ? m.getRight() - 7 : m.getX() + 7, m.getCentreY() }));
+            return;
+        }
         auto r = getLocalBounds().toFloat().withSizeKeepingCentre (24, 15);
         g.setColour (juce::Colours::black.withAlpha (0.5f)); g.fillRoundedRectangle (r.translated (0, 1), 3);
         g.setGradientFill (juce::ColourGradient (Theme::keyHi, 0, r.getY(), Theme::keyLo, 0, r.getBottom(), false));
@@ -532,11 +677,16 @@ public:
         auto r = getLocalBounds().toFloat().reduced (1);
         const float rad = r.getHeight() * 0.5f;
         g.setColour (juce::Colours::black.withAlpha (0.45f)); g.fillEllipse (r.translated (1, 2));
-        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff3a3a3c), r.getX(), r.getY(), juce::Colour (0xff0c0c0d), r.getRight(), r.getBottom(), false));
+        if (Theme::modern()) g.setColour (Theme::line);
+        else g.setGradientFill (juce::ColourGradient (juce::Colour (0xff3a3a3c), r.getX(), r.getY(), juce::Colour (0xff0c0c0d), r.getRight(), r.getBottom(), false));
         g.fillEllipse (r);
         auto face = r.reduced (r.getWidth() * 0.08f);
-        g.setGradientFill (juce::ColourGradient (juce::Colour (0xfff7f0b0), face.getCentreX(), face.getY(), juce::Colour (0xffbfae4e), face.getCentreX(), face.getBottom(), false));
+        const bool md = Theme::modern();
+        if (md) g.setColour (juce::Colour (0xff0b0b0c));
+        else g.setGradientFill (juce::ColourGradient (juce::Colour (0xfff7f0b0), face.getCentreX(), face.getY(), juce::Colour (0xffbfae4e), face.getCentreX(), face.getBottom(), false));
         g.fillEllipse (face);
+        const auto inkC = md ? Theme::muted : juce::Colour (0xff2a2418);
+        const auto needleC = md ? Theme::accent : juce::Colour (0xff111111);
         juce::ignoreUnused (rad);
         const auto pivot = juce::Point<float> (face.getCentreX(), face.getBottom() - face.getHeight() * 0.18f);
         const float len = face.getHeight() * 0.62f;
@@ -548,7 +698,7 @@ public:
             const float a = angleFor (m);
             const auto p1 = pivot + juce::Point<float> (std::sin (a), -std::cos (a)) * (len * 0.86f);
             const auto p2 = pivot + juce::Point<float> (std::sin (a), -std::cos (a)) * len;
-            g.setColour (m > 0 ? juce::Colour (0xffc0201a) : juce::Colour (0xff2a2418));
+            g.setColour (m > 0 ? juce::Colour (0xffc0201a) : inkC);
             g.drawLine ({ p1, p2 }, 1.2f);
             if (m == -20 || m == -10 || m == -5 || m == 0 || m == 3)
             {
@@ -558,7 +708,7 @@ public:
         }
         juce::Path arc; arc.addCentredArc (pivot.x, pivot.y, len, len, 0, angleFor (0), angleFor (3), true);
         g.setColour (juce::Colour (0xffc0201a)); g.strokePath (arc, juce::PathStrokeType (2.5f));
-        g.setColour (juce::Colour (0xff2a2418));
+        g.setColour (inkC);
         g.setFont (juce::FontOptions (8.0f, juce::Font::bold));
         g.drawText ("VU", juce::Rectangle<float> (20, 10).withCentre ({ pivot.x, pivot.y - len * 0.38f }), juce::Justification::centred);
         // clip lamp
@@ -567,7 +717,7 @@ public:
         g.drawText ("limit", juce::Rectangle<float> (24, 8).withCentre ({ pivot.x, pivot.y + 6 }), juce::Justification::centred);
         // needle
         const float a = angleFor (vu);
-        g.setColour (juce::Colour (0xff111111));
+        g.setColour (needleC);
         g.drawLine ({ pivot, pivot + juce::Point<float> (std::sin (a), -std::cos (a)) * (len * 1.02f) }, 1.4f);
         g.fillEllipse (juce::Rectangle<float> (6, 6).withCentre (pivot));
         // glass glint
@@ -664,6 +814,7 @@ public:
     void show (const juce::String& msg, const juce::String& actionLabel = {}, std::function<void()> f = {})
     {
         label.setText (msg, juce::dontSendNotification);
+        label.setColour (juce::Label::textColourId, Theme::lcdText);
         fn = std::move (f);
         action.setButtonText (actionLabel.toUpperCase());
         action.setVisible (actionLabel.isNotEmpty());

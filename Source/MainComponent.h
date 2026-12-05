@@ -29,6 +29,7 @@ public:
     void openFile (const juce::File&);
     void requestQuit (std::function<void()> quit);
     void showTab (const juce::String& name);
+    void setThemeForTesting (Theme::Style s) { applyTheme (s, false); }
     std::function<void (const juce::String&)> onTitleChanged;
 
 private:
@@ -63,6 +64,7 @@ private:
     void setBpm (int bpm);
     void setMeter (int beatsPerBar);
     void tapTempo();
+    void applyTheme (Theme::Style s, bool save = true);
     juce::File projectsFolder() const;
 
     struct Engraving { juce::Rectangle<int> r; juce::String text; float size; bool light; juce::Justification just; };
@@ -115,6 +117,7 @@ private:
     std::unique_ptr<Knob> clickKnob, inGainKnob;
     LedMeter levels { 2, 18 };
     juce::TextButton bSetup { "AUDIO SETUP" };
+    juce::ComboBox themeSel;
 
     // layout + decoration
     juce::Rectangle<int> songArea, riffsArea, recArea, ioArea, rail1, rail2, transportBox, fileBox, timelineBox, gridBox, contentBox,

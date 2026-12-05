@@ -9,9 +9,13 @@
 void MonitorButton::paintButton (juce::Graphics& g, bool over, bool)
 {
     auto r = getLocalBounds().toFloat().reduced (1);
-    g.setColour (juce::Colours::black.withAlpha (0.5f)); g.fillRoundedRectangle (r.translated (0, 1.5f), 5);
-    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff3d3e44), 0, r.getY(), juce::Colour (0xff17181b), 0, r.getBottom(), false));
-    g.fillRoundedRectangle (r, 5);
+    if (Theme::modern()) { g.setColour (getToggleState() ? Theme::ok.withAlpha (0.12f) : Theme::panel2); g.fillRoundedRectangle (r, 7); }
+    else
+    {
+        g.setColour (juce::Colours::black.withAlpha (0.5f)); g.fillRoundedRectangle (r.translated (0, 1.5f), 5);
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff3d3e44), 0, r.getY(), juce::Colour (0xff17181b), 0, r.getBottom(), false));
+        g.fillRoundedRectangle (r, 5);
+    }
     g.setColour (getToggleState() ? Theme::ok : juce::Colour (over ? 0xff8a8a8a : 0xff555555));
     g.drawRoundedRectangle (r, 5, getToggleState() ? 2.0f : 1.0f);
     // stylised guitar body
@@ -37,6 +41,23 @@ static void setRecursiveNoFocus (juce::Component& c)
     }
 }
 
+// Re-apply theme text colours to LCD-style fields (combo labels and editors cache them).
+static void applyThemeText (juce::Component& c)
+{
+    for (auto* ch : c.getChildren())
+    {
+        if (auto* cb = dynamic_cast<juce::ComboBox*> (ch))
+            cb->setColour (juce::ComboBox::textColourId, cb->getProperties()["lcd"] ? Theme::lcdText : Theme::text);
+        else if (auto* te = dynamic_cast<juce::TextEditor*> (ch))
+        {
+            const auto col = te->getProperties()["lcd"] ? Theme::lcdText : te->getProperties()["notes"] ? Theme::notesText : Theme::text;
+            te->setColour (juce::TextEditor::textColourId, col);
+            te->applyColourToAllText (col, true);
+        }
+        applyThemeText (*ch);
+    }
+}
+
 static void ledKey (juce::TextButton& b, juce::Colour c = Theme::rec)
 {
     b.getProperties().set ("led", true);
@@ -46,6 +67,9 @@ static void ledKey (juce::TextButton& b, juce::Colour c = Theme::rec)
 // ================================================================ construction
 MainComponent::MainComponent (AudioEngine& e, juce::ApplicationProperties& props) : engine (e), st (e, props)
 {
+    Theme::apply (props.getUserSettings()->getIntValue ("theme", (int) Theme::Style::og) == (int) Theme::Style::modernDark
+                      ? Theme::Style::modernDark : Theme::Style::og);
+    look.refresh();
     setLookAndFeel (&look);
     juce::LookAndFeel::setDefaultLookAndFeel (&look);
     st.project = Project::createDefault();
@@ -148,9 +172,9 @@ MainComponent::MainComponent (AudioEngine& e, juce::ApplicationProperties& props
     notes.setMultiLine (true, true);
     notes.setReturnKeyStartsNewLine (true);
     notes.getProperties().set ("notes", true);
-    notes.setColour (juce::TextEditor::textColourId, juce::Colour (0xff1d1a10));
+    notes.setColour (juce::TextEditor::textColourId, Theme::notesText);
     notes.setFont (juce::FontOptions (13.0f));
-    notes.setTextToShowWhenEmpty ("Enter notes here", juce::Colour (0xff6b6430));
+    notes.setTextToShowWhenEmpty ("Enter notes here", Theme::notesText.withAlpha (0.45f));
     notes.onTextChange = [this] { st.riff().notes = notes.getText(); st.changed (0, false); };
     notes.onEscapeKey = [this] { grabKeyboardFocus(); };
 
@@ -219,6 +243,13 @@ MainComponent::MainComponent (AudioEngine& e, juce::ApplicationProperties& props
     inGainKnob->setValue (engine.getInputGain());
     inGainKnob->onChange = [this] (double v) { engine.setInputGain ((float) v); st.props.getUserSettings()->setValue ("inputGain", v); setupPanel->rebuild(); };
     bSetup.onClick = [this] { showTab ("AUDIO SETUP"); };
+    themeSel.getProperties().set ("lcd", true);
+    themeSel.addItem (Theme::nameOf (Theme::Style::og), (int) Theme::Style::og);
+    themeSel.addItem (Theme::nameOf (Theme::Style::modernDark), (int) Theme::Style::modernDark);
+    themeSel.setSelectedId ((int) Theme::style, juce::dontSendNotification);
+    themeSel.setTooltip ("Theme - same layout, different look");
+    themeSel.onChange = [this] { applyTheme ((Theme::Style) themeSel.getSelectedId()); };
+    addAndMakeVisible (themeSel);
     for (auto* c : std::initializer_list<juce::Component*> { &bInput, &inChannel, &inMeter, &bMonitor, clickKnob.get(), inGainKnob.get(), &levels, &bSetup })
         addAndMakeVisible (c);
 
@@ -317,6 +348,7 @@ void MainComponent::applyRefresh (int f)
         inGainKnob->setValue (engine.getInputGain());
     }
     setRecursiveNoFocus (*this);
+    applyThemeText (*this);
     repaint();
 }
 
@@ -345,6 +377,9 @@ void MainComponent::resized()
         songLabel = a.removeFromLeft (labelW);
         a.reduce (10, 10);
         brandBox = a.removeFromRight (190);
+        themeSel.setBounds (brandBox.removeFromBottom (24).reduced (8, 0));
+        engraving (themeSel.getBounds().translated (0, -16).withHeight (14), "THEME", 10.0f, true);
+        brandBox.removeFromBottom (14);
         auto meters = a.removeFromRight (236);
         auto knobArea = a.removeFromRight (90);
         masterKnob->setBounds (knobArea.withSizeKeepingCentre (76, 100));
@@ -489,6 +524,7 @@ void MainComponent::paint (juce::Graphics& g)
 {
     // leather frame
     g.fillAll (Theme::leather);
+    if (! Theme::modern())
     {
         juce::Random rnd (5);
         for (int i = 0; i < getWidth() * getHeight() / 900; ++i)
@@ -500,6 +536,7 @@ void MainComponent::paint (juce::Graphics& g)
     auto section = [&] (juce::Rectangle<int> r, Skin::Texture& tex, juce::Colour hi, juce::Colour lo, juce::uint32 seed)
     {
         tex.draw (g, r, hi, lo, seed, 0.07f);
+        if (Theme::modern()) { g.setColour (Theme::line); g.drawRect (r, 1); return; }
         g.setColour (juce::Colours::black.withAlpha (0.6f)); g.drawRect (r, 1);
         g.setColour (juce::Colours::white.withAlpha (0.12f)); g.drawRect (r.reduced (1), 1);
         for (auto p : { r.getTopRight().toFloat() + juce::Point<float> (-10, 10), r.getBottomRight().toFloat() + juce::Point<float> (-10, -10) })
@@ -527,20 +564,23 @@ void MainComponent::paint (juce::Graphics& g)
     for (auto box : { leftPanelA, leftPanelB })
     {
         g.setColour (juce::Colours::black.withAlpha (0.35f)); g.fillRoundedRectangle (box.toFloat().translated (0, 1.5f), 8);
-        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff20243a), 0, (float) box.getY(), juce::Colour (0xff15182a), 0, (float) box.getBottom(), false));
-        g.fillRoundedRectangle (box.toFloat(), 8);
-        g.setColour (juce::Colour (0xff5d6070)); g.drawRoundedRectangle (box.toFloat().reduced (0.5f), 8, 1);
+        g.setGradientFill (juce::ColourGradient (Theme::sidePanelHi, 0, (float) box.getY(), Theme::sidePanelLo, 0, (float) box.getBottom(), false));
+        g.fillRoundedRectangle (box.toFloat(), Theme::modern() ? 10.0f : 8.0f);
+        g.setColour (Theme::sidePanelLine); g.drawRoundedRectangle (box.toFloat().reduced (0.5f), Theme::modern() ? 10.0f : 8.0f, 1);
     }
     {
         auto nb = notesBox.toFloat();
         g.setColour (juce::Colours::black.withAlpha (0.35f)); g.fillRoundedRectangle (nb.translated (0, 1.5f), 8);
-        g.setColour (juce::Colour (0xff1a1d2e)); g.fillRoundedRectangle (nb, 8);
+        g.setColour (Theme::modern() ? Theme::panel : juce::Colour (0xff1a1d2e)); g.fillRoundedRectangle (nb, Theme::modern() ? 10.0f : 8.0f);
+        if (Theme::modern()) { g.setColour (Theme::line); g.drawRoundedRectangle (nb.reduced (0.5f), 10, 1); }
         Skin::engrave (g, "RIFF NOTES", notesBox.reduced (12, 6).withHeight (14), juce::Justification::centredLeft, 12.0f, Theme::text);
     }
     // vent grille
     {
         auto v = ventBox.toFloat().reduced (0, 10);
-        g.setColour (juce::Colour (0xff111114)); g.fillRoundedRectangle (v, v.getHeight() / 2);
+        if (! Theme::modern()) { g.setColour (juce::Colour (0xff111114)); g.fillRoundedRectangle (v, v.getHeight() / 2); }
+        if (Theme::modern()) g.setColour (juce::Colours::transparentBlack);
+        if (! Theme::modern())
         for (float x = v.getX() + 14; x < v.getRight() - 12; x += 9)
         {
             g.setGradientFill (juce::ColourGradient (juce::Colour (0xff6d6a66), x, 0, juce::Colour (0xff2a2928), x + 5, 0, false));
@@ -553,12 +593,12 @@ void MainComponent::paint (juce::Graphics& g)
         juce::Path logo;
         const float lx = b.getX() + 6, ly = b.getCentreY() - 22;
         logo.addTriangle (lx, ly + 36, lx + 18, ly + 4, lx + 36, ly + 36);
-        g.setColour (Theme::lcd); g.fillPath (logo);
+        g.setColour (Theme::modern() ? Theme::accent : Theme::lcd); g.fillPath (logo);
         g.setColour (Theme::bronzeLo); g.fillRect (lx + 14, ly + 20, 8.0f, 16.0f);
-        g.setColour (juce::Colour (0xfff2ede2));
+        g.setColour (Theme::modern() ? Theme::text : juce::Colour (0xfff2ede2));
         g.setFont (juce::FontOptions (30.0f, juce::Font::bold | juce::Font::italic));
         g.drawText ("RiffForge", b.withTrimmedLeft (46).withHeight (40).translated (0, b.getHeight() / 2 - 30), juce::Justification::centredLeft);
-        g.setColour (Theme::lcd);
+        g.setColour (Theme::modern() ? Theme::accent : Theme::lcd);
         g.setFont (juce::FontOptions (11.0f, juce::Font::bold).withKerningFactor (0.3f));
         g.drawText ("RIFF RECORDER", b.withTrimmedLeft (48).withHeight (16).translated (0, b.getHeight() / 2 + 8), juce::Justification::centredLeft);
     }
@@ -710,6 +750,23 @@ void MainComponent::setMeter (int n)
     st.project.beatsPerBar = n;
     for (auto& r : st.project.riffs) resizePattern (r.drums, n * 4);
     st.changed (R_EDITOR | R_SONG | R_DRUMS | R_TRANSPORT);
+}
+
+void MainComponent::applyTheme (Theme::Style s, bool save)
+{
+    Theme::apply (s);
+    look.refresh();
+    if (save) { st.props.getUserSettings()->setValue ("theme", (int) s); st.props.saveIfNeeded(); }
+    riffName.setColour (juce::TextEditor::textColourId, Theme::lcdText);
+    notes.setColour (juce::TextEditor::textColourId, Theme::notesText);
+    notes.setTextToShowWhenEmpty ("Enter notes here", Theme::notesText.withAlpha (0.45f));
+    themeSel.setSelectedId ((int) s, juce::dontSendNotification);
+    if (auto* w = getTopLevelComponent()) if (auto* dw = dynamic_cast<juce::DocumentWindow*> (w)) dw->setBackgroundColour (Theme::bg);
+    sendLookAndFeelChange();
+    applyRefresh (R_ALL);
+    resized();
+    repaint();
+    st.say ("Theme: " + Theme::nameOf (s));
 }
 
 void MainComponent::tapTempo()

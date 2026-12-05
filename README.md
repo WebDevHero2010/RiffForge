@@ -11,6 +11,13 @@ RiffForge is a love letter to the classic riff-based recording workflow of RiffW
 |---|---|
 | ![Drums](docs/screenshots/drums.png) | ![Riff effects](docs/screenshots/effects.png) |
 
+### Themes
+Pick a look from the **THEME** selector under the logo. The layout stays the same and only the colours and finishes change. Your choice is remembered.
+- **THE OG THEME:** the hardware-rack look, with brushed metal, chrome knobs and yellow LCDs.
+- **Modern Dark:** flat and dark, with amber accents and gold amp knobs.
+
+![Modern Dark theme](docs/screenshots/modern-dark-layers.png)
+
 ## Download
 Grab the latest build for your system from the **[Releases](../../releases)** page. The builds are unsigned, so on macOS right-click the app and choose **Open** the first time. On Windows, click **More info → Run anyway** if SmartScreen warns you.
 
@@ -23,7 +30,7 @@ Grab the latest build for your system from the **[Releases](../../releases)** pa
 - **Low latency:** ASIO (optional), WASAPI exclusive mode, CoreAudio and ALSA/JACK. Takes are automatically shifted to make up for driver and plugin latency.
 - **Export:** WAV, FLAC or OGG mixdowns, with optional per-layer stems.
 - **Sharing:** export a single riff file for a bandmate to add a part to, then import it back.
-- **Chromatic tuner**, analog-style VU meters, and a full hardware-style skin drawn in code.
+- **Chromatic tuner**, analog-style VU meters, and two themes (THE OG THEME and Modern Dark), all drawn in code.
 
 ## Getting a build
 
