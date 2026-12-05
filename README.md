@@ -34,7 +34,7 @@ Every launch opens a start window: start a **New Project**, **Open** one, or pic
 <img src="docs/screenshots/start-window.png" width="420" alt="Start window">
 
 ## Download
-Grab the latest build for your system from the **[Releases](../../releases)** page. The builds are unsigned, so on macOS right-click the app and choose **Open** the first time. On Windows, click **More info → Run anyway** if SmartScreen warns you.
+Grab the latest build for your system from the **[Releases](../../releases)** page. On Linux, the **AppImage** is the easiest option: download it, make it executable (`chmod +x RiffForge-*.AppImage`, or right-click → Properties → *Allow executing*), and double-click it. The builds are unsigned, so on macOS right-click the app and choose **Open** the first time. On Windows, click **More info → Run anyway** if SmartScreen warns you.
 
 ## Features
 - **Riff workflow:** each riff loops over up to 16 layers. Add or delete layers, copy and paste them between riffs, one-bar count-in, undo, and notes per riff.

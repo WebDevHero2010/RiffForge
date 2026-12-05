@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=RiffForge
+GenericName=Guitar Recorder
+Comment=Riff-based guitar recorder with amp modeling, drums and plugin hosting
+Exec=RiffForge %f
+Icon=riffforge
+Terminal=false
+Categories=AudioVideo;Audio;Recorder;
+Keywords=guitar;riff;recording;daw;amp;vst3;
+MimeType=application/x-riffforge;
+StartupWMClass=RiffForge
