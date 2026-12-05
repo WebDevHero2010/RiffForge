@@ -43,7 +43,7 @@ add_library(rf_shine STATIC
 target_include_directories(rf_shine PUBLIC ${shine_SOURCE_DIR}/src/lib)
 set_target_properties(rf_shine PROPERTIES POSITION_INDEPENDENT_CODE ON)
 if(MSVC)
-    target_compile_options(rf_shine PRIVATE /w)
+    target_compile_options(rf_shine PRIVATE /w "/FI${CMAKE_CURRENT_LIST_DIR}/shine_msvc_compat.h")
 else()
     target_compile_options(rf_shine PRIVATE -w)
 endif()
