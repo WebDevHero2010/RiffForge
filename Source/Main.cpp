@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "MainComponent.h"
+#include "MicAccess.h"
 
 class RiffForgeApplication : public juce::JUCEApplication
 {
@@ -21,9 +22,24 @@ public:
         props.setStorageParameters (o);
 
         engine = std::make_unique<AudioEngine>();
-        engine->initialise (props.getUserSettings());
+        engine->loadSettings (props.getUserSettings());
         window = std::make_unique<MainWindow> (*engine, props);
         openFromCommandLine (commandLine);
+
+        // Ask for microphone access once (macOS), *then* open the audio device. Opening inputs
+        // before the user has answered makes macOS raise a prompt for every device open.
+        switch (MicAccess::status())
+        {
+            case MicAccess::Status::granted:
+                startAudio (true);
+                break;
+            case MicAccess::Status::undetermined:
+                MicAccess::request ([this] (bool granted) { startAudio (granted); });
+                break;
+            case MicAccess::Status::denied:
+                startAudio (false);
+                break;
+        }
 
         // Developer aid: --screenshot=<folder> saves a PNG of every tab, then quits.
         for (auto arg : juce::StringArray::fromTokens (commandLine, true))
@@ -36,6 +52,13 @@ public:
                 juce::Timer::callAfterDelay (1500, [this, dir] { snapshotTab (dir, 0); });
             }
         }
+    }
+
+    void startAudio (bool micGranted)
+    {
+        if (! engine) return;
+        engine->openAudio();
+        if (window && window->main) window->main->audioStarted (micGranted);
     }
 
     void snapshotTab (juce::File dir, int tab)

@@ -30,6 +30,7 @@ public:
     void requestQuit (std::function<void()> quit);
     void showTab (const juce::String& name);
     void setThemeForTesting (Theme::Style s) { applyTheme (s, false); }
+    void audioStarted (bool micGranted);
     std::function<void (const juce::String&)> onTitleChanged;
 
 private:

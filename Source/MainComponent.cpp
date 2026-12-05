@@ -4,6 +4,7 @@
 
 #include "MainComponent.h"
 #include "Drums.h"
+#include "MicAccess.h"
 
 // ================================================================ monitor button (guitar icon)
 void MonitorButton::paintButton (juce::Graphics& g, bool over, bool)
@@ -679,9 +680,22 @@ void MainComponent::toggleRecord()
     if (! engine.record (st.armed, st.selRiff, err)) st.say (err);
 }
 
+void MainComponent::audioStarted (bool micGranted)
+{
+    refresh (R_SETUP | R_TRANSPORT);
+    if (! micGranted)
+        toast.show ("Microphone access is off, so RiffForge can't hear your guitar", "Settings", [] { MicAccess::openPrivacySettings(); });
+}
+
 void MainComponent::toggleInput()
 {
     const bool on = ! engine.isInputEnabled();
+    if (on && MicAccess::status() == MicAccess::Status::denied)
+    {
+        toast.show ("Allow RiffForge under Privacy & Security > Microphone, then restart it", "Settings", [] { MicAccess::openPrivacySettings(); });
+        return;
+    }
+    if (on && ! engine.isAudioOpen()) { st.say ("Waiting for microphone permission..."); return; }
     if (on && engine.deviceManager.getCurrentAudioDevice() == nullptr) { st.say ("No audio device open - pick one in Audio Setup"); showTab ("AUDIO SETUP"); return; }
     if (on && engine.activeInputNames().isEmpty()) { st.say ("No input channels are enabled - turn one on in Audio Setup"); showTab ("AUDIO SETUP"); return; }
     engine.setInputEnabled (on);

@@ -228,7 +228,7 @@ AudioEngine::AudioEngine()
 
 AudioEngine::~AudioEngine() { shutdown(); }
 
-void AudioEngine::initialise (juce::PropertiesFile* s)
+void AudioEngine::loadSettings (juce::PropertiesFile* s)
 {
     settings = s;
     if (settings)
@@ -238,6 +238,12 @@ void AudioEngine::initialise (juce::PropertiesFile* s)
         inputGain.store ((float) settings->getDoubleValue ("inputGain", 1.0));
         monitor.store (settings->getBoolValue ("monitor", true));
     }
+}
+
+void AudioEngine::openAudio()
+{
+    if (audioOpened) return;
+    audioOpened = true;
     auto devXml = settings ? settings->getXmlValue ("audioDevice") : nullptr;
     deviceManager.initialise (2, 2, devXml.get(), true);
     deviceManager.addAudioCallback (this);
@@ -250,7 +256,7 @@ void AudioEngine::shutdown()
     deviceManager.removeAudioCallback (this);
     if (settings)
     {
-        if (auto xml = deviceManager.createStateXml()) settings->setValue ("audioDevice", xml.get());
+        if (audioOpened) if (auto xml = deviceManager.createStateXml()) settings->setValue ("audioDevice", xml.get());
         if (auto xml = knownPlugins.createXml()) settings->setValue ("pluginList", xml.get());
         settings->setValue ("inputChannel", inputChannel.load());
         settings->setValue ("inputGain", (double) inputGain.load());

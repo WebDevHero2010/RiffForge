@@ -59,6 +59,20 @@ target_compile_definitions(RiffForge PRIVATE
     JUCE_WASAPI=1
     JUCE_DIRECTSOUND=1)
 
+# Microphone permission: native request on macOS, no-op elsewhere.
+if(APPLE)
+    target_sources(RiffForge PRIVATE Source/MicAccess.mm)
+    target_link_libraries(RiffForge PRIVATE "-framework AVFoundation")
+    # Sign the whole .app (JUCE only ad-hoc signs the executable). macOS ties the microphone
+    # permission to the bundle's signature; an unsigned bundle makes it ask again and again.
+    add_custom_command(TARGET RiffForge POST_BUILD
+        COMMAND codesign --force --deep --sign - "$<TARGET_BUNDLE_DIR:RiffForge>"
+        COMMAND codesign --verify --deep --strict "$<TARGET_BUNDLE_DIR:RiffForge>"
+        COMMENT "Ad-hoc signing RiffForge.app")
+else()
+    target_sources(RiffForge PRIVATE Source/MicAccess.cpp)
+endif()
+
 if(WIN32 AND RIFFFORGE_ASIO_SDK)
     target_compile_definitions(RiffForge PRIVATE JUCE_ASIO=1)
     target_include_directories(RiffForge PRIVATE "${RIFFFORGE_ASIO_SDK}/common")

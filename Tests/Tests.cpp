@@ -129,6 +129,23 @@ int main()
     CHECK (q.rack.amp.model == p.rack.amp.model, "rack settings restored");
     CHECK (q.riffs[1].drums.style == "Hard Rock" && q.riffs[1].drums.pattern[Lane::kick] == p.riffs[1].drums.pattern[Lane::kick], "drum pattern restored");
 
+    // a take shared by two layers / riffs (layer copy) is stored once and restored in both places
+    {
+        Project c = p;
+        c.riffs[0].takes[3] = "take1";
+        c.riffs[1].takes[0] = "take1";
+        auto cf = f.getSiblingFile ("rf_copy.riffforge");
+        saveProjectFile (c, cf, err);
+        juce::ZipFile z (cf);
+        int flacs = 0;
+        for (int i = 0; i < z.getNumEntries(); ++i) flacs += z.getEntry (i)->filename.endsWith (".flac");
+        Project cb; loadProjectFile (cb, cf, err);
+        CHECK (flacs == 1 && cb.riffs[0].takes[3] == "take1" && cb.riffs[1].takes[0] == "take1" && cb.takes.size() == 1,
+               "copied layer shares one stored take");
+        juce::AudioBuffer<float> both; renderOffline (cb, { cb.riffs[0].id }, 3, 48000, both);
+        CHECK (peakOf (both) > 0.2f, "copied layer plays on its new track");
+    }
+
     // share-riff (subset) file
     juce::StringArray only { p.riffs[0].id };
     auto f2 = f.getSiblingFile ("rf_share.riffforge");

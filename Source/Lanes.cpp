@@ -121,6 +121,9 @@ struct TrackRow : RowBase
         name.setFont (juce::FontOptions (14.0f, juce::Font::bold));
         name.setJustification (juce::Justification::centredLeft);
         name.setIndents (4, 0);
+        name.setPopupMenuEnabled (false);          // right-click on the name opens the layer menu instead
+        name.addMouseListener (this, false);
+        setTooltip ("Right-click a layer to copy, paste or copy it to another layer or riff");
         name.onFocusLost = name.onReturnKey = [this] { st.project.tracks[(size_t) index].name = name.getText(); st.changed (0, false); };
         miniButton (m, "M", "Mute"); miniButton (so, "S", "Solo");
         m.getProperties().set ("onColour", (juce::int64) Theme::mute.getARGB());
@@ -168,6 +171,67 @@ struct TrackRow : RowBase
         clear.setBounds (getWidth() - 70, 6, 60, 22);
     }
     void mouseEnter (const juce::MouseEvent&) override { clear.setVisible (takeId.isNotEmpty()); }
+    void mouseDown (const juce::MouseEvent& e) override { if (e.mods.isPopupMenu()) showLayerMenu(); }
+
+    // Put `take` into riff/track, with an undo toast.
+    void placeTake (const juce::String& riffId, int track, const juce::String& take, const juce::String& what)
+    {
+        auto* r = st.project.findRiff (riffId);
+        if (! r) return;
+        const auto old = r->takes[(size_t) track];
+        r->takes[(size_t) track] = take;
+        st.changed (R_EDITOR | R_RIFFS);
+        st.toast (what, "Undo", [s = &st, riffId, track, old]
+        {
+            if (auto* rr = s->project.findRiff (riffId)) { rr->takes[(size_t) track] = old; s->changed (R_EDITOR | R_RIFFS); }
+        });
+    }
+
+    void showLayerMenu()
+    {
+        const bool has = takeId.isNotEmpty() && st.project.takes.count (takeId) > 0;
+        const bool canPaste = st.layerClipboard.isNotEmpty() && st.project.takes.count (st.layerClipboard) > 0;
+        const auto& tracks = st.project.tracks;
+        juce::PopupMenu m, toLayer, toRiff;
+        for (int t = 0; t < kNumTracks; ++t)
+            if (t != index)
+                toLayer.addItem (100 + t, juce::String (t + 1) + "  " + tracks[(size_t) t].name
+                                 + (st.riff().takes[(size_t) t].isNotEmpty() ? "  (replace)" : ""), has);
+        for (size_t k = 0; k < st.project.riffs.size(); ++k)
+        {
+            const auto& rf = st.project.riffs[k];
+            if (rf.id == st.selRiff) continue;
+            toRiff.addItem (200 + (int) k, rf.name + (rf.takes[(size_t) index].isNotEmpty() ? "  (replace)" : ""), has);
+        }
+        m.addSectionHeader ("Layer " + juce::String (index + 1) + ": " + tracks[(size_t) index].name);
+        m.addItem (1, "Copy layer", has);
+        m.addItem (2, canPaste ? "Paste layer here  (" + st.layerClipboardLabel + ")" : juce::String ("Paste layer here"), canPaste);
+        m.addSeparator();
+        m.addSubMenu ("Copy to layer", toLayer, has);
+        m.addSubMenu ("Copy to riff (same layer)", toRiff, has && st.project.riffs.size() > 1);
+        m.addSeparator();
+        m.addItem (3, "Clear layer", has);
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMousePosition(), [this, has] (int r)
+        {
+            const auto riffId = st.selRiff;
+            const auto& tracks = st.project.tracks;
+            if (r == 1 && has)
+            {
+                st.layerClipboard = takeId;
+                st.layerClipboardLabel = st.riff().name + " / " + tracks[(size_t) index].name;
+                st.toast ("Copied " + st.layerClipboardLabel + " - right-click another layer to paste", {}, {});
+            }
+            else if (r == 2) placeTake (riffId, index, st.layerClipboard, "Pasted " + st.layerClipboardLabel + " into " + tracks[(size_t) index].name);
+            else if (r == 3) clear.triggerClick();
+            else if (r >= 100 && r < 100 + kNumTracks)
+                placeTake (riffId, r - 100, takeId, "Copied " + tracks[(size_t) index].name + " to " + tracks[(size_t) (r - 100)].name);
+            else if (r >= 200 && r - 200 < (int) st.project.riffs.size())
+            {
+                const auto& dest = st.project.riffs[(size_t) (r - 200)];
+                placeTake (dest.id, index, takeId, "Copied " + tracks[(size_t) index].name + " to riff " + dest.name);
+            }
+        });
+    }
     void mouseExit (const juce::MouseEvent& e) override { if (! getLocalBounds().contains (e.getEventRelativeTo (this).getPosition())) clear.setVisible (false); }
     void paintBody (juce::Graphics& g, juce::Rectangle<int> body) override
     {

@@ -70,7 +70,10 @@ public:
     AudioEngine();
     ~AudioEngine() override;
 
-    void initialise (juce::PropertiesFile* settings);
+    void initialise (juce::PropertiesFile* settings) { loadSettings (settings); openAudio(); }
+    void loadSettings (juce::PropertiesFile* settings);   // prefs + plugin list (no audio device yet)
+    void openAudio();                                     // opens the saved/default audio device
+    bool isAudioOpen() const { return audioOpened; }
     void shutdown();
 
     juce::AudioDeviceManager deviceManager;
@@ -155,6 +158,7 @@ private:
 
     Project* project = nullptr;
     juce::PropertiesFile* settings = nullptr;
+    bool audioOpened = false;
 
     std::unique_ptr<juce::AudioProcessorGraph> graph;
     juce::AudioProcessorGraph::Node::Ptr inNode, outNode, rackNode;

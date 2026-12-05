@@ -26,6 +26,9 @@ struct AppState
     bool dirty = false;
     juce::File file;
 
+    // Layer clipboard (holds a take id; takes are immutable, so slots can share one)
+    juce::String layerClipboard, layerClipboardLabel;
+
     // wired up by MainComponent
     std::function<void()> onDirty;
     std::function<void (int)> refresh;
