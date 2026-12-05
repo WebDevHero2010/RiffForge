@@ -16,7 +16,7 @@ void RoundButton::paintButton (juce::Graphics& g, bool over, bool down)
         auto sq = c.reduced (d * 0.08f);
         const bool outlineOnly = on && icon == stop;   // "stopped" is a resting state: keep it quiet
         const auto onCol = icon == stop ? Theme::accent : icon == record ? Theme::rec : Theme::ok;
-        auto fill = (on && ! outlineOnly) ? onCol : (over ? juce::Colour (0xff2a2a30) : Theme::panel2);
+        auto fill = (on && ! outlineOnly) ? onCol : (over ? Theme::hover : Theme::panel2);
         if (down) fill = fill.brighter (0.1f);
         g.setColour (fill); g.fillRoundedRectangle (sq, 8);
         g.setColour (on ? onCol : Theme::line2); g.drawRoundedRectangle (sq, 8, outlineOnly ? 1.5f : 1.0f);
@@ -32,7 +32,7 @@ void RoundButton::paintButton (juce::Graphics& g, bool over, bool down)
             case rewind:  q.addTriangle (ct.x, ct.y - z * 0.8f, ct.x, ct.y + z * 0.8f, ct.x - z * 1.1f, ct.y); q.addTriangle (ct.x + z * 1.1f, ct.y - z * 0.8f, ct.x + z * 1.1f, ct.y + z * 0.8f, ct.x, ct.y); break;
             case forward: q.addTriangle (ct.x, ct.y - z * 0.8f, ct.x, ct.y + z * 0.8f, ct.x + z * 1.1f, ct.y); q.addTriangle (ct.x - z * 1.1f, ct.y - z * 0.8f, ct.x - z * 1.1f, ct.y + z * 0.8f, ct.x, ct.y); break;
         }
-        g.setColour (icon == record ? (on ? juce::Colours::white : Theme::rec) : (on ? juce::Colour (0xff111111) : Theme::text));
+        g.setColour (icon == record ? (on ? juce::Colours::white : Theme::rec) : (on ? Theme::textOn (onCol) : Theme::text));
         g.fillPath (q);
         return;
     }
@@ -167,7 +167,7 @@ void SongTimeline::paint (juce::Graphics& g)
             g.setColour (juce::Colours::black.withAlpha (0.35f));
             for (float y = rc.getY() + 3; y < rc.getBottom() - 3; y += 4) g.fillRect (x, y, 1.0f, 2.0f);
         }
-        g.setColour (Theme::blockText);
+        g.setColour (Theme::modern() ? Theme::textOn (col.darker (0.2f)) : Theme::blockText);
         g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
         juce::String label = rf ? rf->name : "?";
         if (b.repeats > 1) label << "  x" << b.repeats;
@@ -329,13 +329,14 @@ void RiffGrid::paint (juce::Graphics& g)
         // little layers icon: one dot per recorded track
         auto icon = cell.removeFromLeft (22).reduced (4, 3);
         g.setColour (juce::Colour (0xff1c1c1c)); g.fillRoundedRectangle (icon, 2);
-        for (int t = 0; t < kNumTracks; ++t)
+        const int shown = juce::jmin (8, (int) rf.takes.size());
+        for (int t = 0; t < shown; ++t)
         {
             const bool on = rf.takes[(size_t) t].isNotEmpty();
             g.setColour (on ? Theme::trackColour (t) : juce::Colour (0xff3a3a3a));
             g.fillRect (icon.getX() + 2 + (t % 2) * (icon.getWidth() / 2 - 1), icon.getY() + 2 + (t / 2) * ((icon.getHeight() - 4) / 4), icon.getWidth() / 2 - 3, (icon.getHeight() - 4) / 4 - 1);
         }
-        g.setColour (sel ? juce::Colour (0xff141414) : Theme::cellText);
+        g.setColour (sel ? Theme::textOn (col) : Theme::cellText);
         g.setFont (juce::FontOptions (12.5f, sel ? juce::Font::bold : juce::Font::plain));
         g.drawFittedText (rf.name, cell.reduced (4, 0).toNearestInt(), juce::Justification::centred, 1, 0.8f);
         if (isLive) Skin::led (g, juce::Rectangle<float> (6, 6).withCentre ({ cell.getRight() - 7, cell.getY() + 7 }), true, Theme::ok);

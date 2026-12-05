@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(RiffForge VERSION 1.0.0 LANGUAGES C CXX)
+project(RiffForge VERSION 1.2.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -18,6 +18,8 @@ else()
     FetchContent_MakeAvailable(JUCE)
 endif()
 
+include(cmake/Codecs.cmake)
+
 # Optional: Steinberg ASIO SDK for lowest-latency drivers on Windows.
 set(RIFFFORGE_ASIO_SDK "" CACHE PATH "Path to the Steinberg ASIO SDK folder (Windows only, optional)")
 
@@ -29,9 +31,12 @@ juce_add_gui_app(RiffForge
     MICROPHONE_PERMISSION_ENABLED TRUE
     MICROPHONE_PERMISSION_TEXT "RiffForge records your guitar from your audio interface."
     DOCUMENT_EXTENSIONS riffforge
+    ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/Resources/icon.png"
     PLUGINHOST_AU TRUE)
 
 juce_generate_juce_header(RiffForge)
+
+juce_add_binary_data(RiffForgeData SOURCES Resources/icon.png)
 
 target_sources(RiffForge PRIVATE
     Source/Main.cpp
@@ -42,7 +47,8 @@ target_sources(RiffForge PRIVATE
     Source/MainComponent.cpp
     Source/Panels.cpp
     Source/Lanes.cpp
-    Source/SongViews.cpp)
+    Source/SongViews.cpp
+    Source/StartScreen.cpp)
 
 target_compile_definitions(RiffForge PRIVATE
     DONT_SET_USING_JUCE_NAMESPACE=1
@@ -58,6 +64,8 @@ target_compile_definitions(RiffForge PRIVATE
     JUCE_USE_OGGVORBIS=1
     JUCE_WASAPI=1
     JUCE_DIRECTSOUND=1)
+
+riffforge_add_codecs(RiffForge)
 
 # Microphone permission: native request on macOS, no-op elsewhere.
 if(APPLE)
@@ -81,6 +89,7 @@ endif()
 
 target_link_libraries(RiffForge
     PRIVATE
+        RiffForgeData
         juce::juce_audio_utils
         juce::juce_audio_processors
         juce::juce_audio_formats
@@ -96,8 +105,9 @@ if(RIFFFORGE_TESTS)
     juce_add_console_app(RiffForgeTests PRODUCT_NAME "RiffForgeTests")
     juce_generate_juce_header(RiffForgeTests)
     target_sources(RiffForgeTests PRIVATE Tests/Tests.cpp Source/Project.cpp Source/Drums.cpp Source/AmpRack.cpp Source/Engine.cpp)
+    riffforge_add_codecs(RiffForgeTests)
     target_include_directories(RiffForgeTests PRIVATE Source)
-    target_compile_definitions(RiffForgeTests PRIVATE JUCE_MODAL_LOOPS_PERMITTED=1 DONT_SET_USING_JUCE_NAMESPACE=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_PLUGINHOST_VST3=1 JUCE_PLUGINHOST_LV2=0
+    target_compile_definitions(RiffForgeTests PRIVATE JUCE_USE_MP3AUDIOFORMAT=1 JUCE_USE_WINDOWS_MEDIA_FORMAT=1 JUCE_MODAL_LOOPS_PERMITTED=1 DONT_SET_USING_JUCE_NAMESPACE=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_PLUGINHOST_VST3=1 JUCE_PLUGINHOST_LV2=0
         JUCE_USE_FLAC=1 JUCE_USE_OGGVORBIS=1)
     target_link_libraries(RiffForgeTests PRIVATE juce::juce_audio_utils juce::juce_audio_processors juce::juce_audio_formats juce::juce_dsp
         PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)

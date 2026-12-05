@@ -43,14 +43,57 @@ double Project::songSeconds() const
 Riff Project::makeRiff (const juce::String& n) const
 {
     Riff r; r.id = newId(); r.name = n; r.bars = 4; r.drums = defaultDrums (beatsPerBar);
+    r.takes.resize (tracks.size());
     return r;
+}
+
+void Project::normalise()
+{
+    if (tracks.empty()) tracks.push_back ({ "Layer 1" });
+    if ((int) tracks.size() > kMaxTracks) tracks.resize ((size_t) kMaxTracks);
+    for (auto& r : riffs) r.takes.resize (tracks.size());
+}
+
+juce::String Project::nextTrackName() const
+{
+    for (int n = (int) tracks.size() + 1;; ++n)
+    {
+        const auto name = "Layer " + juce::String (n);
+        if (std::none_of (tracks.begin(), tracks.end(), [&] (const Track& t) { return t.name == name; })) return name;
+    }
+}
+
+int Project::addTrack (const juce::String& name)
+{
+    if ((int) tracks.size() >= kMaxTracks) return -1;
+    Track t; t.name = name.isNotEmpty() ? name : nextTrackName();
+    tracks.push_back (t);
+    normalise();
+    return (int) tracks.size() - 1;
+}
+
+void Project::removeTrack (int index)
+{
+    if (index < 0 || index >= (int) tracks.size() || tracks.size() <= 1) return;
+    tracks.erase (tracks.begin() + index);
+    for (auto& r : riffs) if (index < (int) r.takes.size()) r.takes.erase (r.takes.begin() + index);
+    normalise();
 }
 
 Project Project::createDefault()
 {
     Project p;
-    for (int i = 0; i < kNumTracks; ++i)
-        p.tracks[(size_t) i].name = i == 0 ? "Rhythm" : i == 1 ? "Lead" : "Track " + juce::String (i + 1);
+    p.tracks = { { "Rhythm 1" }, { "Rhythm 2" }, { "Lead" } };
+    p.riffs = { p.makeRiff ("Untitled Riff") };
+    p.song.clear();
+    return p;
+}
+
+Project Project::createDemo()
+{
+    Project p;
+    for (int i = 0; i < 8; ++i)
+        p.tracks.push_back ({ i == 0 ? juce::String ("Rhythm") : i == 1 ? juce::String ("Lead") : "Track " + juce::String (i + 1) });
     auto verse = p.makeRiff ("Verse");
     auto chorus = p.makeRiff ("Chorus");
     chorus.drums.style = "Hard Rock";
@@ -154,7 +197,7 @@ static juce::var projectToVar (const Project& p, const juce::StringArray* only)
 
 static void projectFromVar (Project& p, const juce::var& v)
 {
-    p = Project::createDefault();
+    p = Project::createDemo();   // sensible fallbacks for anything the file doesn't specify
     p.riffs.clear(); p.song.clear();
     p.name = v.getProperty ("name", "Untitled Song").toString();
     p.bpm = juce::jlimit (40, 300, (int) v.getProperty ("bpm", 120));
@@ -162,8 +205,10 @@ static void projectFromVar (Project& p, const juce::var& v)
     p.metronome = v.getProperty ("metronome", true);
     p.countIn = v.getProperty ("countIn", true);
     p.latencyOffsetMs = (int) v.getProperty ("latencyOffsetMs", 0);
+    if (auto* a = v["tracks"].getArray(); a && ! a->isEmpty())
+        p.tracks.assign ((size_t) juce::jmin (kMaxTracks, a->size()), Track());
     if (auto* a = v["tracks"].getArray())
-        for (int i = 0; i < kNumTracks && i < a->size(); ++i)
+        for (int i = 0; i < (int) p.tracks.size() && i < a->size(); ++i)
         {
             auto& t = p.tracks[(size_t) i]; auto tv = (*a)[i];
             t.name = tv.getProperty ("name", t.name).toString();
@@ -181,8 +226,9 @@ static void projectFromVar (Project& p, const juce::var& v)
             r.bars = juce::jlimit (1, 64, (int) rv.getProperty ("bars", 4));
             r.notes = rv.getProperty ("notes", "").toString();
             r.drums = drumsFromVar (rv["drums"], p.beatsPerBar * 4);
+            r.takes.resize (p.tracks.size());
             if (auto* t = rv["takes"].getArray())
-                for (int i = 0; i < kNumTracks && i < t->size(); ++i)
+                for (int i = 0; i < (int) p.tracks.size() && i < t->size(); ++i)
                     if (! (*t)[i].isVoid() && (*t)[i].toString().isNotEmpty()) r.takes[(size_t) i] = (*t)[i].toString();
             p.riffs.push_back (r);
         }
@@ -192,6 +238,7 @@ static void projectFromVar (Project& p, const juce::var& v)
     if (auto* a = v["plugins"].getArray())
         for (auto& sv : *a)
             p.plugins.push_back ({ sv["description"].toString(), sv["name"].toString(), sv["state"].toString(), (bool) sv["bypassed"] });
+    p.normalise();
 }
 
 // ---------------------------------------------------------------- save / load
@@ -290,6 +337,7 @@ bool loadProjectFile (Project& p, const juce::File& file, juce::String& error)
         if (reader->numChannels == 1) buf->copyFrom (1, 0, *buf, 0, 0, buf->getNumSamples());
         p.takes[id] = { buf, reader->sampleRate };
     }
-    if (p.riffs.empty()) p.riffs.push_back (p.makeRiff ("Riff 1"));
+    if (p.riffs.empty()) p.riffs.push_back (p.makeRiff ("Untitled Riff"));
+    p.normalise();
     return true;
 }

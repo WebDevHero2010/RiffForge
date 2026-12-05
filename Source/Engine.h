@@ -14,7 +14,7 @@ struct RiffSnap
     int length = 0;   // samples
     int bars = 4;
     DrumPart drums;
-    std::array<std::shared_ptr<const juce::AudioBuffer<float>>, kNumTracks> takes;
+    std::vector<std::shared_ptr<const juce::AudioBuffer<float>>> takes;
 };
 
 struct Snapshot
@@ -22,7 +22,7 @@ struct Snapshot
     double sr = 48000;
     int bpm = 120, beatsPerBar = 4;
     bool metronome = true;
-    std::array<float, kNumTracks> gainL {}, gainR {};
+    std::vector<float> gainL, gainR;
     float drumGain = 0.8f;
     std::vector<RiffSnap> riffs;
     std::vector<int> song;   // riff indices, repeats expanded

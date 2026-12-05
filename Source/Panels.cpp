@@ -62,11 +62,11 @@ struct Unit : juce::Component
         auto r = getLocalBounds().toFloat().reduced (0.5f);
         if (Theme::modern())
         {
-            if (amp) g.setGradientFill (juce::ColourGradient (juce::Colour (0xff2a2520), 0, r.getY(), juce::Colour (0xff1d1a17), 0, r.getBottom(), false));
+            if (amp) g.setGradientFill (juce::ColourGradient (Theme::ampHi, 0, r.getY(), Theme::ampLo, 0, r.getBottom(), false));
             else g.setColour (Theme::panel);
             g.fillRoundedRectangle (r, 12);
-            g.setColour (amp ? juce::Colour (0xff4a3d2c) : Theme::line2); g.drawRoundedRectangle (r, 12, 1);
-            g.setColour (amp ? juce::Colour (0xffffcf70) : Theme::muted);
+            g.setColour (amp ? Theme::ampBorder : Theme::line2); g.drawRoundedRectangle (r, 12, 1);
+            g.setColour (amp ? Theme::ampTitle : Theme::muted);
             g.setFont (juce::FontOptions (11.5f, juce::Font::bold).withKerningFactor (0.08f));
             g.drawText (title.toUpperCase(), 16, 6, getWidth() - 70, 18, juce::Justification::centredLeft);
             if (! led.getToggleState()) { g.setColour (Theme::bg.withAlpha (0.45f)); g.fillRoundedRectangle (r.withTrimmedTop (28), 12); }
@@ -682,14 +682,14 @@ void DrumPanel::Grid::paint (juce::Graphics& g)
         {
             auto cell = juce::Rectangle<float> ((float) area.getX() + i * colW, y, colW, rowH).reduced (1.5f);
             const int v = d.pattern[(size_t) l][(size_t) i];
-            if (v && Theme::modern()) { g.setColour (v == 2 ? Theme::accent : juce::Colour (0xffb37a14)); g.fillRoundedRectangle (cell, 4); }
+            if (v && Theme::modern()) { g.setColour (v == 2 ? Theme::accent : Theme::stepSoft); g.fillRoundedRectangle (cell, 4); }
             else if (v) { Skin::led (g, cell.reduced (1), true, v == 2 ? Theme::rec : juce::Colour (0xffff8a3d)); }
             else
             {
-                g.setColour (Theme::modern() ? (i % 4 == 0 ? juce::Colour (0xff313139) : juce::Colour (0xff2a2a30)) : (i % 4 == 0 ? juce::Colour (0xff2c3044) : juce::Colour (0xff22263a)));
+                g.setColour (Theme::modern() ? (i % 4 == 0 ? Theme::stepOffBeat : Theme::stepOff) : (i % 4 == 0 ? juce::Colour (0xff2c3044) : juce::Colour (0xff22263a)));
                 g.fillRoundedRectangle (cell, 2);
             }
-            if (i == playStep) { g.setColour (juce::Colours::white); g.drawRoundedRectangle (cell, 2, 1.5f); }
+            if (i == playStep) { g.setColour (Theme::isLight ? Theme::text : juce::Colours::white); g.drawRoundedRectangle (cell, 2, 1.5f); }
         }
     }
 }
@@ -751,7 +751,7 @@ void TunerPanel::paint (juce::Graphics& g)
     auto noteArea = r.removeFromTop (76);
     g.drawText (has ? note + juce::String (octave) : "-", noteArea, juce::Justification::centred);
     auto scale = r.removeFromTop (44).withSizeKeepingCentre (460, 40).toFloat();
-    g.setColour (juce::Colour (0xff0b0b0c)); g.fillRoundedRectangle (scale, 8);
+    g.setColour (Theme::modern() ? Theme::screen : juce::Colour (0xff0b0b0c)); g.fillRoundedRectangle (scale, 8);
     g.setColour (Theme::line); g.drawRoundedRectangle (scale, 8, 1);
     for (int c = -50; c <= 50; c += 10)
     {

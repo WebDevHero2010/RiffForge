@@ -8,6 +8,7 @@
 #include "Drums.h"
 #include "AmpRack.h"
 #include "Engine.h"
+#include "Encoders.h"
 
 static int failures = 0;
 #define CHECK(cond, msg) do { if (cond) std::cout << "PASS  " << msg << "\n"; else { std::cout << "FAIL  " << msg << "\n"; ++failures; } } while (0)
@@ -42,7 +43,7 @@ static float peakOf (const juce::AudioBuffer<float>& b) { return b.getMagnitude 
 int main()
 {
     juce::ScopedJuceInitialiser_GUI init;
-    auto p = Project::createDefault();
+    auto p = Project::createDemo();
     p.bpm = 120;
 
     // a fake 4-bar take at 44.1k (engine renders at 48k -> exercises resampling)
@@ -90,14 +91,14 @@ int main()
     // every drum style renders
     for (auto& st : drumStyles())
     {
-        Project q = Project::createDefault();
+        Project q = Project::createDemo();
         setPatternFromStyle (q.riffs[0].drums, st.name, q.beatsPerBar * 4);
         juce::AudioBuffer<float> b; renderOffline (q, { q.riffs[0].id }, -1, 48000, b);
         CHECK (peakOf (b) > 0.05f, juce::String ("style ") + st.name);
     }
     // 3/4 time
     {
-        Project q = Project::createDefault();
+        Project q = Project::createDemo();
         q.beatsPerBar = 3;
         for (auto& r : q.riffs) resizePattern (r.drums, 12);
         juce::AudioBuffer<float> b; renderOffline (q, { q.riffs[0].id }, -1, 48000, b);
@@ -181,7 +182,7 @@ int main()
     {
         AudioEngine eng;
         FakeDevice dev;
-        Project proj = Project::createDefault();
+        Project proj = Project::createDemo();
         proj.countIn = false; proj.metronome = false;
         proj.riffs[0].bars = 1;                       // 2 s at 120 BPM
         proj.riffs[0].drums.enabled = false;
@@ -265,7 +266,7 @@ int main()
 
             // through the engine's plugin chain + project save/restore
             AudioEngine eng;
-            Project proj = Project::createDefault();
+            Project proj = Project::createDemo();
             eng.setProject (&proj);
             bool added = false;
             eng.addPlugin (*found[0], [&] (juce::String e) { added = e.isEmpty(); });
@@ -292,6 +293,83 @@ int main()
         }
     }
    #endif
+
+    // ---- export formats: encode a 3 s tone, then decode / inspect the file
+    {
+        juce::AudioFormatManager fm;
+        fm.registerBasicFormats();
+        auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("rf_export");
+        dir.createDirectory();
+        for (auto& info : Export::formats())
+        {
+            const double sr = info.sampleRate;
+            juce::AudioBuffer<float> tone (2, (int) (3 * sr));
+            for (int i = 0; i < tone.getNumSamples(); ++i)
+            {
+                const float v = 0.5f * std::sin (2.0f * 3.14159265f * 440.0f * (float) i / (float) sr);
+                tone.setSample (0, i, v); tone.setSample (1, i, v);
+            }
+            auto f = dir.getChildFile (juce::String ("tone_") + juce::String ((int) info.format) + info.ext);
+            juce::String err;
+            const bool wrote = Export::write (tone, sr, f, info.format, err);
+            CHECK (wrote && f.getSize() > 2000, juce::String ("export ") + info.label + " (" + juce::String (f.getSize()) + " bytes) " + err);
+            if (! wrote) continue;
+            if (info.format == Export::Format::opus)
+            {
+                juce::MemoryBlock mb; f.loadFileAsData (mb);
+                const auto* d = static_cast<const juce::uint8*> (mb.getData());
+                const bool header = mb.getSize() > 64 && memcmp (d, "OggS", 4) == 0 && memcmp (d + 28, "OpusHead", 8) == 0;
+                // granule position of the last Ogg page = samples at 48 kHz (+ pre-skip)
+                juce::int64 granule = -1;
+                for (size_t i = mb.getSize() - 27; i > 0; --i)
+                    if (memcmp (d + i, "OggS", 4) == 0) { granule = (juce::int64) juce::ByteOrder::littleEndianInt64 (d + i + 6); break; }
+                const double secs = granule / 48000.0;
+                CHECK (header && std::abs (secs - 3.0) < 0.1, "Opus file is valid Ogg Opus, " + juce::String (secs, 3) + " s");
+                continue;
+            }
+            std::unique_ptr<juce::AudioFormatReader> r (fm.createReaderFor (f));
+            if (! r) { CHECK (info.format == Export::Format::aac, juce::String ("decode ") + info.label + " (no reader)"); continue; }
+            juce::AudioBuffer<float> back (2, (int) r->lengthInSamples);
+            r->read (&back, 0, (int) r->lengthInSamples, 0, true, true);
+            const double secs = (double) r->lengthInSamples / r->sampleRate;
+            const float pk = back.getMagnitude (0, back.getNumSamples());
+            CHECK (std::abs (secs - 3.0) < 0.15 && pk > 0.35f && pk < 0.7f,
+                   juce::String ("decode ") + info.label + ": " + juce::String (secs, 3) + " s, peak " + juce::String (pk, 2));
+        }
+       #if JUCE_MAC || JUCE_WINDOWS
+        CHECK (Export::find (Export::Format::aac) != nullptr, "AAC/M4A offered on this platform");
+       #else
+        CHECK (Export::find (Export::Format::aac) == nullptr, "AAC/M4A hidden on Linux (no system encoder)");
+       #endif
+    }
+
+    // ---- 1.2.0: clean new projects + variable layers
+    {
+        auto d = Project::createDefault();
+        CHECK (d.song.empty() && d.riffs.size() == 1 && d.riffs[0].name == "Untitled Riff", "new project: empty song, one Untitled Riff");
+        CHECK (d.numTracks() == 3 && d.tracks[0].name == "Rhythm 1" && d.tracks[1].name == "Rhythm 2" && d.tracks[2].name == "Lead", "new project: Rhythm 1, Rhythm 2, Lead");
+        CHECK (d.riffs[0].takes.size() == 3, "riff has one slot per layer");
+        const int added = d.addTrack ({});
+        CHECK (added == 3 && d.tracks[3].name == "Layer 4" && d.riffs[0].takes.size() == 4, "add layer");
+        d.riffs[0].takes[1] = "t-r2";
+        d.riffs[0].takes[2] = "t-lead";
+        d.removeTrack (1);
+        CHECK (d.numTracks() == 3 && d.tracks[1].name == "Lead" && d.riffs[0].takes[1] == "t-lead" && d.riffs[0].takes.size() == 3, "delete layer removes track + its column");
+        for (int i = 0; i < 20; ++i) d.addTrack ({});
+        CHECK (d.numTracks() == kMaxTracks, "layer limit holds");
+
+        // 16-layer project round-trips, and renders a take on the last layer
+        auto buf16 = std::make_shared<juce::AudioBuffer<float>> (2, 48000);
+        for (int i = 0; i < 48000; ++i) { buf16->setSample (0, i, 0.25f); buf16->setSample (1, i, 0.25f); }
+        d.takes["last"] = { buf16, 48000.0 };
+        d.riffs[0].takes[15] = "last";
+        auto f16 = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("rf_16.riffforge");
+        juce::String e16; saveProjectFile (d, f16, e16);
+        Project d2; loadProjectFile (d2, f16, e16);
+        CHECK (d2.numTracks() == 16 && d2.riffs[0].takes[15] == "last", "16-layer project saves and loads");
+        juce::AudioBuffer<float> o16; renderOffline (d2, { d2.riffs[0].id }, 15, 48000, o16);
+        CHECK (peakOf (o16) > 0.15f, "take on layer 16 renders");
+    }
 
     std::cout << (failures ? "\nSOME TESTS FAILED\n" : "\nALL TESTS PASSED\n");
     return failures ? 1 : 0;

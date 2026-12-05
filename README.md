@@ -1,3 +1,5 @@
+<img src="docs/icon.png" width="96" align="left" alt="RiffForge icon">
+
 # RiffForge
 
 **A free, open-source, riff-based guitar recorder for Windows, macOS and Linux.**
@@ -12,23 +14,36 @@ RiffForge is a love letter to the classic riff-based recording workflow of RiffW
 | ![Drums](docs/screenshots/drums.png) | ![Riff effects](docs/screenshots/effects.png) |
 
 ### Themes
-Pick a look from the **THEME** selector under the logo. The layout stays the same and only the colours and finishes change. Your choice is remembered.
-- **THE OG THEME:** the hardware-rack look, with brushed metal, chrome knobs and yellow LCDs.
-- **Modern Dark:** flat and dark, with amber accents and gold amp knobs.
+Pick a look from the **THEME** menu under the logo. The layout stays the same and only the colours change. Your choice is remembered.
 
-![Modern Dark theme](docs/screenshots/modern-dark-layers.png)
+| Theme | Look |
+|---|---|
+| **THE OG THEME** | Hardware rack: brushed metal, chrome knobs, yellow LCDs, analog VU meters |
+| **Modern Dark** | Flat charcoal with amber accents and gold amp knobs |
+| **Dracula** | The [Dracula](https://draculatheme.com) palette: purple accents, pink amp knobs |
+| **Neon Tide** | Deep navy with teal and aqua |
+| **Neon Arcade** | Indigo with orange and yellow |
+| **Night** | Midnight blue to plum with rose accents |
+| **Light** | Clean white panels with blue accents |
+
+![The flat themes](docs/screenshots/themes.png)
+
+### Start window
+Every launch opens a start window: start a **New Project**, **Open** one, or pick from your **10 most recent projects**. Missing files are skipped. New projects start clean, with an empty song, one "Untitled Riff", and three layers: Rhythm 1, Rhythm 2 and Lead.
+
+<img src="docs/screenshots/start-window.png" width="420" alt="Start window">
 
 ## Download
 Grab the latest build for your system from the **[Releases](../../releases)** page. The builds are unsigned, so on macOS right-click the app and choose **Open** the first time. On Windows, click **More info → Run anyway** if SmartScreen warns you.
 
 ## Features
-- **Riff workflow:** each riff loops and has 8 layers. One-bar count-in, one pass recorded, undo for takes, and notes per riff.
+- **Riff workflow:** each riff loops over up to 16 layers. Add or delete layers, copy and paste them between riffs, one-bar count-in, undo, and notes per riff.
 - **Song timeline:** drag riffs from the riff bank onto the timeline, reorder blocks, set repeats, and play from any block.
 - **Your plugins:** hosts VST3 (and Audio Units on macOS) after the built-in rack. Plugin settings are saved inside the project.
 - **Built-in amp rack:** gate, compressor, 4 amp models with 4x oversampling, 3 cabinets, chorus, tempo-synced delay and reverb. 7 factory presets, your own presets, and A/B tone slots.
 - **Drum machine:** 11 synthesized styles, a step editor, swing, crash on beat one, a fill on the last bar, and a metronome.
 - **Low latency:** ASIO (optional), WASAPI exclusive mode, CoreAudio and ALSA/JACK. Takes are automatically shifted to make up for driver and plugin latency.
-- **Export:** WAV, FLAC or OGG mixdowns, with optional per-layer stems.
+- **Export:** WAV (24/16-bit), FLAC, MP3, Opus, OGG Vorbis and AAC/M4A (AAC on Windows and macOS), for full songs or single riffs, with optional per-layer stems.
 - **Sharing:** export a single riff file for a bandmate to add a part to, then import it back.
 - **Chromatic tuner**, analog-style VU meters, and two themes (THE OG THEME and Modern Dark), all drawn in code.
 
@@ -113,7 +128,7 @@ The window follows the classic RiffWorks layout: three hardware-style sections, 
 5. Drag riffs onto the song timeline and press the song play button.
 6. Use **MIX DOWN** to export.
 
-**Keyboard:** Space = play/stop · R = record · M = metronome · 1–8 = arm track · Esc = stop · Ctrl/Cmd + S / Shift+S / O / N / E = save / save as / open / new / export
+**Keyboard:** Space = play/stop · R = record · M = metronome · 1–9 = arm layer · Delete = delete the armed layer · Esc = stop · Ctrl/Cmd + S / Shift+S / O / N / E = save / save as / open / new / export
 
 **If takes sound late or early:** RiffForge already corrects for the latency your driver reports. If takes still sound a bit off against the drums, adjust **Extra offset** in Audio Setup (positive if late, negative if early).
 
@@ -147,6 +162,8 @@ Tests/                    Headless engine tests + a tiny VST3 used to test hosti
 RiffForge is free software, released under the **GNU Affero General Public License v3.0 or later** (AGPL-3.0-or-later). You can use, study, share and modify it. If you distribute modified versions, they must stay open source under the same licence. See [LICENSE](LICENSE).
 
 RiffForge is built on [JUCE](https://juce.com), which is used under its AGPLv3 open-source option. The repository downloads JUCE at build time and doesn't bundle it.
+
+**Bundled libraries:** [shine](https://github.com/toots/shine) MP3 encoder (LGPL-2.0), [libopus](https://github.com/xiph/opus) and [libopusenc](https://github.com/xiph/libopusenc) (BSD). All are downloaded at build time. AAC/M4A uses the encoder built into Windows (Media Foundation) and macOS (AudioToolbox).
 
 **Trademarks:** RiffForge is an independent project. It isn't affiliated with, endorsed by, or connected to Sonoma Wire Works. RiffWorks, InstantDrummer and RiffWorld are trademarks of their respective owners and are mentioned here only to describe this project's inspiration. VST is a trademark of Steinberg Media Technologies GmbH. Audio Units is a trademark of Apple Inc.
 

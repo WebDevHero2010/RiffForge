@@ -4,6 +4,7 @@
 
 #include "MainComponent.h"
 #include "MicAccess.h"
+#include "StartScreen.h"
 
 class RiffForgeApplication : public juce::JUCEApplication
 {
@@ -24,7 +25,10 @@ public:
         engine = std::make_unique<AudioEngine>();
         engine->loadSettings (props.getUserSettings());
         window = std::make_unique<MainWindow> (*engine, props);
-        openFromCommandLine (commandLine);
+        const bool openedFile = openFromCommandLine (commandLine);
+        const bool screenshotMode = commandLine.contains ("--screenshot=");
+        if (! openedFile && ! screenshotMode)
+            juce::MessageManager::callAsync ([this] { if (window && window->main) window->main->showStartWindow(); });
 
         // Ask for microphone access once (macOS), *then* open the audio device. Opening inputs
         // before the user has answered makes macOS raise a prompt for every device open.
@@ -44,8 +48,12 @@ public:
         // Developer aid: --screenshot=<folder> saves a PNG of every tab, then quits.
         for (auto arg : juce::StringArray::fromTokens (commandLine, true))
         {
-            if (arg == "--theme=modern" && window && window->main) window->main->setThemeForTesting (Theme::Style::modernDark);
-            else if (arg == "--theme=og" && window && window->main) window->main->setThemeForTesting (Theme::Style::og);
+            if (arg.startsWith ("--theme=") && window && window->main)
+            {
+                const int id = arg.fromFirstOccurrenceOf ("=", false, false).getIntValue();
+                for (auto s : Theme::allStyles()) if ((int) s == id) window->main->setThemeForTesting (s);
+                if (arg == "--theme=modern") window->main->setThemeForTesting (Theme::Style::modernDark);
+            }
             if (arg.startsWith ("--screenshot="))
             {
                 const juce::File dir (arg.fromFirstOccurrenceOf ("=", false, false).unquoted());
@@ -64,6 +72,19 @@ public:
     void snapshotTab (juce::File dir, int tab)
     {
         static const juce::StringArray names { "LAYERS", "DRUMS", "RIFF EFFECTS", "PLUGINS", "TUNER", "AUDIO SETUP" };
+        if (window && tab == names.size())
+        {
+            // also capture the start window
+            StartScreen s (window->main->recentProjects(), MainComponent::appIcon());
+            s.setLookAndFeel (&window->main->getLookAndFeel());
+            auto img = s.createComponentSnapshot (s.getLocalBounds());
+            auto f = dir.getChildFile ("start.png");
+            f.deleteFile();
+            juce::FileOutputStream out (f);
+            juce::PNGImageFormat().writeImageToStream (img, out);
+            out.flush();
+            s.setLookAndFeel (nullptr);
+        }
         if (! window || tab >= names.size()) { quit(); return; }
         window->main->showTab (names[tab]);
         juce::Timer::callAfterDelay (500, [this, dir, tab]
@@ -95,14 +116,16 @@ public:
     void anotherInstanceStarted (const juce::String& commandLine) override { openFromCommandLine (commandLine); }
 
 private:
-    void openFromCommandLine (const juce::String& cmd)
+    bool openFromCommandLine (const juce::String& cmd)
     {
+        bool opened = false;
         for (auto arg : juce::StringArray::fromTokens (cmd, true))
         {
             arg = arg.unquoted();
             if (arg.endsWithIgnoreCase (".riffforge") && ! arg.startsWith ("--") && window && window->main)
-                if (juce::File::isAbsolutePath (arg)) window->main->openFile (juce::File (arg));
+                if (juce::File::isAbsolutePath (arg)) { window->main->openFile (juce::File (arg)); opened = true; }
         }
+        return opened;
     }
 
     struct MainWindow : public juce::DocumentWindow
@@ -111,6 +134,7 @@ private:
             : DocumentWindow ("RiffForge", Theme::bg, DocumentWindow::allButtons)
         {
             setUsingNativeTitleBar (true);
+            setIcon (MainComponent::appIcon());
             main = new MainComponent (e, p);
             main->onTitleChanged = [this] (const juce::String& t) { setName (t); };
             setContentOwned (main, true);

@@ -6,7 +6,7 @@
 #include <JuceHeader.h>
 #include "AmpRack.h"
 
-constexpr int kNumTracks = 8;
+constexpr int kMaxTracks = 16;   // layers per project
 
 namespace Lane { enum { crash, ride, ohh, chh, tom, snare, kick, count }; }
 
@@ -28,7 +28,7 @@ struct Riff
     int bars = 4;
     juce::String notes;
     DrumPart drums;
-    std::array<juce::String, kNumTracks> takes;   // take ids, empty = no take
+    std::vector<juce::String> takes;   // one slot per layer (take id, empty = no take)
     int numTakes() const { int n = 0; for (auto& t : takes) n += t.isNotEmpty(); return n; }
 };
 
@@ -61,7 +61,7 @@ struct Project
     int bpm = 120, beatsPerBar = 4;
     bool metronome = true, countIn = true;
     int latencyOffsetMs = 0;            // added on top of the driver-reported latency
-    std::array<Track, kNumTracks> tracks;
+    std::vector<Track> tracks;            // the layers (shared by every riff)
     float drumVolume = 0.8f;
     bool drumMute = false, drumSolo = false;
     std::vector<Riff> riffs;
@@ -77,7 +77,14 @@ struct Project
     std::vector<juce::String> songSegments() const;   // riff ids, repeats expanded
     Riff makeRiff (const juce::String& name) const;
 
-    static Project createDefault();
+    int numTracks() const { return (int) tracks.size(); }
+    void normalise();                                  // keep every riff's take list in step with the layers
+    int addTrack (const juce::String& name);           // returns the new index, -1 if at the limit
+    void removeTrack (int index);                      // removes the layer from every riff
+    juce::String nextTrackName() const;
+
+    static Project createDefault();   // clean start: empty song, one "Untitled Riff", 3 layers
+    static Project createDemo();      // two riffs, a song and 8 layers (used by tests)
 };
 
 juce::String newId();

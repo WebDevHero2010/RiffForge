@@ -11,19 +11,38 @@
 // =====================================================================================
 namespace Theme
 {
-    // Two looks share one layout: the hardware-rack skin ("THE OG THEME") and the
-    // flat dark palette from RiffForge's first design ("Modern Dark").
-    enum class Style { og = 1, modernDark = 2 };
+    // One layout, many looks. THE OG THEME is the hardware-rack skin; every other theme is a
+    // flat palette (see apply()). modern() means "draw flat" and is true for all of them.
+    enum class Style { og = 1, modernDark = 2, dracula = 3, neonTide = 4, neonArcade = 5, night = 6, light = 7 };
     inline Style style = Style::og;
     inline int version = 0;                    // bumps on every theme change (invalidates caches)
-    inline bool modern() { return style == Style::modernDark; }
-    inline juce::String nameOf (Style s) { return s == Style::modernDark ? "Modern Dark" : "THE OG THEME"; }
+    inline bool modern() { return style != Style::og; }
+    inline bool isLight = false;
+    inline juce::String nameOf (Style s)
+    {
+        switch (s)
+        {
+            case Style::modernDark: return "Modern Dark";
+            case Style::dracula:    return "Dracula";
+            case Style::neonTide:   return "Neon Tide";
+            case Style::neonArcade: return "Neon Arcade";
+            case Style::night:      return "Night";
+            case Style::light:      return "Light";
+            case Style::og:
+            default:                return "THE OG THEME";
+        }
+    }
+    inline const std::vector<Style>& allStyles()
+    {
+        static const std::vector<Style> v { Style::og, Style::modernDark, Style::dracula, Style::neonTide, Style::neonArcade, Style::night, Style::light };
+        return v;
+    }
 
     // content displays
     inline juce::Colour bg { 0xff15171f }, panel { 0xff1b1e2b }, panel2 { 0xff23273a }, line { 0xff2e3348 }, line2 { 0xff454b66 };
-    inline juce::Colour text { 0xffece6d6 }, muted { 0xff9b98a8 }, accent { 0xfff5c518 }, rec { 0xffff3b30 }, ok { 0xff57e36c };
+    inline juce::Colour text { 0xffece6d6 }, muted { 0xff9b98a8 }, accent { 0xfff5c518 }, accent2 { 0xfff2d48a }, rec { 0xffff3b30 }, ok { 0xff57e36c };
     inline juce::Colour solo { 0xfff5c518 }, mute { 0xff6b8cff };
-    // hardware surfaces (become flat panels in Modern Dark)
+    // hardware surfaces (become flat panels in the flat themes)
     inline juce::Colour leather { 0xff2b1d15 }, bronzeHi { 0xff6b4e3a }, bronzeLo { 0xff3c2a1f }, steelHi { 0xffb9b6b0 }, steelLo { 0xff7c7974 };
     inline juce::Colour beigeHi { 0xffddd4c3 }, beigeLo { 0xffbcb19c }, keyHi { 0xffefe9dc }, keyLo { 0xffcfc6b3 }, keyText { 0xff1d1b18 };
     inline juce::Colour lcd { 0xfff2dc1b }, lcdText { 0xff1f1b02 }, ink { 0xff2a2520 };
@@ -31,34 +50,68 @@ namespace Theme
     inline juce::Colour screen { 0xff07080c }, rulerBg { 0xffe9e6df }, rulerInk { 0xff1a1a1a }, trackBg { 0xff111420 };
     inline juce::Colour cellEmpty { 0xfff1efe9 }, cellFill { 0xfffbfaf6 }, cellText { 0xff141414 }, blockText { 0xff111111 };
     inline juce::Colour notesBg { 0xfff2e24a }, notesText { 0xff1d1a10 }, sidePanelHi { 0xff20243a }, sidePanelLo { 0xff15182a }, sidePanelLine { 0xff5d6070 };
+    // flat-theme details (all derived from the palette in apply())
+    inline juce::Colour fieldBg { 0xff0d0d0f }, hover { 0xff2a2a30 }, onAccent { 0xff1a1205 }, thumb { 0xff9ec5ff }, labelStrip { 0xff141416 };
+    inline juce::Colour knobHi { 0xff4a4a52 }, knobLo { 0xff1b1b1f }, knobRim { 0xff55555e };
+    inline juce::Colour goldHi { 0xfff2d48a }, goldLo { 0xff9a7428 }, goldRim { 0xffc9a24a }, goldInk { 0xff1a1205 };
+    inline juce::Colour ampHi { 0xff2a2520 }, ampLo { 0xff1d1a17 }, ampBorder { 0xff4a3d2c }, ampTitle { 0xffffcf70 };
+    inline juce::Colour stepSoft { 0xffb37a14 }, stepOff { 0xff2a2a30 }, stepOffBeat { 0xff313139 }, gridBar { 0xff34343c }, gridBeat { 0xff222227 };
+    inline juce::Colour toggleOff { 0xff333333 }, toggleOffRim { 0xff444444 }, toggleKnob { 0xff777777 }, meterBg { 0xff0a0b0d }, vuFace { 0xff0b0b0c };
+    inline std::array<juce::uint32, 8> tracks { 0xff59c96b, 0xffff8a3d, 0xffa07cff, 0xfff0d43a, 0xff4ec9e6, 0xffff6b9a, 0xff9fd356, 0xffe8e6e3 };
 
-    inline juce::Colour trackColour (int i)
+    inline juce::Colour trackColour (int i) { return juce::Colour (tracks[(size_t) (i % 8)]); }
+    // readable text on top of a coloured fill
+    inline juce::Colour textOn (juce::Colour fill) { return fill.getPerceivedBrightness() > 0.58f ? juce::Colour (0xff141414) : juce::Colours::white; }
+
+    struct Palette
     {
-        static const juce::uint32 og[] = { 0xff59c96b, 0xffff8a3d, 0xffa07cff, 0xfff0d43a, 0xff4ec9e6, 0xffff6b9a, 0xff9fd356, 0xffe8e6e3 };
-        static const juce::uint32 md[] = { 0xffffb020, 0xff5ec8ff, 0xffff6b9a, 0xff8bd450, 0xffb48cff, 0xffff8a3d, 0xff3ee0c0, 0xffe8e6e3 };
-        return juce::Colour ((modern() ? md : og)[(size_t) (i % 8)]);
+        juce::uint32 bg, panel, panel2, line, line2, text, muted, accent, accent2, rec, ok, thumb;
+        bool light;
+        std::array<juce::uint32, 8> tracks;
+    };
+
+    inline Palette paletteFor (Style s)
+    {
+        switch (s)
+        {
+            case Style::dracula:     // https://draculatheme.com: background, current line, comment, purple, pink...
+                return { 0xff21222c, 0xff282a36, 0xff343746, 0xff3b3e51, 0xff6272a4, 0xfff8f8f2, 0xffa4acd4, 0xffbd93f9, 0xffff79c6,
+                         0xffff5555, 0xff50fa7b, 0xff8be9fd, false,
+                         { 0xff8be9fd, 0xff50fa7b, 0xffffb86c, 0xffff79c6, 0xffbd93f9, 0xffff5555, 0xfff1fa8c, 0xfff8f8f2 } };
+            case Style::neonTide:    // colorhunt 0b132b 1c2541 3a506b 5bc0be
+                return { 0xff0b132b, 0xff1c2541, 0xff233054, 0xff2a3a5e, 0xff3a506b, 0xffe8f1f5, 0xff8ea3b8, 0xff5bc0be, 0xff6fffe9,
+                         0xffff5d73, 0xff3ddc97, 0xff6fffe9, false,
+                         { 0xff5bc0be, 0xff6fffe9, 0xffffd166, 0xffef476f, 0xff9b8cff, 0xffff9f1c, 0xff3ddc97, 0xffe8f1f5 } };
+            case Style::neonArcade:  // colorhunt 16115e 3730aa ff653f ffc85c
+                return { 0xff0e0a3f, 0xff16115e, 0xff221a80, 0xff2a2391, 0xff3730aa, 0xfff5f3ff, 0xffaaa5dc, 0xffff653f, 0xffffc85c,
+                         0xffff3b5c, 0xff5cffb0, 0xffffc85c, false,
+                         { 0xffff653f, 0xffffc85c, 0xff5ce1ff, 0xffff5cc8, 0xff9b8cff, 0xff5cffb0, 0xffff9f5c, 0xfff5f3ff } };
+            case Style::night:       // colorhunt 1d356d 52366f 86396e c23e73
+                return { 0xff0f1934, 0xff15234a, 0xff1d356d, 0xff243f78, 0xff52366f, 0xffe9e6f5, 0xff9d97bd, 0xffc23e73, 0xffe0789f,
+                         0xffff4d6d, 0xff4ade80, 0xffc9a7e8, false,
+                         { 0xffc23e73, 0xff7aa2ff, 0xffe0789f, 0xff86c5da, 0xffb48cff, 0xffffb86b, 0xff6ee7b7, 0xffe9e6f5 } };
+            case Style::light:
+                return { 0xfff3f4f7, 0xffffffff, 0xffeef0f4, 0xffe1e4ea, 0xffc9ced8, 0xff1f2430, 0xff6b7280, 0xff2563eb, 0xffd97706,
+                         0xffdc2626, 0xff16a34a, 0xff2563eb, true,
+                         { 0xff2563eb, 0xffd97706, 0xffdb2777, 0xff16a34a, 0xff7c3aed, 0xffea580c, 0xff0891b2, 0xff475569 } };
+            case Style::modernDark:
+            case Style::og:
+            default:                 // RiffForge's first design
+                return { 0xff111113, 0xff18181b, 0xff1f1f23, 0xff2b2b31, 0xff3a3a42, 0xffecebe8, 0xff8d8c93, 0xffffb020, 0xfff2d48a,
+                         0xffff4f4f, 0xff4ade80, 0xff9ec5ff, false,
+                         { 0xffffb020, 0xff5ec8ff, 0xffff6b9a, 0xff8bd450, 0xffb48cff, 0xffff8a3d, 0xff3ee0c0, 0xffe8e6e3 } };
+        }
     }
 
     inline void apply (Style s)
     {
         style = s; ++version;
         using C = juce::Colour;
-        if (s == Style::modernDark)
+        if (s == Style::og)
         {
-            bg = C (0xff111113); panel = C (0xff18181b); panel2 = C (0xff1f1f23); line = C (0xff2b2b31); line2 = C (0xff3a3a42);
-            text = C (0xffecebe8); muted = C (0xff8d8c93); accent = C (0xffffb020); rec = C (0xffff4f4f); ok = C (0xff4ade80);
-            solo = C (0xffffb020); mute = C (0xff6b7cff);
-            leather = C (0xff111113); bronzeHi = bronzeLo = C (0xff141416); steelHi = steelLo = C (0xff2b2b31);
-            beigeHi = beigeLo = C (0xff18181b); keyHi = keyLo = C (0xff1f1f23); keyText = C (0xffecebe8);
-            lcd = C (0xff0b0b0c); lcdText = C (0xffffb020); ink = C (0xff8d8c93);
-            screen = C (0xff0b0b0c); rulerBg = C (0xff141416); rulerInk = C (0xff8d8c93); trackBg = C (0xff111113);
-            cellEmpty = C (0xff1a1a1e); cellFill = C (0xff1f1f23); cellText = C (0xffecebe8); blockText = C (0xff111111);
-            notesBg = C (0xff1f1f23); notesText = C (0xffecebe8); sidePanelHi = sidePanelLo = C (0xff18181b); sidePanelLine = C (0xff2b2b31);
-        }
-        else
-        {
+            isLight = false;
             bg = C (0xff15171f); panel = C (0xff1b1e2b); panel2 = C (0xff23273a); line = C (0xff2e3348); line2 = C (0xff454b66);
-            text = C (0xffece6d6); muted = C (0xff9b98a8); accent = C (0xfff5c518); rec = C (0xffff3b30); ok = C (0xff57e36c);
+            text = C (0xffece6d6); muted = C (0xff9b98a8); accent = C (0xfff5c518); accent2 = C (0xfff2d48a); rec = C (0xffff3b30); ok = C (0xff57e36c);
             solo = C (0xfff5c518); mute = C (0xff6b8cff);
             leather = C (0xff2b1d15); bronzeHi = C (0xff6b4e3a); bronzeLo = C (0xff3c2a1f); steelHi = C (0xffb9b6b0); steelLo = C (0xff7c7974);
             beigeHi = C (0xffddd4c3); beigeLo = C (0xffbcb19c); keyHi = C (0xffefe9dc); keyLo = C (0xffcfc6b3); keyText = C (0xff1d1b18);
@@ -66,7 +119,41 @@ namespace Theme
             screen = C (0xff07080c); rulerBg = C (0xffe9e6df); rulerInk = C (0xff1a1a1a); trackBg = C (0xff111420);
             cellEmpty = C (0xfff1efe9); cellFill = C (0xfffbfaf6); cellText = C (0xff141414); blockText = C (0xff111111);
             notesBg = C (0xfff2e24a); notesText = C (0xff1d1a10); sidePanelHi = C (0xff20243a); sidePanelLo = C (0xff15182a); sidePanelLine = C (0xff5d6070);
+            gridBar = C (0xff34343c); gridBeat = C (0xff222227); meterBg = C (0xff0a0b0d); thumb = C (0xffe9e4d8);
+            tracks = { 0xff59c96b, 0xffff8a3d, 0xffa07cff, 0xfff0d43a, 0xff4ec9e6, 0xffff6b9a, 0xff9fd356, 0xffe8e6e3 };
+            return;
         }
+        const auto p = paletteFor (s);
+        isLight = p.light;
+        bg = C (p.bg); panel = C (p.panel); panel2 = C (p.panel2); line = C (p.line); line2 = C (p.line2);
+        text = C (p.text); muted = C (p.muted); accent = C (p.accent); accent2 = C (p.accent2); rec = C (p.rec); ok = C (p.ok);
+        solo = accent; mute = isLight ? C (0xff4f46e5) : C (0xff6b7cff); thumb = C (p.thumb);
+        tracks = p.tracks;
+        fieldBg   = isLight ? C (0xffffffff) : bg.darker (0.35f);
+        hover     = isLight ? panel2.darker (0.04f) : panel2.brighter (0.08f);
+        onAccent  = textOn (accent);
+        labelStrip = isLight ? panel2 : bg.brighter (0.03f);
+        // surfaces
+        leather = bg; bronzeHi = bronzeLo = isLight ? panel : bg.brighter (0.02f);
+        steelHi = steelLo = line; beigeHi = beigeLo = panel; keyHi = keyLo = panel2; keyText = text;
+        lcd = fieldBg; lcdText = isLight ? accent.darker (0.15f) : accent; ink = muted;
+        screen = isLight ? C (0xffe9ecf1) : bg.darker (0.3f);
+        rulerBg = isLight ? C (0xfff7f8fa) : panel; rulerInk = muted; trackBg = isLight ? C (0xffffffff) : bg;
+        cellEmpty = isLight ? C (0xfff4f5f8) : panel; cellFill = panel2; cellText = text; blockText = C (0xff111111);
+        notesBg = panel2; notesText = text; sidePanelHi = sidePanelLo = panel; sidePanelLine = line;
+        // knobs: dark caps for effects, accent2 caps for the amp
+        knobHi = isLight ? C (0xffffffff) : panel2.brighter (0.25f);
+        knobLo = isLight ? C (0xffc9ced6) : bg.darker (0.3f);
+        knobRim = line2;
+        goldHi = accent2.brighter (0.35f); goldLo = accent2.darker (0.45f); goldRim = accent2; goldInk = textOn (accent2);
+        ampHi = panel.interpolatedWith (accent2, 0.10f); ampLo = bg.interpolatedWith (accent2, 0.05f);
+        ampBorder = line2.interpolatedWith (accent2, 0.35f); ampTitle = isLight ? accent2.darker (0.2f) : accent2.brighter (0.15f);
+        stepSoft = accent.interpolatedWith (panel2, 0.45f); stepOff = panel2; stepOffBeat = isLight ? panel2.darker (0.06f) : panel2.brighter (0.07f);
+        gridBar = isLight ? C (0xffc5cad3) : line2; gridBeat = isLight ? C (0xffe6e9ee) : line;
+        toggleOff = isLight ? C (0xffd5d9e0) : C (0xff333333); toggleOffRim = isLight ? C (0xffb8bec8) : C (0xff444444);
+        toggleKnob = isLight ? C (0xffffffff) : C (0xff777777);
+        meterBg = isLight ? C (0xff2a2f3a) : bg.darker (0.4f);
+        vuFace = isLight ? C (0xffffffff) : bg.darker (0.35f);
     }
 }
 
@@ -142,7 +229,7 @@ namespace Skin
     {
         if (Theme::modern())
         {
-            g.setColour (juce::Colour (0xff141416)); g.fillRect (r);
+            g.setColour (Theme::labelStrip); g.fillRect (r);
             g.setColour (Theme::line); g.fillRect (r.getRight() - 1, r.getY(), 1, r.getHeight());
             juce::Graphics::ScopedSaveState s (g);
             g.addTransform (juce::AffineTransform::rotation (-juce::MathConstants<float>::halfPi, (float) r.getCentreX(), (float) r.getCentreY()));
@@ -230,13 +317,13 @@ public:
         setColour (juce::TextButton::buttonOnColourId, lcd);
         setColour (juce::TextButton::textColourOffId, keyText);
         setColour (juce::TextButton::textColourOnId, keyText);
-        setColour (juce::ComboBox::backgroundColourId, modern() ? juce::Colour (0xff0d0d0f) : juce::Colour (0xff0e0f16));
+        setColour (juce::ComboBox::backgroundColourId, modern() ? fieldBg : juce::Colour (0xff0e0f16));
         setColour (juce::ComboBox::outlineColourId, line2);
         setColour (juce::ComboBox::textColourId, text);
         setColour (juce::ComboBox::arrowColourId, muted);
         setColour (juce::PopupMenu::backgroundColourId, juce::Colour (0xff23252e));
         setColour (juce::PopupMenu::backgroundColourId, modern() ? panel : juce::Colour (0xff23252e));
-        setColour (juce::PopupMenu::highlightedBackgroundColourId, modern() ? accent.withAlpha (0.25f) : lcd);
+        setColour (juce::PopupMenu::highlightedBackgroundColourId, modern() ? accent.withAlpha (isLight ? 0.18f : 0.25f) : lcd);
         setColour (juce::PopupMenu::textColourId, text);
         setColour (juce::PopupMenu::highlightedTextColourId, modern() ? text : lcdText);
         setColour (juce::PopupMenu::headerTextColourId, muted);
@@ -248,7 +335,7 @@ public:
         setColour (juce::TextEditor::highlightedTextColourId, juce::Colours::black);
         setColour (juce::CaretComponent::caretColourId, modern() ? accent : juce::Colours::black);
         setColour (juce::Label::textColourId, text);
-        setColour (juce::Slider::thumbColourId, modern() ? juce::Colour (0xff9ec5ff) : juce::Colour (0xffe9e4d8));
+        setColour (juce::Slider::thumbColourId, thumb);
         setColour (juce::Slider::trackColourId, line2);
         setColour (juce::Slider::backgroundColourId, juce::Colour (0xff0d0d0f));
         setColour (juce::Slider::textBoxTextColourId, lcdText);
@@ -289,10 +376,10 @@ public:
             if (p["tab"])
             {
                 if (on) { g.setColour (Theme::panel2); g.fillRoundedRectangle (r, 7); g.setColour (Theme::accent); g.fillRect (r.withHeight (2).reduced (6, 0)); }
-                else if (over) { g.setColour (Theme::panel2.withAlpha (0.5f)); g.fillRoundedRectangle (r, 7); }
+                else if (over) { g.setColour (Theme::hover.withAlpha (0.6f)); g.fillRoundedRectangle (r, 7); }
                 return;
             }
-            juce::Colour fill = Theme::panel2, border = over ? juce::Colour (0xff4a4a54) : Theme::line2;
+            juce::Colour fill = Theme::panel2, border = over ? Theme::line2.contrasting (0.15f) : Theme::line2;
             const float rad = p["round"] ? juce::jmin (r.getWidth(), r.getHeight()) / 2 : 7.0f;
             if (on && p["led"]) { fill = Theme::accent.withAlpha (0.08f); border = Theme::accent; }
             else if (on && p.contains ("onColour")) fill = border = juce::Colour ((juce::uint32) (juce::int64) p["onColour"]);
@@ -348,8 +435,8 @@ public:
         if (Theme::modern())
         {
             const bool on = b.getToggleState();
-            col = tab ? (on ? Theme::text : Theme::muted) : on ? (p["led"] ? Theme::accent : juce::Colour (0xff1a1205)) : Theme::text;
-            if (on && p.contains ("onColour") && ! p["led"]) col = juce::Colours::white;
+            col = tab ? (on ? Theme::text : Theme::muted) : on ? (p["led"] ? Theme::accent : Theme::onAccent) : Theme::text;
+            if (on && p.contains ("onColour") && ! p["led"]) col = Theme::textOn (juce::Colour ((juce::uint32) (juce::int64) p["onColour"]));
             if (p.contains ("textColour") && ! on) col = juce::Colour ((juce::uint32) (juce::int64) p["textColour"]);
             if (! b.isEnabled()) col = col.withAlpha (0.35f);
             g.setColour (col);
@@ -372,9 +459,9 @@ public:
     void drawToggleButton (juce::Graphics& g, juce::ToggleButton& b, bool over, bool) override
     {
         auto box = juce::Rectangle<float> (2, (b.getHeight() - 14) / 2.0f, 14, 14);
-        g.setColour (juce::Colour (0xff111218)); g.fillRoundedRectangle (box, 3);
+        g.setColour (Theme::modern() ? Theme::fieldBg : juce::Colour (0xff111218)); g.fillRoundedRectangle (box, 3);
         g.setColour (over ? Theme::steelHi : Theme::steelLo); g.drawRoundedRectangle (box, 3, 1);
-        if (b.getToggleState()) Skin::led (g, box.reduced (3.5f), true, Theme::lcd);
+        if (b.getToggleState()) { if (Theme::modern()) { g.setColour (Theme::accent); g.fillRoundedRectangle (box.reduced (3.5f), 1.5f); } else Skin::led (g, box.reduced (3.5f), true, Theme::lcd); }
         g.setColour (b.findColour (juce::ToggleButton::textColourId));
         g.setFont (juce::FontOptions (13.0f));
         g.drawFittedText (b.getButtonText(), b.getLocalBounds().withTrimmedLeft (22), juce::Justification::centredLeft, 1);
@@ -394,15 +481,15 @@ public:
             juce::Path track; track.addCentredArc (c.getCentreX(), c.getCentreY(), dd / 2, dd / 2, 0, a0, a1, true);
             g.setColour (Theme::line); g.strokePath (track, juce::PathStrokeType (2.0f));
             juce::Path val; val.addCentredArc (c.getCentreX(), c.getCentreY(), dd / 2, dd / 2, 0, a0, a0 + pos * (a1 - a0), true);
-            g.setColour (gold ? juce::Colour (0xfff2d48a) : Theme::accent.withAlpha (0.85f)); g.strokePath (val, juce::PathStrokeType (2.0f));
+            g.setColour (gold ? Theme::accent2 : Theme::accent.withAlpha (0.85f)); g.strokePath (val, juce::PathStrokeType (2.0f));
             auto cap = c.reduced (5);
-            g.setGradientFill (juce::ColourGradient (gold ? juce::Colour (0xfff2d48a) : juce::Colour (0xff4a4a52), cap.getX() + cap.getWidth() * 0.35f, cap.getY() + cap.getHeight() * 0.3f,
-                                                     gold ? juce::Colour (0xff9a7428) : juce::Colour (0xff1b1b1f), cap.getRight(), cap.getBottom(), true));
+            g.setGradientFill (juce::ColourGradient (gold ? Theme::goldHi : Theme::knobHi, cap.getX() + cap.getWidth() * 0.35f, cap.getY() + cap.getHeight() * 0.3f,
+                                                     gold ? Theme::goldLo : Theme::knobLo, cap.getRight(), cap.getBottom(), true));
             g.fillEllipse (cap);
-            g.setColour (gold ? juce::Colour (0xffc9a24a) : juce::Colour (0xff55555e)); g.drawEllipse (cap, 1.0f);
+            g.setColour (gold ? Theme::goldRim : Theme::knobRim); g.drawEllipse (cap, 1.0f);
             const float ang = a0 + pos * (a1 - a0);
             juce::Path p; p.addRoundedRectangle (-1.5f, -cap.getHeight() / 2 + 3, 3.0f, cap.getHeight() * 0.32f, 1.5f);
-            g.setColour (gold ? juce::Colour (0xff1a1205) : Theme::text);
+            g.setColour (gold ? Theme::goldInk : Theme::text);
             g.fillPath (p, juce::AffineTransform::rotation (ang).translated (cap.getCentreX(), cap.getCentreY()));
             return;
         }
@@ -465,8 +552,9 @@ public:
             g.setColour (Theme::line2); g.fillRoundedRectangle ((float) x, cy - 2, (float) w, 4, 2);
             const bool bip = s.getMinimum() < 0;
             const float z = bip ? (float) x + (float) w * 0.5f : (float) x;
-            g.setColour (juce::Colour (0xff9ec5ff).withAlpha (0.6f)); g.fillRoundedRectangle (juce::jmin (z, pos), cy - 2, std::abs (pos - z), 4, 2);
-            g.setColour (juce::Colour (0xff9ec5ff)); g.fillEllipse (pos - 6, cy - 6, 12, 12);
+            g.setColour (Theme::thumb.withAlpha (0.6f)); g.fillRoundedRectangle (juce::jmin (z, pos), cy - 2, std::abs (pos - z), 4, 2);
+            g.setColour (Theme::thumb); g.fillEllipse (pos - 6, cy - 6, 12, 12);
+            if (Theme::isLight) { g.setColour (juce::Colours::white); g.fillEllipse (pos - 3, cy - 3, 6, 6); }
             return;
         }
         g.setColour (juce::Colour (0xff07080b));
@@ -488,7 +576,7 @@ public:
         auto r = juce::Rectangle<float> (0, 0, (float) w, (float) h);
         if (Theme::modern())
         {
-            g.setColour (juce::Colour (0xff0d0d0f)); g.fillRoundedRectangle (r.reduced (0.5f), 6);
+            g.setColour (Theme::fieldBg); g.fillRoundedRectangle (r.reduced (0.5f), 6);
             g.setColour (box.hasKeyboardFocus (true) ? Theme::accent : Theme::line2); g.drawRoundedRectangle (r.reduced (0.5f), 6, 1);
             juce::Path a; const float ax = (float) w - 13, ay = (float) h * 0.5f;
             a.addTriangle (ax - 4, ay - 2, ax + 4, ay - 2, ax, ay + 3);
@@ -608,9 +696,9 @@ public:
         {
             auto m = getLocalBounds().toFloat().withSizeKeepingCentre (26, 14);
             const bool on = getToggleState();
-            g.setColour (on ? Theme::accent.withAlpha (0.25f) : juce::Colour (0xff333333)); g.fillRoundedRectangle (m, 7);
-            g.setColour (on ? Theme::accent : juce::Colour (over ? 0xff666666 : 0xff444444)); g.drawRoundedRectangle (m, 7, 1);
-            g.setColour (on ? Theme::accent : juce::Colour (0xff777777));
+            g.setColour (on ? Theme::accent.withAlpha (0.25f) : Theme::toggleOff); g.fillRoundedRectangle (m, 7);
+            g.setColour (on ? Theme::accent : (over ? Theme::toggleOffRim.contrasting (0.2f) : Theme::toggleOffRim)); g.drawRoundedRectangle (m, 7, 1);
+            g.setColour (on ? Theme::accent : Theme::toggleKnob);
             g.fillEllipse (juce::Rectangle<float> (9, 9).withCentre ({ on ? m.getRight() - 7 : m.getX() + 7, m.getCentreY() }));
             return;
         }
@@ -639,7 +727,7 @@ public:
     void paint (juce::Graphics& g) override
     {
         auto r = getLocalBounds().toFloat();
-        g.setColour (juce::Colour (0xff0a0b0d)); g.fillRoundedRectangle (r, 3);
+        g.setColour (Theme::modern() ? Theme::meterBg : juce::Colour (0xff0a0b0d)); g.fillRoundedRectangle (r, 3);
         g.setColour (juce::Colour (0xff3a3a3e)); g.drawRoundedRectangle (r.reduced (0.5f), 3, 1);
         auto in = r.reduced (3);
         const float rowH = in.getHeight() / nch;
@@ -682,7 +770,7 @@ public:
         g.fillEllipse (r);
         auto face = r.reduced (r.getWidth() * 0.08f);
         const bool md = Theme::modern();
-        if (md) g.setColour (juce::Colour (0xff0b0b0c));
+        if (md) g.setColour (Theme::vuFace);
         else g.setGradientFill (juce::ColourGradient (juce::Colour (0xfff7f0b0), face.getCentreX(), face.getY(), juce::Colour (0xffbfae4e), face.getCentreX(), face.getBottom(), false));
         g.fillEllipse (face);
         const auto inkC = md ? Theme::muted : juce::Colour (0xff2a2418);
@@ -723,7 +811,7 @@ public:
         // glass glint
         g.setColour (juce::Colours::white.withAlpha (0.12f));
         g.fillEllipse (face.withHeight (face.getHeight() * 0.45f).reduced (face.getWidth() * 0.1f, 0).translated (0, 2));
-        g.setColour (juce::Colours::white.withAlpha (0.8f));
+        g.setColour (Theme::modern() ? Theme::muted : juce::Colours::white.withAlpha (0.8f));
         g.setFont (juce::FontOptions (10.0f, juce::Font::bold));
         g.drawText (channel, juce::Rectangle<float> (r.getRight() - 12, r.getY(), 12, 12), juce::Justification::centred);
     }

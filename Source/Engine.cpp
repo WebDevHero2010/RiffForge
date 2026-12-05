@@ -26,7 +26,9 @@ std::shared_ptr<Snapshot> buildSnapshot (const Project& p, double sr, const std:
     s->sr = sr; s->bpm = p.bpm; s->beatsPerBar = p.beatsPerBar; s->metronome = p.metronome;
     bool anySolo = false;
     for (auto& t : p.tracks) anySolo |= t.solo;
-    for (int i = 0; i < kNumTracks; ++i)
+    const int nt = p.numTracks();
+    s->gainL.assign ((size_t) nt, 0.0f); s->gainR.assign ((size_t) nt, 0.0f);
+    for (int i = 0; i < nt; ++i)
     {
         const auto& t = p.tracks[(size_t) i];
         float g = (t.mute || (anySolo && ! t.solo)) ? 0.0f : t.volume;
@@ -43,7 +45,8 @@ std::shared_ptr<Snapshot> buildSnapshot (const Project& p, double sr, const std:
         RiffSnap rs;
         rs.id = r.id; rs.bars = r.bars; rs.drums = r.drums;
         rs.length = (int) std::llround (p.riffSeconds (r) * sr);
-        for (int i = 0; i < kNumTracks; ++i)
+        rs.takes.resize ((size_t) nt);
+        for (int i = 0; i < nt && i < (int) r.takes.size(); ++i)
         {
             const auto& id = r.takes[(size_t) i];
             if (id.isEmpty()) continue;
@@ -113,7 +116,7 @@ void SongRenderer::render (const Snapshot& s, Transport& t, float* L, float* R, 
 void SongRenderer::renderSegmentChunk (const Snapshot& s, Transport& t, const RiffSnap& r, float* L, float* R, int n, int muteTrack, bool clicks)
 {
     // recorded tracks
-    for (int i = 0; i < kNumTracks; ++i)
+    for (int i = 0; i < (int) r.takes.size() && i < (int) s.gainL.size(); ++i)
     {
         const auto& take = r.takes[(size_t) i];
         if (! take || i == muteTrack) continue;

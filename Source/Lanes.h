@@ -14,7 +14,7 @@ public:
     void rebuild();
     void setPlayhead (double progress, bool recording);   // progress < 0 hides it
     void resized() override;
-    int preferredHeight() const { return rowH * (kNumTracks + 1); }
+    int preferredHeight() const { return rowH * (st.project.numTracks() + 1) + 46; }
     const std::vector<std::pair<float, float>>& peaksFor (const juce::String& takeId);
 
 private:
@@ -25,6 +25,7 @@ private:
     };
     AppState& st;
     juce::OwnedArray<juce::Component> rows;
+    juce::TextButton addLayerBtn { "+ ADD LAYER" };
     Overlay overlay;
     std::map<juce::String, std::vector<std::pair<float, float>>> peakCache;
 };

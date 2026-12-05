@@ -31,6 +31,9 @@ public:
     void showTab (const juce::String& name);
     void setThemeForTesting (Theme::Style s) { applyTheme (s, false); }
     void audioStarted (bool micGranted);
+    void showStartWindow();
+    juce::StringArray recentProjects() const { return recent.getAllFilenames(); }
+    static juce::Image appIcon();
     std::function<void (const juce::String&)> onTitleChanged;
 
 private:
@@ -127,6 +130,9 @@ private:
     Skin::Texture songTex, recTex, riffsTex, ioTex;
 
     Toast toast;
+    juce::RecentlyOpenedFilesList recent;
+    juce::Component::SafePointer<juce::DialogWindow> startWindow;
+    void addRecent (const juce::File&);
     std::unique_ptr<juce::FileChooser> chooser;
     std::unique_ptr<juce::Component> dialogContent;
     int pendingFlags = 0;

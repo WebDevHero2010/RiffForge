@@ -20,7 +20,7 @@ void drawBeatGrid (juce::Graphics& g, juce::Rectangle<int> r, int bars, int bpb)
     for (int b = 0; b <= beats; ++b)
     {
         const int x = r.getX() + (int) std::lround ((double) b / beats * r.getWidth());
-        g.setColour (b % bpb == 0 ? juce::Colour (0xff34343c) : juce::Colour (0xff222227));
+        g.setColour (b % bpb == 0 ? Theme::gridBar : Theme::gridBeat);
         g.fillRect (x, r.getY(), 1, r.getHeight());
     }
 }
@@ -140,6 +140,8 @@ struct TrackRow : RowBase
         pan.setRange (-1, 1, 0.05); pan.setValue (t.pan, juce::dontSendNotification); pan.setDoubleClickReturnValue (true, 0); pan.setTooltip ("Pan (double-click to centre)");
         vol.onValueChange = [this] { st.project.tracks[(size_t) index].volume = (float) vol.getValue(); st.changed (0); };
         pan.onValueChange = [this] { st.project.tracks[(size_t) index].pan = (float) pan.getValue(); st.changed (0); };
+        miniButton (del, "X", "Delete this layer (or select it and press Delete)");
+        del.onClick = [this] { st.deleteLayer (index); };
         clear.setButtonText ("Clear"); clear.getProperties().set ("ghost", true);
         clear.setTooltip ("Delete this take");
         clear.onClick = [this]
@@ -154,7 +156,7 @@ struct TrackRow : RowBase
                 if (auto* rr = s->project.findRiff (riffId)) { rr->takes[(size_t) i] = old; s->changed (R_EDITOR | R_RIFFS); }
             });
         };
-        for (auto* c : std::initializer_list<juce::Component*> { &arm, &name, &m, &so, &vol, &pan }) addAndMakeVisible (c);
+        for (auto* c : std::initializer_list<juce::Component*> { &arm, &name, &m, &so, &vol, &pan, &del }) addAndMakeVisible (c);
         addChildComponent (clear);
         const bool anySolo = std::any_of (st.project.tracks.begin(), st.project.tracks.end(), [] (auto& x) { return x.solo; });
         dim = t.mute || (anySolo && ! t.solo);
@@ -166,7 +168,8 @@ struct TrackRow : RowBase
         name.setBounds (r.removeFromLeft (84).expanded (0, 2)); r.removeFromLeft (4);
         m.setBounds (r.removeFromLeft (26)); r.removeFromLeft (4);
         so.setBounds (r.removeFromLeft (26)); r.removeFromLeft (6);
-        vol.setBounds (r.removeFromLeft (64)); r.removeFromLeft (4);
+        del.setBounds (r.removeFromRight (22).withSizeKeepingCentre (22, 22)); r.removeFromRight (4);
+        vol.setBounds (r.removeFromLeft (60)); r.removeFromLeft (4);
         pan.setBounds (r);
         clear.setBounds (getWidth() - 70, 6, 60, 22);
     }
@@ -193,7 +196,7 @@ struct TrackRow : RowBase
         const bool canPaste = st.layerClipboard.isNotEmpty() && st.project.takes.count (st.layerClipboard) > 0;
         const auto& tracks = st.project.tracks;
         juce::PopupMenu m, toLayer, toRiff;
-        for (int t = 0; t < kNumTracks; ++t)
+        for (int t = 0; t < (int) tracks.size(); ++t)
             if (t != index)
                 toLayer.addItem (100 + t, juce::String (t + 1) + "  " + tracks[(size_t) t].name
                                  + (st.riff().takes[(size_t) t].isNotEmpty() ? "  (replace)" : ""), has);
@@ -210,7 +213,9 @@ struct TrackRow : RowBase
         m.addSubMenu ("Copy to layer", toLayer, has);
         m.addSubMenu ("Copy to riff (same layer)", toRiff, has && st.project.riffs.size() > 1);
         m.addSeparator();
-        m.addItem (3, "Clear layer", has);
+        m.addItem (3, "Clear recording", has);
+        m.addItem (4, "Delete layer" + juce::String (has ? "..." : ""), st.project.numTracks() > 1);
+        m.addItem (5, "Add new layer", st.project.numTracks() < kMaxTracks);
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMousePosition(), [this, has] (int r)
         {
             const auto riffId = st.selRiff;
@@ -223,7 +228,9 @@ struct TrackRow : RowBase
             }
             else if (r == 2) placeTake (riffId, index, st.layerClipboard, "Pasted " + st.layerClipboardLabel + " into " + tracks[(size_t) index].name);
             else if (r == 3) clear.triggerClick();
-            else if (r >= 100 && r < 100 + kNumTracks)
+            else if (r == 4) st.deleteLayer (index);
+            else if (r == 5) st.addLayer();
+            else if (r >= 100 && r < 100 + (int) tracks.size())
                 placeTake (riffId, r - 100, takeId, "Copied " + tracks[(size_t) index].name + " to " + tracks[(size_t) (r - 100)].name);
             else if (r >= 200 && r - 200 < (int) st.project.riffs.size())
             {
@@ -239,7 +246,7 @@ struct TrackRow : RowBase
         auto it = st.project.takes.find (takeId);
         if (takeId.isEmpty() || it == st.project.takes.end())
         {
-            g.setColour (juce::Colour (0xff55545b));
+            g.setColour (Theme::muted.withAlpha (0.65f));
             g.setFont (juce::FontOptions (12.0f));
             g.drawText (st.armed == index ? "Armed - press Record to record this riff" : "Empty", body.withTrimmedLeft (14), juce::Justification::centredLeft);
             return;
@@ -264,7 +271,7 @@ struct TrackRow : RowBase
         }
     }
     LanesComponent& owner; int index; juce::String takeId; bool dim = false;
-    juce::TextButton arm, m, so, clear; juce::TextEditor name; juce::Slider vol, pan;
+    juce::TextButton arm, m, so, clear, del; juce::TextEditor name; juce::Slider vol, pan;
 };
 }
 
@@ -279,6 +286,9 @@ void LanesComponent::Overlay::paint (juce::Graphics& g)
 
 LanesComponent::LanesComponent (AppState& s) : st (s)
 {
+    addAndMakeVisible (addLayerBtn);
+    addLayerBtn.setTooltip ("Add another layer (up to 16)");
+    addLayerBtn.onClick = [this] { st.addLayer(); };
     overlay.setInterceptsMouseClicks (false, false);
     addAndMakeVisible (overlay);
     overlay.setAlwaysOnTop (true);
@@ -313,7 +323,8 @@ void LanesComponent::rebuild()
     rows.clear();
     auto* d = rows.add (new DrumRow (st));
     addAndMakeVisible (d);
-    for (int i = 0; i < kNumTracks; ++i) addAndMakeVisible (rows.add (new TrackRow (st, *this, i)));
+    for (int i = 0; i < st.project.numTracks(); ++i) addAndMakeVisible (rows.add (new TrackRow (st, *this, i)));
+    addLayerBtn.setEnabled (st.project.numTracks() < kMaxTracks);
     overlay.toFront (false);
     resized();
 }
@@ -329,5 +340,6 @@ void LanesComponent::resized()
 {
     int y = 0;
     for (auto* r : rows) { r->setBounds (0, y, getWidth(), rowH); y += rowH; }
+    addLayerBtn.setBounds (12, y + 10, 140, 26);
     overlay.setBounds (getLocalBounds());
 }
