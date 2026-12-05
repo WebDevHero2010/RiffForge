@@ -2,10 +2,14 @@ name: Build RiffForge
 
 on:
   push:
-    tags: [ 'v*' ]
     branches: [ '**' ]
   pull_request:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Existing release tag to build and attach downloads to (leave empty for a normal build)"
+        required: false
+        default: ""
   release:
     types: [ published ]
 
@@ -26,8 +30,12 @@ jobs:
           - os: ubuntu-24.04
             name: Linux
     runs-on: ${{ matrix.os }}
+    env:
+      RELEASE_TAG: ${{ inputs.release_tag || (github.event_name == 'release' && github.event.release.tag_name) || (startsWith(github.ref, 'refs/tags/') && github.ref_name) || '' }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_tag || github.ref }}
 
       - name: Install Linux libraries
         if: runner.os == 'Linux'
@@ -58,14 +66,15 @@ jobs:
           path: build/RiffForge_artefacts/Release/
 
       - name: Zip app for release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: env.RELEASE_TAG != ''
         shell: bash
         run: |
           cd build/RiffForge_artefacts/Release
-          cmake -E tar cf "$GITHUB_WORKSPACE/RiffForge-${{ github.ref_name }}-${{ matrix.name }}.zip" --format=zip .
+          cmake -E tar cf "$GITHUB_WORKSPACE/RiffForge-$RELEASE_TAG-${{ matrix.name }}.zip" --format=zip .
 
       - name: Attach to GitHub release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: env.RELEASE_TAG != ''
         uses: softprops/action-gh-release@v2
         with:
-          files: RiffForge-${{ github.ref_name }}-${{ matrix.name }}.zip
+          tag_name: ${{ env.RELEASE_TAG }}
+          files: RiffForge-${{ env.RELEASE_TAG }}-${{ matrix.name }}.zip
