@@ -328,7 +328,15 @@ int main()
                 continue;
             }
             std::unique_ptr<juce::AudioFormatReader> r (fm.createReaderFor (f));
-            if (! r) { CHECK (info.format == Export::Format::aac, juce::String ("decode ") + info.label + " (no reader)"); continue; }
+            if (! r)
+            {
+                // No AAC decoder available to the tests on this OS: check it's a real MP4/M4A container instead.
+                juce::MemoryBlock mb; f.loadFileAsData (mb);
+                const auto* d = static_cast<const char*> (mb.getData());
+                const bool mp4 = mb.getSize() > 12 && memcmp (d + 4, "ftyp", 4) == 0;
+                CHECK (info.format == Export::Format::aac && mp4, juce::String (info.label) + " is a valid MP4 container (ftyp header)");
+                continue;
+            }
             juce::AudioBuffer<float> back (2, (int) r->lengthInSamples);
             r->read (&back, 0, (int) r->lengthInSamples, 0, true, true);
             const double secs = (double) r->lengthInSamples / r->sampleRate;
