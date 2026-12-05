@@ -157,6 +157,7 @@ void DrumSynth::click (bool downbeat)
 
 void DrumSynth::render (float* L, float* R, int n, float gain, float clickGain)
 {
+    gain *= 0.56f;   // kit trim (-5 dB): the raw voices peak above full scale
     const double twoPi = 2.0 * 3.141592653589793;
     for (auto& v : voices)
     {

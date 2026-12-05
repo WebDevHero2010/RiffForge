@@ -9,13 +9,14 @@
 // Settings for the built-in guitar rack. Knob values are 0..10 unless noted.
 struct RackSettings
 {
-    struct { bool on = true;  float threshold = -58; } gate;
+    // Every effect starts OFF so plugin users hear their plugins untouched; knob settings are kept.
+    struct { bool on = false; float threshold = -58; } gate;
     struct { bool on = false; float amount = 4; } comp;
-    struct { bool on = true;  juce::String model = "crunch"; float gain = 5, bass = 5, mid = 5, treble = 6, presence = 5, volume = 6; } amp;
-    struct { bool on = true;  juce::String type = "4x12"; } cab;
+    struct { bool on = false; juce::String model = "crunch"; float gain = 5, bass = 5, mid = 5, treble = 6, presence = 5, volume = 6; } amp;
+    struct { bool on = false; juce::String type = "4x12"; } cab;
     struct { bool on = false; float rate = 3, depth = 4, mix = 4; } chorus;
     struct { bool on = false; float time = 380, feedback = 3, mix = 3; juce::String sync = "off"; } delay;
-    struct { bool on = true;  float size = 4, mix = 2; } reverb;
+    struct { bool on = false; float size = 4, mix = 2; } reverb;
 
     juce::var toVar() const;
     static RackSettings fromVar (const juce::var&);

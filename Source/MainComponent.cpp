@@ -59,6 +59,8 @@ static void applyThemeText (juce::Component& c)
     }
 }
 
+static constexpr double kDefaultMasterGain = 0.5623;   // -5 dB: headroom for drums + click + guitar
+
 static void ledKey (juce::TextButton& b, juce::Colour c = Theme::rec)
 {
     b.getProperties().set ("led", true);
@@ -77,7 +79,7 @@ MainComponent::MainComponent (AudioEngine& e, juce::ApplicationProperties& props
     st.selRiff = st.project.riffs.front().id;
     engine.setProject (&st.project);
     engine.setInputGain ((float) props.getUserSettings()->getDoubleValue ("inputGain", 1.0));
-    engine.setMasterGain ((float) props.getUserSettings()->getDoubleValue ("masterGain", 1.0));
+    engine.setMasterGain ((float) props.getUserSettings()->getDoubleValue ("masterGain", kDefaultMasterGain));
     engine.setClickLevel ((float) props.getUserSettings()->getDoubleValue ("clickLevel", 0.5));
 
     st.onDirty = [this] { updateTitle(); };
@@ -116,7 +118,7 @@ MainComponent::MainComponent (AudioEngine& e, juce::ApplicationProperties& props
     bMix.onClick = [this] { cmdExport(); };
     bNew.setTooltip ("New project (Ctrl/Cmd+N)"); bOpen.setTooltip ("Open project (Ctrl/Cmd+O)"); bSave.setTooltip ("Save (Ctrl/Cmd+S)");
     bMix.setTooltip ("Render the song to WAV / FLAC / OGG, with optional stems (Ctrl/Cmd+E)");
-    masterKnob = std::make_unique<Knob> ("Gain", 0.0, 1.6, 0.01, 1.0, [] (double v) { return juce::String (20 * std::log10 (juce::jmax (v, 0.001)), 1) + " dB"; });
+    masterKnob = std::make_unique<Knob> ("Gain", 0.0, 1.6, 0.001, kDefaultMasterGain, [] (double v) { return juce::String (20 * std::log10 (juce::jmax (v, 0.001)), 1) + " dB"; });
     masterKnob->setValue (engine.getMasterGain());
     masterKnob->onChange = [this] (double v) { engine.setMasterGain ((float) v); st.props.getUserSettings()->setValue ("masterGain", v); };
     for (auto* c : std::initializer_list<juce::Component*> { &bRewind, &bSongStop, &bSongPlay, &bForward, &bNew, &bOpen, &bSave, &bSaveAs, &bMix,

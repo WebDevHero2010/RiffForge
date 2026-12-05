@@ -70,6 +70,12 @@ int main()
     CHECK (std::abs (peakOf (t1) - 0.3f * 0.8f) < 0.02f, "track 1 stem at its volume (" + juce::String (peakOf (t1), 3) + ")");
     CHECK (peakOf (t2) == 0.0f, "empty track stem is silent");
 
+    {
+        const RackSettings d;
+        CHECK (! d.gate.on && ! d.comp.on && ! d.amp.on && ! d.cab.on && ! d.chorus.on && ! d.delay.on && ! d.reverb.on, "all riff effects off by default");
+        CHECK (peakOf (drums) < 0.9f, "drum stem stays under full scale (" + juce::String (peakOf (drums), 3) + ")");
+    }
+
     // kick lands on beat one: energy in first 20ms of the drum stem
     CHECK (drums.getMagnitude (0, 0, 960) > 0.2f, "first downbeat hits");
 
