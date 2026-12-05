@@ -1,0 +1,831 @@
+// RiffForge - a riff-based guitar recorder
+// Copyright (C) 2026 Marcus Elliott
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+#include "Panels.h"
+#include "Drums.h"
+
+static void styleHeading (juce::Label& l, const juce::String& t)
+{
+    l.setText (t.toUpperCase(), juce::dontSendNotification);
+    l.setFont (juce::FontOptions (11.0f, juce::Font::bold));
+    l.setColour (juce::Label::textColourId, Theme::muted);
+}
+static void small (juce::TextButton& b, bool ghost = true) { b.getProperties().set ("ghost", ghost); }
+
+static juce::String pluginFormats()
+{
+   #if JUCE_MAC
+    return "VST3 / Audio Unit";
+   #else
+    return "VST3";
+   #endif
+}
+
+static juce::String latencyTip()
+{
+   #if JUCE_WINDOWS
+    return "Tip: for the lowest latency pick your interface's ASIO driver, or \"Windows Audio (Exclusive Mode)\", and a buffer of 64-256 samples.";
+   #else
+    return "Tip: a buffer size of 64-256 samples keeps the delay you hear while playing low.";
+   #endif
+}
+
+// ================================================================ preset column (shared look)
+static void paintPresetColumn (juce::Graphics& g, Skin::Texture& tex, juce::Rectangle<int> r, const juce::String& title)
+{
+    tex.draw (g, r, Theme::beigeHi, Theme::beigeLo, 77, 0.05f);
+    g.setColour (juce::Colours::black.withAlpha (0.5f)); g.fillRect (r.getRight() - 1, r.getY(), 1, r.getHeight());
+    Skin::engrave (g, title, r.withHeight (30).translated (0, 6), juce::Justification::centred, 12.0f);
+}
+
+// ================================================================ AmpPanel
+namespace
+{
+struct Unit : juce::Component
+{
+    Unit (const juce::String& t, bool on, std::function<void (bool)> onToggle, bool isAmp = false) : title (t), amp (isAmp)
+    {
+        led.setToggleState (on, juce::dontSendNotification);
+        led.onClick = [this, onToggle] { onToggle (led.getToggleState()); repaint(); };
+        addAndMakeVisible (led);
+    }
+    void add (juce::Component* c, bool isCombo = false) { kids.add (c); combos.push_back (isCombo); addAndMakeVisible (c); }
+    int preferredWidth() const
+    {
+        int w = 22;
+        for (size_t i = 0; i < combos.size(); ++i) w += combos[i] ? 124 : 56;
+        return juce::jmax (118, w);
+    }
+    void paint (juce::Graphics& g) override
+    {
+        auto r = getLocalBounds().toFloat().reduced (0.5f);
+        g.setColour (juce::Colours::black.withAlpha (0.6f)); g.fillRoundedRectangle (r.translated (0, 2), 6);
+        if (amp) g.setGradientFill (juce::ColourGradient (juce::Colour (0xffc8231b), 0, r.getY(), juce::Colour (0xff6e0d08), 0, r.getBottom(), false));
+        else g.setGradientFill (juce::ColourGradient (juce::Colour (0xff2c2b2a), 0, r.getY(), juce::Colour (0xff121212), 0, r.getBottom(), false));
+        g.fillRoundedRectangle (r, 6);
+        // tolex / leather grain
+        juce::Random rnd (amp ? 3 : 9);
+        for (int i = 0; i < (int) (r.getWidth() * r.getHeight() / 60); ++i)
+        {
+            g.setColour ((rnd.nextBool() ? juce::Colours::white : juce::Colours::black).withAlpha (0.05f));
+            g.fillRect (r.getX() + rnd.nextFloat() * r.getWidth(), r.getY() + rnd.nextFloat() * r.getHeight(), 1.5f, 1.5f);
+        }
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xffe6e3dc), 0, r.getY(), juce::Colour (0xff5a5752), 0, r.getBottom(), false));
+        g.drawRoundedRectangle (r, 6, 2.0f);
+        for (auto p : { juce::Point<float> (r.getX() + 9, r.getY() + 9), juce::Point<float> (r.getRight() - 9, r.getY() + 9),
+                        juce::Point<float> (r.getX() + 9, r.getBottom() - 9), juce::Point<float> (r.getRight() - 9, r.getBottom() - 9) })
+            Skin::screw (g, p, 3.5f, p.x * 0.1f);
+        g.setColour (juce::Colour (0xfff4efe2));
+        g.setFont (juce::FontOptions (amp ? 15.0f : 13.0f, juce::Font::bold).withKerningFactor (0.08f));
+        g.drawText (title.toUpperCase(), 20, 6, getWidth() - 70, 18, juce::Justification::centredLeft);
+        if (! led.getToggleState()) { g.setColour (juce::Colours::black.withAlpha (0.45f)); g.fillRoundedRectangle (r.withTrimmedTop (26).reduced (4), 4); }
+    }
+    void resized() override
+    {
+        led.setBounds (getWidth() - 46, 7, 26, 16);
+        int x = 14;
+        for (int i = 0; i < kids.size(); ++i)
+        {
+            if (combos[(size_t) i]) { kids[i]->setBounds (x, 46, 116, 24); x += 124; }
+            else { kids[i]->setBounds (x, 30, 56, 90); x += 56; }
+        }
+    }
+    juce::String title; bool amp; LedToggle led;
+    juce::OwnedArray<juce::Component> kids; std::vector<bool> combos;
+};
+
+juce::var loadUserPresets (juce::ApplicationProperties& p)
+{
+    auto v = juce::JSON::parse (p.getUserSettings()->getValue ("userPresets", "{}"));
+    return v.isObject() ? v : juce::var (new juce::DynamicObject());
+}
+}
+
+AmpPanel::AmpPanel (AppState& s) : st (s)
+{
+    for (auto* c : std::initializer_list<juce::Component*> { &presets, &savePresetBtn, &reloadBtn, &storeA, &loadA, &storeB, &loadB, &view }) addAndMakeVisible (c);
+    presets.getProperties().set ("lcd", true);
+    view.setViewedComponent (&rack, false);
+    view.setScrollBarsShown (true, false);
+    presets.setTextWhenNothingSelected ("SELECT...");
+    presets.onChange = [this] { if (presets.getSelectedId() > 0) applyPreset (presets.getSelectedId()); };
+    savePresetBtn.onClick = [this] { savePreset(); };
+    previous = slotA = slotB = st.project.rack;
+    auto load = [this] (const RackSettings& r, const juce::String& what)
+    {
+        previous = st.project.rack;
+        st.project.rack = r; st.engine.rackChanged(); st.changed (R_AMP, false); st.say ("Loaded " + what);
+    };
+    reloadBtn.onClick = [this, load] { load (previous, "previous settings"); };
+    storeA.onClick = [this] { slotA = st.project.rack; hasA = true; st.say ("Stored tone in A"); };
+    storeB.onClick = [this] { slotB = st.project.rack; hasB = true; st.say ("Stored tone in B"); };
+    loadA.onClick = [this, load] { if (hasA) load (slotA, "tone A"); else st.say ("Nothing stored in A yet"); };
+    loadB.onClick = [this, load] { if (hasB) load (slotB, "tone B"); else st.say ("Nothing stored in B yet"); };
+    reloadBtn.setTooltip ("Undo the last preset load");
+    storeA.setTooltip ("Remember this tone so you can flip between A and B");
+    rebuild();
+}
+
+void AmpPanel::applyPreset (int id)
+{
+    previous = st.project.rack;
+    if (id <= (int) factoryPresets().size()) st.project.rack = factoryPresets()[(size_t) id - 1].second;
+    else
+    {
+        auto user = loadUserPresets (st.props);
+        auto& props = user.getDynamicObject()->getProperties();
+        const int k = id - 1001;
+        if (k < 0 || k >= props.size()) return;
+        st.project.rack = RackSettings::fromVar (props.getValueAt (k));
+    }
+    const auto name = presets.getText();
+    st.engine.rackChanged();
+    st.changed (R_AMP, false);
+    st.say ("Loaded \"" + name + "\"");
+}
+
+void AmpPanel::savePreset()
+{
+    auto* aw = new juce::AlertWindow ("Save preset", "Name this tone:", juce::MessageBoxIconType::NoIcon);
+    aw->addTextEditor ("name", "My Tone");
+    aw->addButton ("Save", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    aw->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    aw->enterModalState (true, juce::ModalCallbackFunction::create ([this, aw] (int r)
+    {
+        const auto name = aw->getTextEditorContents ("name").trim();
+        if (r != 1 || name.isEmpty()) return;
+        auto user = loadUserPresets (st.props);
+        user.getDynamicObject()->setProperty (name, st.project.rack.toVar());
+        st.props.getUserSettings()->setValue ("userPresets", juce::JSON::toString (user));
+        st.props.saveIfNeeded();
+        rebuild();
+        st.say ("Saved preset \"" + name + "\"");
+    }), true);
+}
+
+void AmpPanel::rebuild()
+{
+    presets.clear (juce::dontSendNotification);
+    int id = 1;
+    presets.addSectionHeading ("Factory");
+    for (auto& [name, s] : factoryPresets()) presets.addItem (name, id++);
+    auto user = loadUserPresets (st.props);
+    if (auto* o = user.getDynamicObject(); o && o->getProperties().size() > 0)
+    {
+        presets.addSectionHeading ("My presets");
+        for (int i = 0; i < o->getProperties().size(); ++i) presets.addItem (o->getProperties().getName (i).toString(), 1001 + i);
+    }
+
+    units.clear();
+    auto& R = st.project.rack;
+    auto push = [this] { st.engine.rackChanged(); st.changed (0, false); };
+    auto knob = [&] (const char* name, float& ref, double mn, double mx, double step, double def, std::function<juce::String (double)> fmt = {}, Knob::Style ks = Knob::red)
+    {
+        auto* k = new Knob (name, mn, mx, step, def, fmt, ks);
+        k->setValue (ref);
+        k->onChange = [&ref, push] (double v) { ref = (float) v; push(); };
+        return k;
+    };
+    auto unit = [&] (const juce::String& t, bool& on, bool amp = false)
+    {
+        auto* u = new Unit (t, on, [&on, push] (bool b) { on = b; push(); }, amp);
+        units.add (u);
+        rack.addAndMakeVisible (u);
+        return u;
+    };
+    auto dB = [] (double v) { return juce::String ((int) v) + " dB"; };
+
+    unit ("Gate", R.gate.on)->add (knob ("Thresh", R.gate.threshold, -90, -20, 1, -58, dB));
+    unit ("Comp", R.comp.on)->add (knob ("Squeeze", R.comp.amount, 0, 10, 0.1, 4));
+
+    juce::String modelLabel = "Crunch";
+    for (auto& m : ampModels()) if (R.amp.model == m.id) modelLabel = m.label;
+    auto* amp = unit ("Amp  /  " + modelLabel, R.amp.on, true);
+    auto* model = new juce::ComboBox();
+    model->getProperties().set ("lcd", true);
+    int mi = 1;
+    for (auto& m : ampModels()) { model->addItem (m.label, mi); if (R.amp.model == m.id) model->setSelectedId (mi, juce::dontSendNotification); ++mi; }
+    model->onChange = [this, model, push]
+    {
+        st.project.rack.amp.model = ampModels()[(size_t) model->getSelectedId() - 1].id;
+        push();
+        juce::MessageManager::callAsync ([sp = juce::Component::SafePointer<AmpPanel> (this)] { if (sp) sp->rebuild(); });
+    };
+    amp->add (model, true);
+    for (auto [n, ref, def] : { std::tuple<const char*, float*, double> { "Gain", &R.amp.gain, 5 }, { "Bass", &R.amp.bass, 5 }, { "Mid", &R.amp.mid, 5 },
+                                 { "Treble", &R.amp.treble, 5 }, { "Presence", &R.amp.presence, 5 }, { "Master", &R.amp.volume, 6 } })
+        amp->add (knob (n, *ref, 0, 10, 0.1, def, {}, Knob::black));
+
+    auto* cab = unit ("Cab", R.cab.on);
+    auto* cabSel = new juce::ComboBox();
+    cabSel->getProperties().set ("lcd", true);
+    int ci = 1;
+    for (auto& c : cabTypes()) { cabSel->addItem (c.label, ci); if (R.cab.type == c.id) cabSel->setSelectedId (ci, juce::dontSendNotification); ++ci; }
+    cabSel->onChange = [this, cabSel, push] { st.project.rack.cab.type = cabTypes()[(size_t) cabSel->getSelectedId() - 1].id; push(); };
+    cab->add (cabSel, true);
+
+    auto* ch = unit ("Chorus", R.chorus.on);
+    ch->add (knob ("Rate", R.chorus.rate, 0, 10, 0.1, 3)); ch->add (knob ("Depth", R.chorus.depth, 0, 10, 0.1, 4)); ch->add (knob ("Mix", R.chorus.mix, 0, 10, 0.1, 4));
+
+    auto* dl = unit ("Delay", R.delay.on);
+    auto* sync = new juce::ComboBox();
+    sync->getProperties().set ("lcd", true);
+    const juce::StringArray syncs { "off", "1/4", "1/8.", "1/8", "1/16" };
+    for (int i = 0; i < syncs.size(); ++i) { sync->addItem (i == 0 ? "FREE TIME" : "SYNC " + syncs[i], i + 1); if (R.delay.sync == syncs[i]) sync->setSelectedId (i + 1, juce::dontSendNotification); }
+    sync->onChange = [this, sync, syncs, push]
+    {
+        st.project.rack.delay.sync = syncs[sync->getSelectedId() - 1];
+        push();
+        juce::MessageManager::callAsync ([sp = juce::Component::SafePointer<AmpPanel> (this)] { if (sp) sp->rebuild(); });
+    };
+    dl->add (sync, true);
+    if (R.delay.sync == "off") dl->add (knob ("Time", R.delay.time, 40, 1200, 5, 380, [] (double v) { return juce::String ((int) v) + " ms"; }));
+    dl->add (knob ("Repeats", R.delay.feedback, 0, 10, 0.1, 3)); dl->add (knob ("Mix", R.delay.mix, 0, 10, 0.1, 3));
+
+    auto* rv = unit ("Reverb", R.reverb.on);
+    rv->add (knob ("Size", R.reverb.size, 0, 10, 0.1, 4)); rv->add (knob ("Mix", R.reverb.mix, 0, 10, 0.1, 2));
+
+    resized();
+}
+
+void AmpPanel::paint (juce::Graphics& g)
+{
+    paintPresetColumn (g, colTex, getLocalBounds().removeFromLeft (150), "EFFECTS PRESETS");
+}
+
+void AmpPanel::resized()
+{
+    auto r = getLocalBounds();
+    auto col = r.removeFromLeft (150).reduced (12, 0);
+    col.removeFromTop (40);
+    presets.setBounds (col.removeFromTop (24)); col.removeFromTop (8);
+    savePresetBtn.setBounds (col.removeFromTop (24)); col.removeFromTop (6);
+    reloadBtn.setBounds (col.removeFromTop (24)); col.removeFromTop (16);
+    auto ab = col.removeFromTop (24);
+    storeA.setBounds (ab.removeFromLeft (ab.getWidth() / 2 - 3)); ab.removeFromLeft (6); loadA.setBounds (ab);
+    col.removeFromTop (6);
+    auto bb = col.removeFromTop (24);
+    storeB.setBounds (bb.removeFromLeft (bb.getWidth() / 2 - 3)); bb.removeFromLeft (6); loadB.setBounds (bb);
+
+    view.setBounds (r.reduced (12, 10));
+    const int avail = view.getWidth() - view.getScrollBarThickness() - 4;
+    int x = 0, y = 0;
+    for (auto* u : units)
+    {
+        auto* unit = static_cast<Unit*> (u);
+        const int w = unit->preferredWidth();
+        if (x > 0 && x + w > avail) { x = 0; y += 140; }
+        unit->setBounds (x, y, w, 130);
+        x += w + 10;
+    }
+    rack.setSize (juce::jmax (avail, 100), y + 134);
+}
+
+// ================================================================ PluginPanel
+namespace
+{
+struct ClosingWindow : juce::DocumentWindow
+{
+    ClosingWindow (const juce::String& name, std::function<void()> onClose)
+        : DocumentWindow (name, Theme::panel, DocumentWindow::closeButton), closeFn (std::move (onClose))
+    {
+        setUsingNativeTitleBar (true);
+    }
+    void closeButtonPressed() override { if (closeFn) closeFn(); }
+    std::function<void()> closeFn;
+};
+
+struct PluginRow : juce::Component
+{
+    PluginRow (AppState& s, int i, std::function<void()> edit, std::function<void()> remove) : st (s), index (i)
+    {
+        auto* p = st.engine.plugin (i);
+        name = p ? p->getName() : "?";
+        maker = p ? p->getPluginDescription().manufacturerName + "  " + p->getPluginDescription().pluginFormatName : "";
+        active.setToggleState (! st.engine.isPluginBypassed (i), juce::dontSendNotification);
+        active.setTooltip ("On / bypassed");
+        active.onClick = [this] { st.engine.setPluginBypassed (index, ! active.getToggleState()); st.changed (0, false); repaint(); };
+        editBtn.onClick = edit;
+        removeBtn.onClick = remove;
+        upBtn.onClick = [this] { st.engine.movePlugin (index, index - 1); st.changed (0, false); };
+        downBtn.onClick = [this] { st.engine.movePlugin (index, index + 1); st.changed (0, false); };
+        upBtn.setEnabled (i > 0);
+        downBtn.setEnabled (i + 1 < st.engine.numPlugins());
+        for (auto* b : { &editBtn, &removeBtn, &upBtn, &downBtn }) { small (*b); addAndMakeVisible (b); }
+        addAndMakeVisible (active);
+    }
+    void paint (juce::Graphics& g) override
+    {
+        auto r = getLocalBounds().toFloat().reduced (0, 2);
+        g.setColour (Theme::panel); g.fillRoundedRectangle (r, 10);
+        g.setColour (Theme::line2); g.drawRoundedRectangle (r.reduced (0.5f), 10, 1);
+        g.setColour (Theme::muted); g.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 12.0f, juce::Font::plain));
+        g.drawText (juce::String (index + 1), 12, 0, 20, getHeight(), juce::Justification::centredLeft);
+        g.setColour (active.getToggleState() ? Theme::text : Theme::muted); g.setFont (juce::FontOptions (14.0f, juce::Font::bold));
+        g.drawText (name, 34, 0, 300, getHeight(), juce::Justification::centredLeft);
+        g.setColour (Theme::muted); g.setFont (juce::FontOptions (12.0f));
+        g.drawText (maker, 340, 0, 260, getHeight(), juce::Justification::centredLeft);
+    }
+    void resized() override
+    {
+        auto r = getLocalBounds().reduced (10, 10);
+        removeBtn.setBounds (r.removeFromRight (70)); r.removeFromRight (6);
+        downBtn.setBounds (r.removeFromRight (54)); r.removeFromRight (4);
+        upBtn.setBounds (r.removeFromRight (44)); r.removeFromRight (10);
+        editBtn.setBounds (r.removeFromRight (90)); r.removeFromRight (10);
+        active.setBounds (r.removeFromRight (34).withSizeKeepingCentre (30, 16));
+    }
+    AppState& st; int index; juce::String name, maker;
+    LedToggle active; juce::TextButton editBtn { "Open editor" }, removeBtn { "Remove" }, upBtn { "Up" }, downBtn { "Down" };
+};
+}
+
+PluginPanel::PluginPanel (AppState& s) : st (s)
+{
+    addAndMakeVisible (addBtn); addAndMakeVisible (scanBtn); addAndMakeVisible (info);
+    addBtn.getProperties().set ("bold", true);
+    small (scanBtn);
+    info.setColour (juce::Label::textColourId, Theme::muted);
+    info.setFont (juce::FontOptions (13.0f));
+    addBtn.onClick = [this] { showAddMenu(); };
+    scanBtn.onClick = [this] { showScanner(); };
+    st.engine.knownPlugins.addChangeListener (this);
+    rebuild();
+}
+
+PluginPanel::~PluginPanel()
+{
+    st.engine.knownPlugins.removeChangeListener (this);
+    closeAllEditors();
+}
+
+void PluginPanel::changeListenerCallback (juce::ChangeBroadcaster*)
+{
+    if (auto xml = st.engine.knownPlugins.createXml()) { st.props.getUserSettings()->setValue ("pluginList", xml.get()); st.props.saveIfNeeded(); }
+    rebuild();
+}
+
+void PluginPanel::closeAllEditors() { editors.clear(); }
+
+void PluginPanel::rebuild()
+{
+    rows.clear();
+    for (int i = 0; i < st.engine.numPlugins(); ++i)
+    {
+        auto* p = st.engine.plugin (i);
+        auto* row = rows.add (new PluginRow (st, i,
+            [this, i] { openEditor (i); },
+            [this, i, p]
+            {
+                editors.erase (p);
+                st.engine.removePlugin (i);
+                st.changed (0, false);
+            }));
+        addAndMakeVisible (row);
+    }
+    const int known = st.engine.knownPlugins.getNumTypes();
+    info.setText (juce::String (st.engine.numPlugins()) + " plugin(s) in the chain after the built-in rack.   "
+                  + (known ? juce::String (known) + " plugins found on this computer." : juce::String ("No plugins scanned yet - click \"Scan for plugins...\" first.")),
+                  juce::dontSendNotification);
+    resized();
+    repaint();
+}
+
+void PluginPanel::paint (juce::Graphics& g)
+{
+    if (rows.isEmpty())
+    {
+        g.setColour (Theme::muted);
+        g.setFont (juce::FontOptions (14.0f));
+        g.drawFittedText ("Your guitar runs through: Input  ->  Built-in rack  ->  [your plugins]  ->  Track\n"
+                          "Add amp sims, pedals or reverbs (" + pluginFormats() + "). "
+                          "To use only a plugin amp, pick the \"DI (No Amp)\" preset on the Amp tab.",
+                          getLocalBounds().reduced (14).withTrimmedTop (50), juce::Justification::topLeft, 3);
+    }
+}
+
+void PluginPanel::resized()
+{
+    auto r = getLocalBounds().reduced (14, 10);
+    auto top = r.removeFromTop (28);
+    addBtn.setBounds (top.removeFromLeft (130)); top.removeFromLeft (8);
+    scanBtn.setBounds (top.removeFromLeft (150)); top.removeFromLeft (14);
+    info.setBounds (top);
+    r.removeFromTop (10);
+    for (auto* row : rows) row->setBounds (r.removeFromTop (48));
+}
+
+void PluginPanel::showAddMenu()
+{
+    menuPlugins.clear();
+    for (auto& d : st.engine.knownPlugins.getTypes()) if (! d.isInstrument) menuPlugins.add (d);
+    if (menuPlugins.isEmpty()) { showScanner(); st.say ("Scan for plugins first"); return; }
+    juce::PopupMenu m;
+    juce::KnownPluginList::addToMenu (m, menuPlugins, juce::KnownPluginList::sortByManufacturer);
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&addBtn), [this] (int result)
+    {
+        const int idx = juce::KnownPluginList::getIndexChosenByMenu (menuPlugins, result);
+        if (idx < 0) return;
+        const auto desc = menuPlugins[idx];
+        st.say ("Loading " + desc.name + "...");
+        st.engine.addPlugin (desc, [this, desc] (juce::String err)
+        {
+            if (err.isNotEmpty()) { st.say (err); return; }
+            st.changed (0, false);
+            st.say ("Added " + desc.name);
+            openEditor (st.engine.numPlugins() - 1);
+        });
+    });
+}
+
+void PluginPanel::showScanner()
+{
+    if (scanner) { scanner->toFront (true); return; }
+    auto dead = st.props.getUserSettings()->getFile().getSiblingFile ("RecentlyCrashedPluginsList");
+    scanner = std::make_unique<ClosingWindow> ("Plugins on this computer", [this]
+    {
+        juce::MessageManager::callAsync ([sp = juce::Component::SafePointer<PluginPanel> (this)] { if (sp) sp->scanner.reset(); });
+    });
+    auto* list = new juce::PluginListComponent (st.engine.formatManager, st.engine.knownPlugins, dead, st.props.getUserSettings(), true);
+    list->setSize (760, 520);
+    scanner->setContentOwned (list, true);
+    scanner->setResizable (true, false);
+    scanner->centreWithSize (760, 520);
+    scanner->setVisible (true);
+}
+
+void PluginPanel::openEditor (int i)
+{
+    auto* p = st.engine.plugin (i);
+    if (! p) return;
+    if (auto it = editors.find (p); it != editors.end()) { it->second->toFront (true); return; }
+    auto w = std::make_unique<ClosingWindow> (p->getName(), [this, p]
+    {
+        juce::MessageManager::callAsync ([sp = juce::Component::SafePointer<PluginPanel> (this), p] { if (sp) sp->editors.erase (p); });
+    });
+    juce::AudioProcessorEditor* ed = p->hasEditor() ? p->createEditorIfNeeded() : nullptr;
+    if (! ed) ed = new juce::GenericAudioProcessorEditor (*p);
+    w->setContentOwned (ed, true);
+    w->setResizable (ed->isResizable(), false);
+    w->centreWithSize (w->getWidth(), w->getHeight());
+    w->setVisible (true);
+    editors[p] = std::move (w);
+}
+
+// ================================================================ DrumPanel
+DrumPanel::DrumPanel (AppState& s) : st (s)
+{
+    swing = std::make_unique<Knob> ("Swing", 0.0, 1.0, 0.05, 0.0, [] (double v) { return juce::String ((int) std::lround (v * 100)) + "%"; }, Knob::black);
+    volume = std::make_unique<Knob> ("Volume", 0.0, 1.2, 0.01, 0.8, [] (double v) { return juce::String (20 * std::log10 (juce::jmax (v, 0.001)), 1) + " dB"; }, Knob::black);
+    for (auto* c : std::initializer_list<juce::Component*> { &enabled, &style, &unit, swing.get(), volume.get(), &crash, &fill, &reset, &copyAll, &grid }) addAndMakeVisible (c);
+    style.getProperties().set ("lcd", true);
+    unit.getProperties().set ("lcd", true);
+    for (auto* b : { &crash, &fill }) { b->getProperties().set ("led", true); b->setClickingTogglesState (true); }
+    unit.addItem ("16TH SWING", 16); unit.addItem ("8TH SHUFFLE", 8);
+
+    enabled.setTooltip ("Drums on/off for this riff");
+    enabled.onClick = [this] { st.riff().drums.enabled = enabled.getToggleState(); st.changed (R_EDITOR); repaint(); };
+    style.onChange = [this]
+    {
+        if (style.getSelectedId() <= 0 || style.getSelectedId() == 999) return;
+        auto& d = st.riff().drums;
+        const auto& stl = drumStyles()[(size_t) style.getSelectedId() - 1];
+        d.style = stl.name; d.swing = stl.swing; d.unit = stl.unit;
+        setPatternFromStyle (d, d.style, st.project.beatsPerBar * 4);
+        st.changed (R_DRUMS | R_EDITOR);
+    };
+    swing->onChange = [this] (double v) { st.riff().drums.swing = (float) v; st.changed (0); };
+    volume->onChange = [this] (double v) { st.project.drumVolume = (float) v; st.changed (0); };
+    unit.onChange = [this] { st.riff().drums.unit = unit.getSelectedId(); st.changed (0); };
+    crash.onClick = [this] { st.riff().drums.crashOnStart = crash.getToggleState(); st.changed (0); };
+    fill.onClick = [this] { st.riff().drums.fill = fill.getToggleState(); st.changed (0); };
+    reset.onClick = [this]
+    {
+        auto& d = st.riff().drums;
+        if (d.style == "Custom") d.style = "Rock";
+        setPatternFromStyle (d, d.style, st.project.beatsPerBar * 4);
+        st.changed (R_DRUMS | R_EDITOR);
+    };
+    copyAll.onClick = [this]
+    {
+        const auto d = st.riff().drums;
+        for (auto& r : st.project.riffs) r.drums = d;
+        st.changed (R_EDITOR);
+        st.say ("Drum part copied to all riffs");
+    };
+    grid.onEdit = [this]
+    {
+        st.riff().drums.style = "Custom";
+        if (style.getNumItems() == (int) drumStyles().size()) style.addItem ("Custom", 999);
+        style.setSelectedId (999, juce::dontSendNotification);
+        st.changed (R_EDITOR);
+        repaint();
+    };
+    rebuild();
+}
+
+void DrumPanel::rebuild()
+{
+    auto& d = st.riff().drums;
+    enabled.setToggleState (d.enabled, juce::dontSendNotification);
+    style.clear (juce::dontSendNotification);
+    for (size_t i = 0; i < drumStyles().size(); ++i) style.addItem (drumStyles()[i].name, (int) i + 1);
+    if (d.style == "Custom") style.addItem ("Custom", 999);
+    for (size_t i = 0; i < drumStyles().size(); ++i) if (d.style == drumStyles()[i].name) style.setSelectedId ((int) i + 1, juce::dontSendNotification);
+    if (d.style == "Custom") style.setSelectedId (999, juce::dontSendNotification);
+    swing->setValue (d.swing);
+    volume->setValue (st.project.drumVolume);
+    unit.setSelectedId (d.unit == 8 ? 8 : 16, juce::dontSendNotification);
+    crash.setToggleState (d.crashOnStart, juce::dontSendNotification);
+    fill.setToggleState (d.fill, juce::dontSendNotification);
+    grid.repaint();
+    repaint();
+}
+
+void DrumPanel::setPlayStep (int s) { if (s != grid.playStep) { grid.playStep = s; grid.repaint(); } }
+
+juce::Rectangle<int> DrumPanel::faceplate() const { return getLocalBounds().withTrimmedLeft (150).reduced (12, 10).withHeight (118); }
+juce::Rectangle<int> DrumPanel::screen() const { return faceplate().withTrimmedLeft (180).withWidth (300).reduced (0, 18).translated (0, 4); }
+
+void DrumPanel::paint (juce::Graphics& g)
+{
+    paintPresetColumn (g, colTex, getLocalBounds().removeFromLeft (150), "DRUM PRESETS");
+    auto f = faceplate().toFloat();
+    g.setColour (juce::Colours::black.withAlpha (0.6f)); g.fillRoundedRectangle (f.translated (0, 2), 6);
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xffd2281f), 0, f.getY(), juce::Colour (0xff7a0f09), 0, f.getBottom(), false));
+    g.fillRoundedRectangle (f, 6);
+    g.setColour (juce::Colours::white.withAlpha (0.18f));
+    for (float x = f.getX() + 30; x < f.getRight(); x += 3) g.fillRect (x, f.getY() + 4, 1.0f, 2.0f);
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xffe6e3dc), 0, f.getY(), juce::Colour (0xff5a5752), 0, f.getBottom(), false));
+    g.drawRoundedRectangle (f, 6, 2);
+    for (auto p : { juce::Point<float> (f.getX() + 9, f.getY() + 9), juce::Point<float> (f.getRight() - 9, f.getY() + 9),
+                    juce::Point<float> (f.getX() + 9, f.getBottom() - 9), juce::Point<float> (f.getRight() - 9, f.getBottom() - 9) })
+        Skin::screw (g, p, 3.5f, p.x * 0.1f);
+    // vertical brand strip
+    {
+        juce::Graphics::ScopedSaveState ss (g);
+        const auto strip = juce::Rectangle<float> (f.getX() + 14, f.getY(), 18, f.getHeight());
+        g.addTransform (juce::AffineTransform::rotation (-juce::MathConstants<float>::halfPi, strip.getCentreX(), strip.getCentreY()));
+        g.setColour (juce::Colour (0xfff4efe2));
+        g.setFont (juce::FontOptions (11.0f, juce::Font::bold).withKerningFactor (0.2f));
+        g.drawText ("DRUM MACHINE", juce::Rectangle<float> (strip.getCentreX() - f.getHeight() / 2, strip.getCentreY() - 9, f.getHeight(), 18), juce::Justification::centred);
+    }
+    // cream label plates
+    auto plate = [&] (juce::Rectangle<int> r, const juce::String& t)
+    {
+        g.setColour (juce::Colour (0xfff1e9d2)); g.fillRoundedRectangle (r.toFloat(), 4);
+        g.setColour (juce::Colour (0xff1d1b18)); g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
+        g.drawText (t, r.withHeight (16).translated (8, 2), juce::Justification::centredLeft);
+    };
+    plate (style.getBounds().expanded (8, 0).withTop (style.getY() - 20).withBottom (style.getBottom() + 8), "STYLE");
+    plate (unit.getBounds().expanded (8, 0).withTop (unit.getY() - 20).withBottom (unit.getBottom() + 8), "FEEL");
+    // display screen
+    auto sc = screen().toFloat();
+    g.setColour (juce::Colour (0xff141414)); g.fillRoundedRectangle (sc, 5);
+    auto in = sc.reduced (4);
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xfff8f8f4), 0, in.getY(), juce::Colour (0xffd9dbe0), 0, in.getBottom(), false));
+    g.fillRoundedRectangle (in, 3);
+    auto icon = in.removeFromLeft (in.getHeight()).reduced (6);
+    g.setColour (juce::Colour (0xff3b78c4)); g.fillRoundedRectangle (icon, 4);
+    g.setColour (juce::Colours::white); g.drawEllipse (icon.reduced (icon.getWidth() * 0.22f), 2.5f);
+    g.fillEllipse (icon.withSizeKeepingCentre (6, 6));
+    const auto& d = st.riff().drums;
+    g.setColour (juce::Colour (0xff111111));
+    g.setFont (juce::FontOptions (16.0f, juce::Font::bold));
+    g.drawText (d.enabled ? d.style : juce::String ("Drums off"), in.removeFromTop (in.getHeight() * 0.5f).reduced (8, 0), juce::Justification::bottomLeft);
+    g.setFont (juce::FontOptions (11.5f));
+    g.setColour (juce::Colour (0xff444444));
+    g.drawText ("Riff \"" + st.riff().name + "\"   " + juce::String (st.riff().bars) + " bars   " + juce::String (st.project.bpm) + " BPM   "
+                + juce::String (st.project.beatsPerBar) + "/4", in.reduced (8, 0), juce::Justification::topLeft);
+    // power label
+    g.setColour (juce::Colour (0xfff4efe2)); g.setFont (juce::FontOptions (10.0f, juce::Font::bold));
+    g.drawText ("ON", enabled.getBounds().translated (0, -14), juce::Justification::centred);
+    // grid backdrop
+    auto gb = grid.getBounds().toFloat().expanded (6, 6);
+    g.setColour (juce::Colour (0xff0e1018)); g.fillRoundedRectangle (gb, 5);
+}
+
+void DrumPanel::resized()
+{
+    auto r = getLocalBounds();
+    auto col = r.removeFromLeft (150).reduced (12, 0);
+    col.removeFromTop (40);
+    reset.setBounds (col.removeFromTop (24)); col.removeFromTop (8);
+    copyAll.setBounds (col.removeFromTop (24)); col.removeFromTop (16);
+    crash.setBounds (col.removeFromTop (24)); col.removeFromTop (8);
+    fill.setBounds (col.removeFromTop (24));
+
+    auto f = faceplate();
+    auto inner = f.withTrimmedLeft (40).reduced (8, 0);
+    auto left = inner.removeFromLeft (110);
+    style.setBounds (left.withSizeKeepingCentre (110, 24).translated (0, -22));
+    unit.setBounds (left.withSizeKeepingCentre (110, 24).translated (0, 30));
+    auto sc = screen();
+    auto knobs = f.withTrimmedLeft (sc.getRight() - f.getX() + 20).reduced (0, 8);
+    swing->setBounds (knobs.removeFromLeft (84).withSizeKeepingCentre (76, 98));
+    volume->setBounds (knobs.removeFromLeft (84).withSizeKeepingCentre (76, 98));
+    enabled.setBounds (knobs.removeFromLeft (60).withSizeKeepingCentre (26, 16));
+    grid.setBounds (getLocalBounds().withTrimmedLeft (150).reduced (18, 0).withTrimmedTop (f.getBottom() + 14).withTrimmedBottom (14));
+}
+
+void DrumPanel::Grid::paint (juce::Graphics& g)
+{
+    const auto& d = st.riff().drums;
+    const int steps = d.steps();
+    if (steps <= 0) return;
+    auto area = cellArea();
+    const float rowH = (float) area.getHeight() / Lane::count;
+    const float colW = (float) area.getWidth() / steps;
+    g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
+    for (int l = 0; l < Lane::count; ++l)
+    {
+        const float y = (float) area.getY() + l * rowH;
+        g.setColour (Theme::muted);
+        g.drawText (juce::String (laneLabel (l)).toUpperCase(), 0, (int) y, 64, (int) rowH, juce::Justification::centredRight);
+        for (int i = 0; i < steps; ++i)
+        {
+            auto cell = juce::Rectangle<float> ((float) area.getX() + i * colW, y, colW, rowH).reduced (1.5f);
+            const int v = d.pattern[(size_t) l][(size_t) i];
+            if (v) { Skin::led (g, cell.reduced (1), true, v == 2 ? Theme::rec : juce::Colour (0xffff8a3d)); }
+            else
+            {
+                g.setColour (i % 4 == 0 ? juce::Colour (0xff2c3044) : juce::Colour (0xff22263a));
+                g.fillRoundedRectangle (cell, 2);
+            }
+            if (i == playStep) { g.setColour (juce::Colours::white); g.drawRoundedRectangle (cell, 2, 1.5f); }
+        }
+    }
+}
+
+void DrumPanel::Grid::mouseDown (const juce::MouseEvent& e)
+{
+    auto& d = st.riff().drums;
+    const int steps = d.steps();
+    auto area = cellArea();
+    const float rowH = (float) area.getHeight() / Lane::count;
+    const int lane = (int) ((e.position.y - (float) area.getY()) / rowH);
+    const int step = (int) ((e.position.x - (float) area.getX()) / ((float) area.getWidth() / steps));
+    if (lane < 0 || lane >= Lane::count || step < 0 || step >= steps || e.position.x < (float) area.getX()) return;
+    auto& v = d.pattern[(size_t) lane][(size_t) step];
+    v = (uint8_t) ((v + 1) % 3);
+    repaint();
+    if (onEdit) onEdit();
+}
+
+// ================================================================ TunerPanel
+TunerPanel::TunerPanel (AppState& s) : st (s)
+{
+    addAndMakeVisible (muteOut);
+    muteOut.onClick = [this] { st.engine.setMasterMute (muteOut.getToggleState() && isShowing()); };
+}
+TunerPanel::~TunerPanel() { st.engine.setMasterMute (false); }
+
+void TunerPanel::visibilityChanged()
+{
+    if (isShowing()) startTimerHz (20); else stopTimer();
+    st.engine.setMasterMute (muteOut.getToggleState() && isShowing());
+}
+
+void TunerPanel::timerCallback()
+{
+    if (! isShowing()) { stopTimer(); st.engine.setMasterMute (false); return; }
+    const int n = st.engine.readTuner (tmp.data(), (int) tmp.size());
+    if (n <= 0) return;
+    const int keep = (int) hist.size();
+    if (n >= keep) std::copy (tmp.begin() + (n - keep), tmp.begin() + n, hist.begin());
+    else { std::move (hist.begin() + n, hist.end(), hist.begin()); std::copy (tmp.begin(), tmp.begin() + n, hist.end() - n); }
+    if (! st.engine.isInputEnabled()) { has = false; detail = "turn on the input to tune"; repaint(); return; }
+    const float f = Tuner::detect (hist.data(), (int) hist.size(), st.engine.getSampleRate());
+    if (f > 0)
+    {
+        auto nn = Tuner::noteFor (f);
+        note = nn.name; octave = nn.octave; cents = (float) nn.cents; has = true;
+        detail = (nn.cents > 0 ? "+" : "") + juce::String (nn.cents) + " cents   " + juce::String (f, 1) + " Hz";
+        repaint();
+    }
+}
+
+void TunerPanel::paint (juce::Graphics& g)
+{
+    auto r = getLocalBounds().reduced (20);
+    const bool inTune = has && std::abs (cents) <= 4;
+    g.setColour (inTune ? Theme::ok : (has ? Theme::text : Theme::muted));
+    g.setFont (juce::FontOptions (64.0f, juce::Font::bold));
+    auto noteArea = r.removeFromTop (76);
+    g.drawText (has ? note + juce::String (octave) : "-", noteArea, juce::Justification::centred);
+    auto scale = r.removeFromTop (44).withSizeKeepingCentre (460, 40).toFloat();
+    g.setColour (juce::Colour (0xff0b0b0c)); g.fillRoundedRectangle (scale, 8);
+    g.setColour (Theme::line); g.drawRoundedRectangle (scale, 8, 1);
+    for (int c = -50; c <= 50; c += 10)
+    {
+        const float x = scale.getCentreX() + c / 50.0f * (scale.getWidth() / 2 - 8);
+        g.setColour (c == 0 ? Theme::ok.withAlpha (0.6f) : Theme::line2);
+        g.fillRect (x - (c == 0 ? 1.0f : 0.5f), scale.getY() + 4, c == 0 ? 2.0f : 1.0f, scale.getHeight() - 8);
+    }
+    if (has)
+    {
+        const float x = scale.getCentreX() + juce::jlimit (-50.0f, 50.0f, cents) / 50.0f * (scale.getWidth() / 2 - 8);
+        g.setColour (inTune ? Theme::ok : Theme::accent);
+        g.fillRoundedRectangle (x - 2, scale.getY() + 4, 4, scale.getHeight() - 8, 2);
+    }
+    g.setColour (Theme::muted);
+    g.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 13.0f, juce::Font::plain));
+    g.drawText (detail, r.removeFromTop (28), juce::Justification::centred);
+}
+
+void TunerPanel::resized() { muteOut.setBounds (getLocalBounds().removeFromBottom (40).withSizeKeepingCentre (230, 24)); }
+
+// ================================================================ SetupPanel
+SetupPanel::SetupPanel (AppState& s) : st (s)
+{
+    selector = std::make_unique<juce::AudioDeviceSelectorComponent> (st.engine.deviceManager, 1, 16, 2, 2, false, false, false, false);
+    selector->setSize (520, 360);
+    selView.setViewedComponent (selector.get(), false);
+    selView.setScrollBarsShown (true, false);
+    addAndMakeVisible (selView);
+    styleHeading (inHead, "Guitar input"); styleHeading (latHead, "Latency compensation");
+    chanLabel.setText ("Input channel", juce::dontSendNotification);
+    gain = std::make_unique<Knob> ("Input gain", 0.0, 4.0, 0.05, 1.0, [] (double v) { return juce::String (20 * std::log10 (juce::jmax (v, 0.001)), 1) + " dB"; });
+    gain->setValue (st.props.getUserSettings()->getDoubleValue ("inputGain", 1.0));
+    gain->onChange = [this] (double v) { st.engine.setInputGain ((float) v); st.props.getUserSettings()->setValue ("inputGain", v); st.refresh (R_SETUP); };
+    monitor.setToggleState (st.engine.getMonitor(), juce::dontSendNotification);
+    monitor.onClick = [this] { st.engine.setMonitor (monitor.getToggleState()); st.refresh (R_TRANSPORT); };
+    channel.onChange = [this]
+    {
+        const int id = channel.getSelectedId();
+        st.engine.setInputChannel (id == 1000 ? -1 : id - 1);
+    };
+    offset.setSliderStyle (juce::Slider::LinearHorizontal);
+    offset.setRange (-50, 200, 1);
+    offset.setTextBoxStyle (juce::Slider::TextBoxRight, false, 64, 22);
+    offset.setTextValueSuffix (" ms");
+    offset.onValueChange = [this] { st.project.latencyOffsetMs = (int) offset.getValue(); st.changed (0, false); };
+    offsetLabel.setText ("Extra offset", juce::dontSendNotification);
+    latInfo.setColour (juce::Label::textColourId, Theme::text);
+    help.setColour (juce::Label::textColourId, Theme::muted);
+    help.setFont (juce::FontOptions (12.5f));
+    help.setJustificationType (juce::Justification::topLeft);
+    help.setText (juce::String ("Recorded takes are shifted earlier by the round-trip latency your driver reports, plus any plugin latency. "
+                                "If takes still sound late against the drums, raise the extra offset; if early, lower it.\n\n")
+                  + latencyTip(),
+                  juce::dontSendNotification);
+    for (auto* c : std::initializer_list<juce::Component*> { &inHead, &latHead, &chanLabel, &channel, gain.get(), &monitor, &latInfo, &offset, &offsetLabel, &help })
+        addAndMakeVisible (c);
+    st.engine.deviceManager.addChangeListener (this);
+    rebuild();
+}
+
+SetupPanel::~SetupPanel() { st.engine.deviceManager.removeChangeListener (this); }
+
+void SetupPanel::rebuild()
+{
+    channel.clear (juce::dontSendNotification);
+    auto names = st.engine.activeInputNames();
+    for (int i = 0; i < names.size(); ++i) channel.addItem (names[i], i + 1);
+    if (names.size() > 1) channel.addItem ("Mix of first two", 1000);
+    if (names.isEmpty()) channel.addItem ("No inputs enabled", 999);
+    const int ch = st.engine.getInputChannel();
+    channel.setSelectedId (ch < 0 ? 1000 : juce::jmin (ch, names.size() - 1) + 1, juce::dontSendNotification);
+    const double sr = st.engine.getSampleRate();
+    const int lat = st.engine.roundTripLatency();
+    auto* dev = st.engine.deviceManager.getCurrentAudioDevice();
+    latInfo.setText (dev ? "Driver + plugins: " + juce::String (lat * 1000.0 / sr, 1) + " ms round trip  (" + dev->getTypeName() + ", "
+                           + juce::String (dev->getCurrentBufferSizeSamples()) + " samples @ " + juce::String ((int) sr) + " Hz)"
+                         : juce::String ("No audio device open"),
+                     juce::dontSendNotification);
+    offset.setValue (st.project.latencyOffsetMs, juce::dontSendNotification);
+    gain->setValue (st.engine.getInputGain());
+    monitor.setToggleState (st.engine.getMonitor(), juce::dontSendNotification);
+}
+
+void SetupPanel::paint (juce::Graphics& g)
+{
+    g.setColour (Theme::line);
+    g.fillRect (selView.getRight() + 12, 12, 1, getHeight() - 24);
+}
+
+void SetupPanel::resized()
+{
+    auto r = getLocalBounds().reduced (14, 10);
+    auto left = r.removeFromLeft (juce::jmin (560, r.getWidth() / 2));
+    selView.setBounds (left);
+    selector->setSize (left.getWidth() - 12, juce::jmax (360, selector->getHeight()));
+    r.removeFromLeft (28);
+    auto col1 = r.removeFromLeft (r.getWidth() / 2 - 10);
+    inHead.setBounds (col1.removeFromTop (22));
+    auto row = col1.removeFromTop (30);
+    chanLabel.setBounds (row.removeFromLeft (110));
+    channel.setBounds (row.removeFromLeft (220).reduced (0, 2));
+    col1.removeFromTop (6);
+    gain->setBounds (col1.removeFromTop (76).removeFromLeft (80));
+    monitor.setBounds (col1.removeFromTop (28));
+    r.removeFromLeft (20);
+    latHead.setBounds (r.removeFromTop (22));
+    latInfo.setBounds (r.removeFromTop (40));
+    auto orow = r.removeFromTop (30);
+    offsetLabel.setBounds (orow.removeFromLeft (90));
+    offset.setBounds (orow.removeFromLeft (260));
+    r.removeFromTop (8);
+    help.setBounds (r);
+}

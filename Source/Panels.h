@@ -1,0 +1,122 @@
+// RiffForge - a riff-based guitar recorder
+// Copyright (C) 2026 Marcus Elliott
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+#pragma once
+#include "AppState.h"
+
+// ---------------------------------------------------------------- amp + effects rack
+class AmpPanel : public juce::Component
+{
+public:
+    explicit AmpPanel (AppState&);
+    void rebuild();
+    void resized() override;
+    void paint (juce::Graphics&) override;
+private:
+    void applyPreset (int id);
+    void savePreset();
+    AppState& st;
+    juce::ComboBox presets;
+    juce::TextButton savePresetBtn { "SAVE" }, reloadBtn { "RELOAD PREVIOUS" }, storeA { "STORE A" }, loadA { "LOAD A" }, storeB { "STORE B" }, loadB { "LOAD B" };
+    RackSettings previous, slotA, slotB;
+    bool hasA = false, hasB = false;
+    Skin::Texture colTex;
+    juce::Viewport view;
+    juce::Component rack;
+    juce::OwnedArray<juce::Component> units;
+};
+
+// ---------------------------------------------------------------- VST3 / AU plugin chain
+class PluginPanel : public juce::Component, private juce::ChangeListener
+{
+public:
+    explicit PluginPanel (AppState&);
+    ~PluginPanel() override;
+    void rebuild();
+    void closeAllEditors();
+    void resized() override;
+    void paint (juce::Graphics&) override;
+private:
+    void changeListenerCallback (juce::ChangeBroadcaster*) override;
+    void showAddMenu();
+    void showScanner();
+    void openEditor (int slot);
+    AppState& st;
+    juce::TextButton addBtn { "+ Add plugin" }, scanBtn { "Scan for plugins..." };
+    juce::Label info;
+    juce::OwnedArray<juce::Component> rows;
+    std::map<juce::AudioProcessor*, std::unique_ptr<juce::DocumentWindow>> editors;
+    std::unique_ptr<juce::DocumentWindow> scanner;
+    juce::Array<juce::PluginDescription> menuPlugins;
+};
+
+// ---------------------------------------------------------------- drums
+class DrumPanel : public juce::Component
+{
+public:
+    explicit DrumPanel (AppState&);
+    void rebuild();
+    void setPlayStep (int step);
+    void resized() override;
+    void paint (juce::Graphics&) override;
+private:
+    struct Grid : juce::Component
+    {
+        Grid (AppState& s) : st (s) {}
+        void paint (juce::Graphics&) override;
+        void mouseDown (const juce::MouseEvent&) override;
+        AppState& st; int playStep = -1;
+        std::function<void()> onEdit;
+        juce::Rectangle<int> cellArea() const { return getLocalBounds().withTrimmedLeft (70); }
+    };
+    juce::Rectangle<int> faceplate() const;
+    juce::Rectangle<int> screen() const;
+    AppState& st;
+    LedToggle enabled;
+    juce::ComboBox style, unit;
+    std::unique_ptr<Knob> swing, volume;
+    juce::TextButton crash { "CRASH ON 1" }, fill { "FILL LAST BAR" }, reset { "RESET PATTERN" }, copyAll { "COPY TO ALL RIFFS" };
+    Grid grid { st };
+    Skin::Texture colTex;
+};
+
+// ---------------------------------------------------------------- tuner
+class TunerPanel : public juce::Component, private juce::Timer
+{
+public:
+    explicit TunerPanel (AppState&);
+    ~TunerPanel() override;
+    void paint (juce::Graphics&) override;
+    void resized() override;
+    void visibilityChanged() override;
+private:
+    void timerCallback() override;
+    AppState& st;
+    juce::ToggleButton muteOut { "Mute output while tuning" };
+    std::vector<float> hist = std::vector<float> (4096, 0.0f), tmp = std::vector<float> (16384);
+    juce::String note = "-", detail = "play a string";
+    int octave = 0; float cents = 0; bool has = false;
+};
+
+// ---------------------------------------------------------------- audio setup
+class SetupPanel : public juce::Component, private juce::ChangeListener
+{
+public:
+    explicit SetupPanel (AppState&);
+    ~SetupPanel() override;
+    void rebuild();
+    void resized() override;
+    void paint (juce::Graphics&) override;
+private:
+    void changeListenerCallback (juce::ChangeBroadcaster*) override { rebuild(); }
+    AppState& st;
+    std::unique_ptr<juce::AudioDeviceSelectorComponent> selector;
+    juce::Viewport selView;
+    juce::Label inHead, latHead, chanLabel, latInfo, help;
+    juce::ComboBox channel;
+    std::unique_ptr<Knob> gain;
+    juce::ToggleButton monitor { "Monitor input through the amp" };
+    juce::Slider offset;
+    juce::Label offsetLabel;
+};

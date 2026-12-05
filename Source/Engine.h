@@ -1,0 +1,203 @@
+// RiffForge - a riff-based guitar recorder
+// Copyright (C) 2026 Marcus Elliott
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+#pragma once
+#include "Project.h"
+#include "Drums.h"
+#include "AmpRack.h"
+
+// Immutable, audio-thread-friendly copy of everything playback needs.
+struct RiffSnap
+{
+    juce::String id;
+    int length = 0;   // samples
+    int bars = 4;
+    DrumPart drums;
+    std::array<std::shared_ptr<const juce::AudioBuffer<float>>, kNumTracks> takes;
+};
+
+struct Snapshot
+{
+    double sr = 48000;
+    int bpm = 120, beatsPerBar = 4;
+    bool metronome = true;
+    std::array<float, kNumTracks> gainL {}, gainR {};
+    float drumGain = 0.8f;
+    std::vector<RiffSnap> riffs;
+    std::vector<int> song;   // riff indices, repeats expanded
+    int indexOf (const juce::String& id) const
+    {
+        for (size_t i = 0; i < riffs.size(); ++i) if (riffs[i].id == id) return (int) i;
+        return -1;
+    }
+};
+
+using ResampleCache = std::map<juce::String, std::pair<double, std::shared_ptr<const juce::AudioBuffer<float>>>>;
+
+// only: -1 full mix, -2 drums only, >= 0 that track only
+std::shared_ptr<Snapshot> buildSnapshot (const Project&, double sampleRate, const std::vector<juce::String>& songSegments,
+                                         int only = -1, ResampleCache* cache = nullptr);
+
+enum class PlayMode { loop, song, recordOnce };
+
+struct Transport
+{
+    PlayMode mode = PlayMode::loop;
+    int segIndex = 0, curRiff = -1, prevRiff = -1, loopRiff = 0;
+    juce::int64 pos = 0, preroll = 0, prerollTotal = 0;
+    bool ended = false;
+};
+
+class SongRenderer
+{
+public:
+    void prepare (double sr) { drums.prepare (sr); }
+    void reset() { drums.reset(); }
+    // Adds n samples of playback into L/R and advances the transport.
+    void render (const Snapshot&, Transport&, float* L, float* R, int n, int muteTrack = -1, bool clicks = false);
+    float clickGain = 0.5f;
+private:
+    void renderSegmentChunk (const Snapshot&, Transport&, const RiffSnap&, float* L, float* R, int n, int muteTrack, bool clicks);
+    DrumSynth drums;
+};
+
+bool renderOffline (const Project&, const std::vector<juce::String>& segs, int only, double sr, juce::AudioBuffer<float>& out);
+
+class AudioEngine : public juce::AudioIODeviceCallback, private juce::Timer
+{
+public:
+    AudioEngine();
+    ~AudioEngine() override;
+
+    void initialise (juce::PropertiesFile* settings);
+    void shutdown();
+
+    juce::AudioDeviceManager deviceManager;
+    juce::AudioPluginFormatManager formatManager;
+    juce::KnownPluginList knownPlugins;
+
+    // ---- project
+    void setProject (Project* p);
+    void projectChanged();       // call after any edit that affects playback
+    void rackChanged();          // push project->rack into the rack processor
+    Project* getProject() { return project; }
+
+    // ---- transport
+    bool play (PlayMode mode, const juce::String& riffId, int startSegment = 0);
+    void stop();
+    bool record (int track, const juce::String& riffId, juce::String& error);
+    void setLoopRiff (const juce::String& id);
+    bool isPlaying() const { return playing.load(); }
+    bool isRecording() const { return recActive.load() || recDone.load(); }
+    PlayMode mode() const { return currentMode; }
+
+    struct Position
+    {
+        bool playing = false, countIn = false;
+        int countBeat = 0, segIndex = 0, bar = 1, beat = 1, step = 0;
+        juce::String riffId;
+        double progress = 0, seconds = 0;
+    };
+    Position getPosition();
+
+    // ---- input / monitoring
+    void setInputEnabled (bool b) { inputOn.store (b); }
+    bool isInputEnabled() const { return inputOn.load(); }
+    void setInputChannel (int c) { inputChannel.store (c); }   // index into active inputs, -1 = mix of first two
+    int getInputChannel() const { return inputChannel.load(); }
+    void setMonitor (bool b) { monitor.store (b); }
+    bool getMonitor() const { return monitor.load(); }
+    void setInputGain (float g) { inputGain.store (g); }
+    void setMasterMute (bool b) { masterMute.store (b); }
+    float takeInputPeak() { return inPeak.exchange (0.0f); }
+    float takeOutputPeak() { return outPeak.exchange (0.0f); }
+    float takeOutputPeakL() { return outPeakL.exchange (0.0f); }
+    float takeOutputPeakR() { return outPeakR.exchange (0.0f); }
+    void setMasterGain (float g) { masterGain.store (g); }
+    float getMasterGain() const { return masterGain.load(); }
+    void setClickLevel (float g) { clickLevel.store (g); }
+    float getClickLevel() const { return clickLevel.load(); }
+    float getInputGain() const { return inputGain.load(); }
+    int readTuner (float* dest, int max);
+    int roundTripLatency() const;    // samples, as reported by the driver + plugins
+    double getSampleRate() const { return sampleRate.load(); }
+    juce::StringArray activeInputNames();
+
+    // ---- plugins
+    int numPlugins() const { return (int) slots.size(); }
+    juce::AudioPluginInstance* plugin (int i);
+    bool isPluginBypassed (int i) const { return slots[(size_t) i].bypassed; }
+    void setPluginBypassed (int i, bool b);
+    void addPlugin (const juce::PluginDescription&, std::function<void (juce::String error)> done);
+    void removePlugin (int i);
+    void movePlugin (int from, int to);
+    void storePluginStates();
+    void restorePlugins (std::function<void (juce::StringArray missing)> done);
+    std::function<void()> onPluginsChanged;
+
+    // ---- notifications (message thread)
+    std::function<void (juce::String riffId, int track, juce::String newId, juce::String oldId)> onTakeRecorded;
+    std::function<void()> onTransportChanged;
+
+    // AudioIODeviceCallback
+    void audioDeviceIOCallbackWithContext (const float* const* in, int numIn, float* const* out, int numOut, int n,
+                                           const juce::AudioIODeviceCallbackContext&) override;
+    void audioDeviceAboutToStart (juce::AudioIODevice*) override;
+    void audioDeviceStopped() override;
+
+private:
+    void timerCallback() override;
+    void rewire();
+    void processChunk (const float* const* in, int numIn, float* const* out, int numOut, int offset, int n);
+    void restoreNext (std::shared_ptr<std::vector<PluginSlotState>> list, size_t idx, std::shared_ptr<juce::StringArray> missing,
+                      std::function<void (juce::StringArray)> done);
+
+    Project* project = nullptr;
+    juce::PropertiesFile* settings = nullptr;
+
+    std::unique_ptr<juce::AudioProcessorGraph> graph;
+    juce::AudioProcessorGraph::Node::Ptr inNode, outNode, rackNode;
+    struct Slot { juce::AudioProcessorGraph::Node::Ptr node; bool bypassed = false; juce::PluginDescription desc; };
+    std::vector<Slot> slots;
+    AmpRackProcessor* rackProc = nullptr;
+
+    // snapshot handoff
+    juce::SpinLock snapLock;
+    std::shared_ptr<Snapshot> snap;
+    std::vector<std::shared_ptr<Snapshot>> graveyard;
+    ResampleCache resampleCache;
+
+    // transport (guarded by transportLock)
+    juce::SpinLock transportLock;
+    Transport transport;
+    SongRenderer renderer;
+    std::atomic<bool> playing { false }, transportEnded { false };
+    PlayMode currentMode = PlayMode::loop;
+    juce::String loopRiffId;
+
+    // recording
+    juce::AudioBuffer<float> recBuffer;
+    std::atomic<bool> recActive { false }, recDone { false };
+    juce::int64 recPos = 0, recTarget = 0;
+    int recTrack = -1;
+    juce::String recRiffId;
+    juce::int64 recOffset = 0, recLength = 0;
+
+    // audio state
+    std::atomic<double> sampleRate { 48000.0 };
+    int maxBlock = 512;
+    std::atomic<int> deviceLatency { 0 };
+    std::atomic<bool> deviceRunning { false };
+    std::atomic<bool> inputOn { false }, monitor { true }, masterMute { false };
+    std::atomic<int> inputChannel { 0 };
+    std::atomic<float> inputGain { 1.0f }, inPeak { 0 }, outPeak { 0 }, outPeakL { 0 }, outPeakR { 0 }, masterGain { 1.0f }, clickLevel { 0.5f };
+    juce::AudioBuffer<float> fx, mix;
+    juce::MidiBuffer midi;
+    juce::dsp::Limiter<float> limiter;
+
+    juce::AbstractFifo tunerFifo { 16384 };
+    std::vector<float> tunerData = std::vector<float> (16384);
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AudioEngine)
+};

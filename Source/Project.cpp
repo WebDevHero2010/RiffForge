@@ -1,0 +1,295 @@
+// RiffForge - a riff-based guitar recorder
+// Copyright (C) 2026 Marcus Elliott
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+#include "Project.h"
+#include "Drums.h"
+
+static const char* laneKeys[] = { "crash", "ride", "ohh", "chh", "tom", "snare", "kick" };
+
+juce::String newId()
+{
+    static juce::Random rng;
+    return juce::String::toHexString (rng.nextInt64()).substring (0, 10);
+}
+
+Riff* Project::findRiff (const juce::String& id)
+{
+    for (auto& r : riffs) if (r.id == id) return &r;
+    return nullptr;
+}
+const Riff* Project::findRiff (const juce::String& id) const
+{
+    for (auto& r : riffs) if (r.id == id) return &r;
+    return nullptr;
+}
+
+std::vector<juce::String> Project::songSegments() const
+{
+    std::vector<juce::String> v;
+    for (auto& b : song)
+        if (findRiff (b.riffId))
+            for (int i = 0; i < b.repeats; ++i) v.push_back (b.riffId);
+    return v;
+}
+
+double Project::songSeconds() const
+{
+    double t = 0;
+    for (auto& id : songSegments()) t += riffSeconds (*findRiff (id));
+    return t;
+}
+
+Riff Project::makeRiff (const juce::String& n) const
+{
+    Riff r; r.id = newId(); r.name = n; r.bars = 4; r.drums = defaultDrums (beatsPerBar);
+    return r;
+}
+
+Project Project::createDefault()
+{
+    Project p;
+    for (int i = 0; i < kNumTracks; ++i)
+        p.tracks[(size_t) i].name = i == 0 ? "Rhythm" : i == 1 ? "Lead" : "Track " + juce::String (i + 1);
+    auto verse = p.makeRiff ("Verse");
+    auto chorus = p.makeRiff ("Chorus");
+    chorus.drums.style = "Hard Rock";
+    setPatternFromStyle (chorus.drums, "Hard Rock", p.beatsPerBar * 4);
+    p.riffs = { verse, chorus };
+    p.song = { { verse.id, 2 }, { chorus.id, 2 }, { verse.id, 1 }, { chorus.id, 2 } };
+    return p;
+}
+
+// ---------------------------------------------------------------- JSON
+static juce::var drumsToVar (const DrumPart& d)
+{
+    auto* o = new juce::DynamicObject();
+    o->setProperty ("enabled", d.enabled); o->setProperty ("style", d.style); o->setProperty ("swing", d.swing);
+    o->setProperty ("unit", d.unit); o->setProperty ("crashOnStart", d.crashOnStart); o->setProperty ("fill", d.fill);
+    auto* pat = new juce::DynamicObject();
+    for (int l = 0; l < Lane::count; ++l)
+    {
+        juce::Array<juce::var> a;
+        for (auto v : d.pattern[(size_t) l]) a.add ((int) v);
+        pat->setProperty (laneKeys[l], a);
+    }
+    o->setProperty ("pattern", pat);
+    return o;
+}
+
+static DrumPart drumsFromVar (const juce::var& v, int steps)
+{
+    DrumPart d = defaultDrums (steps / 4);
+    if (! v.isObject()) return d;
+    d.enabled = v.getProperty ("enabled", true);
+    d.style = v.getProperty ("style", "Rock").toString();
+    d.swing = (float) (double) v.getProperty ("swing", 0.0);
+    d.unit = (int) v.getProperty ("unit", 16);
+    d.crashOnStart = v.getProperty ("crashOnStart", true);
+    d.fill = v.getProperty ("fill", false);
+    auto pat = v["pattern"];
+    for (int l = 0; l < Lane::count; ++l)
+    {
+        auto& p = d.pattern[(size_t) l];
+        p.assign ((size_t) steps, 0);
+        if (auto* a = pat[laneKeys[l]].getArray())
+            for (int i = 0; i < steps && i < a->size(); ++i) p[(size_t) i] = (uint8_t) juce::jlimit (0, 2, (int) (*a)[i]);
+    }
+    resizePattern (d, steps);
+    return d;
+}
+
+static juce::var projectToVar (const Project& p, const juce::StringArray* only)
+{
+    auto* o = new juce::DynamicObject();
+    o->setProperty ("format", "riffforge"); o->setProperty ("version", 2);
+    o->setProperty ("name", p.name); o->setProperty ("bpm", p.bpm); o->setProperty ("beatsPerBar", p.beatsPerBar);
+    o->setProperty ("metronome", p.metronome); o->setProperty ("countIn", p.countIn); o->setProperty ("latencyOffsetMs", p.latencyOffsetMs);
+    juce::Array<juce::var> tracks;
+    for (auto& t : p.tracks)
+    {
+        auto* to = new juce::DynamicObject();
+        to->setProperty ("name", t.name); to->setProperty ("volume", t.volume); to->setProperty ("pan", t.pan);
+        to->setProperty ("mute", t.mute); to->setProperty ("solo", t.solo);
+        tracks.add (to);
+    }
+    o->setProperty ("tracks", tracks);
+    auto* db = new juce::DynamicObject();
+    db->setProperty ("volume", p.drumVolume); db->setProperty ("mute", p.drumMute); db->setProperty ("solo", p.drumSolo);
+    o->setProperty ("drumBus", db);
+    juce::Array<juce::var> riffs;
+    for (auto& r : p.riffs)
+    {
+        if (only && ! only->contains (r.id)) continue;
+        auto* ro = new juce::DynamicObject();
+        ro->setProperty ("id", r.id); ro->setProperty ("name", r.name); ro->setProperty ("bars", r.bars); ro->setProperty ("notes", r.notes);
+        ro->setProperty ("drums", drumsToVar (r.drums));
+        juce::Array<juce::var> takes;
+        for (auto& t : r.takes) takes.add (t.isEmpty() ? juce::var() : juce::var (t));
+        ro->setProperty ("takes", takes);
+        riffs.add (ro);
+    }
+    o->setProperty ("riffs", riffs);
+    juce::Array<juce::var> song;
+    for (auto& b : p.song)
+    {
+        if (only && ! only->contains (b.riffId)) continue;
+        auto* bo = new juce::DynamicObject();
+        bo->setProperty ("riffId", b.riffId); bo->setProperty ("repeats", b.repeats);
+        song.add (bo);
+    }
+    o->setProperty ("song", song);
+    o->setProperty ("rack", p.rack.toVar());
+    juce::Array<juce::var> plugins;
+    for (auto& s : p.plugins)
+    {
+        auto* so = new juce::DynamicObject();
+        so->setProperty ("description", s.descriptionXml); so->setProperty ("name", s.name);
+        so->setProperty ("state", s.stateBase64); so->setProperty ("bypassed", s.bypassed);
+        plugins.add (so);
+    }
+    o->setProperty ("plugins", plugins);
+    return o;
+}
+
+static void projectFromVar (Project& p, const juce::var& v)
+{
+    p = Project::createDefault();
+    p.riffs.clear(); p.song.clear();
+    p.name = v.getProperty ("name", "Untitled Song").toString();
+    p.bpm = juce::jlimit (40, 300, (int) v.getProperty ("bpm", 120));
+    p.beatsPerBar = juce::jlimit (2, 7, (int) v.getProperty ("beatsPerBar", 4));
+    p.metronome = v.getProperty ("metronome", true);
+    p.countIn = v.getProperty ("countIn", true);
+    p.latencyOffsetMs = (int) v.getProperty ("latencyOffsetMs", 0);
+    if (auto* a = v["tracks"].getArray())
+        for (int i = 0; i < kNumTracks && i < a->size(); ++i)
+        {
+            auto& t = p.tracks[(size_t) i]; auto tv = (*a)[i];
+            t.name = tv.getProperty ("name", t.name).toString();
+            t.volume = (float) (double) tv.getProperty ("volume", 0.8); t.pan = (float) (double) tv.getProperty ("pan", 0.0);
+            t.mute = tv.getProperty ("mute", false); t.solo = tv.getProperty ("solo", false);
+        }
+    auto db = v["drumBus"];
+    p.drumVolume = (float) (double) db.getProperty ("volume", 0.8);
+    p.drumMute = db.getProperty ("mute", false); p.drumSolo = db.getProperty ("solo", false);
+    if (auto* a = v["riffs"].getArray())
+        for (auto& rv : *a)
+        {
+            Riff r;
+            r.id = rv.getProperty ("id", newId()).toString(); r.name = rv.getProperty ("name", "Riff").toString();
+            r.bars = juce::jlimit (1, 64, (int) rv.getProperty ("bars", 4));
+            r.notes = rv.getProperty ("notes", "").toString();
+            r.drums = drumsFromVar (rv["drums"], p.beatsPerBar * 4);
+            if (auto* t = rv["takes"].getArray())
+                for (int i = 0; i < kNumTracks && i < t->size(); ++i)
+                    if (! (*t)[i].isVoid() && (*t)[i].toString().isNotEmpty()) r.takes[(size_t) i] = (*t)[i].toString();
+            p.riffs.push_back (r);
+        }
+    if (auto* a = v["song"].getArray())
+        for (auto& bv : *a) p.song.push_back ({ bv.getProperty ("riffId", "").toString(), juce::jmax (1, (int) bv.getProperty ("repeats", 1)) });
+    if (v.hasProperty ("rack")) p.rack = RackSettings::fromVar (v["rack"]);
+    if (auto* a = v["plugins"].getArray())
+        for (auto& sv : *a)
+            p.plugins.push_back ({ sv["description"].toString(), sv["name"].toString(), sv["state"].toString(), (bool) sv["bypassed"] });
+}
+
+// ---------------------------------------------------------------- save / load
+bool saveProjectFile (const Project& p, const juce::File& file, juce::String& error, const juce::StringArray* only)
+{
+    juce::ZipFile::Builder zip;
+    const auto json = juce::JSON::toString (projectToVar (p, only));
+    zip.addEntry (new juce::MemoryInputStream (json.toRawUTF8(), json.getNumBytesAsUTF8(), true), 6, "project.json", juce::Time::getCurrentTime());
+
+    juce::FlacAudioFormat flac;
+    std::set<juce::String> written;
+    for (auto& r : p.riffs)
+    {
+        if (only && ! only->contains (r.id)) continue;
+        for (auto& id : r.takes)
+        {
+            if (id.isEmpty() || written.count (id)) continue;
+            auto it = p.takes.find (id);
+            if (it == p.takes.end() || ! it->second.audio) continue;
+            juce::MemoryBlock mb;
+            {
+                std::unique_ptr<juce::OutputStream> mos = std::make_unique<juce::MemoryOutputStream> (mb, false);
+                auto opts = juce::AudioFormatWriterOptions().withSampleRate (it->second.sampleRate)
+                                                            .withNumChannels (it->second.audio->getNumChannels())
+                                                            .withBitsPerSample (24);
+                auto writer = flac.createWriterFor (mos, opts);
+                if (! writer) { error = "Couldn't encode audio"; return false; }
+                writer->writeFromAudioSampleBuffer (*it->second.audio, 0, it->second.audio->getNumSamples());
+            }
+            zip.addEntry (new juce::MemoryInputStream (mb, true), 0, "takes/" + id + ".flac", juce::Time::getCurrentTime());
+            written.insert (id);
+        }
+    }
+
+    juce::TemporaryFile tmp (file);
+    {
+        juce::FileOutputStream out (tmp.getFile());
+        if (! out.openedOk()) { error = "Couldn't write to " + file.getFullPathName(); return false; }
+        if (! zip.writeToStream (out, nullptr)) { error = "Couldn't write project"; return false; }
+        out.flush();
+    }
+    if (! tmp.overwriteTargetFileWithTemporary()) { error = "Couldn't replace " + file.getFileName(); return false; }
+    return true;
+}
+
+static bool loadLegacy (Project& p, const juce::String& text, juce::String& error)
+{
+    auto v = juce::JSON::parse (text);
+    if (v["format"].toString() != "riffforge") { error = "This isn't a RiffForge project"; return false; }
+    projectFromVar (p, v);
+    if (auto* obj = v["takeData"].getDynamicObject())
+        for (auto& prop : obj->getProperties())
+        {
+            juce::MemoryOutputStream raw;
+            if (! juce::Base64::convertFromBase64 (raw, prop.value["pcm16"].toString())) continue;
+            const int n = (int) (raw.getDataSize() / 2);
+            auto* s16 = static_cast<const int16_t*> (raw.getData());
+            auto buf = std::make_shared<juce::AudioBuffer<float>> (2, n);
+            for (int i = 0; i < n; ++i)
+            {
+                const float f = s16[i] / (s16[i] < 0 ? 32768.0f : 32767.0f);
+                buf->setSample (0, i, f); buf->setSample (1, i, f);
+            }
+            p.takes[prop.name.toString()] = { buf, (double) prop.value["sampleRate"] };
+        }
+    return true;
+}
+
+bool loadProjectFile (Project& p, const juce::File& file, juce::String& error)
+{
+    if (! file.existsAsFile()) { error = "File not found"; return false; }
+    {
+        juce::FileInputStream in (file);
+        if (in.openedOk() && in.readByte() == '{') return loadLegacy (p, file.loadFileAsString(), error);
+    }
+    juce::ZipFile zip (file);
+    const int idx = zip.getIndexOfFileName ("project.json");
+    if (idx < 0) { error = "This isn't a RiffForge project"; return false; }
+    std::unique_ptr<juce::InputStream> js (zip.createStreamForEntry (idx));
+    auto v = juce::JSON::parse (js->readEntireStreamAsString());
+    if (v["format"].toString() != "riffforge") { error = "This isn't a RiffForge project"; return false; }
+    projectFromVar (p, v);
+
+    juce::FlacAudioFormat flac;
+    for (int i = 0; i < zip.getNumEntries(); ++i)
+    {
+        auto* e = zip.getEntry (i);
+        if (! e->filename.startsWith ("takes/") || ! e->filename.endsWith (".flac")) continue;
+        const auto id = e->filename.fromFirstOccurrenceOf ("takes/", false, false).upToLastOccurrenceOf (".flac", false, false);
+        std::unique_ptr<juce::InputStream> s (zip.createStreamForEntry (i));
+        juce::MemoryBlock mb; s->readIntoMemoryBlock (mb);
+        std::unique_ptr<juce::AudioFormatReader> reader (flac.createReaderFor (new juce::MemoryInputStream (mb, true), true));
+        if (! reader) continue;
+        auto buf = std::make_shared<juce::AudioBuffer<float>> (2, (int) reader->lengthInSamples);
+        reader->read (buf.get(), 0, (int) reader->lengthInSamples, 0, true, true);
+        if (reader->numChannels == 1) buf->copyFrom (1, 0, *buf, 0, 0, buf->getNumSamples());
+        p.takes[id] = { buf, reader->sampleRate };
+    }
+    if (p.riffs.empty()) p.riffs.push_back (p.makeRiff ("Riff 1"));
+    return true;
+}

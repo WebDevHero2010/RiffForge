@@ -1,0 +1,1037 @@
+// RiffForge - a riff-based guitar recorder
+// Copyright (C) 2026 Marcus Elliott
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+#include "MainComponent.h"
+#include "Drums.h"
+
+// ================================================================ monitor button (guitar icon)
+void MonitorButton::paintButton (juce::Graphics& g, bool over, bool)
+{
+    auto r = getLocalBounds().toFloat().reduced (1);
+    g.setColour (juce::Colours::black.withAlpha (0.5f)); g.fillRoundedRectangle (r.translated (0, 1.5f), 5);
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff3d3e44), 0, r.getY(), juce::Colour (0xff17181b), 0, r.getBottom(), false));
+    g.fillRoundedRectangle (r, 5);
+    g.setColour (getToggleState() ? Theme::ok : juce::Colour (over ? 0xff8a8a8a : 0xff555555));
+    g.drawRoundedRectangle (r, 5, getToggleState() ? 2.0f : 1.0f);
+    // stylised guitar body
+    const auto c = r.getCentre();
+    const float s = r.getHeight() * 0.22f;
+    juce::Path body;
+    body.addEllipse (c.x - s * 1.2f, c.y + s * 0.1f, s * 2.4f, s * 2.0f);
+    body.addEllipse (c.x - s * 0.9f, c.y - s * 1.2f, s * 1.8f, s * 1.6f);
+    g.setColour (getToggleState() ? juce::Colours::white : juce::Colour (0xffbdbdbd));
+    g.fillPath (body);
+    g.fillRect (c.x - s * 0.18f, r.getY() + 4, s * 0.36f, c.y - r.getY() - 2);
+    g.setColour (juce::Colour (0xff222222));
+    g.fillEllipse (c.x - s * 0.35f, c.y + s * 0.55f, s * 0.7f, s * 0.7f);
+}
+
+static void setRecursiveNoFocus (juce::Component& c)
+{
+    for (auto* ch : c.getChildren())
+    {
+        if (dynamic_cast<juce::Button*> (ch) || dynamic_cast<juce::Slider*> (ch) || dynamic_cast<juce::ComboBox*> (ch))
+            ch->setWantsKeyboardFocus (false);
+        setRecursiveNoFocus (*ch);
+    }
+}
+
+static void ledKey (juce::TextButton& b, juce::Colour c = Theme::rec)
+{
+    b.getProperties().set ("led", true);
+    b.getProperties().set ("ledColour", (juce::int64) c.getARGB());
+}
+
+// ================================================================ construction
+MainComponent::MainComponent (AudioEngine& e, juce::ApplicationProperties& props) : engine (e), st (e, props)
+{
+    setLookAndFeel (&look);
+    juce::LookAndFeel::setDefaultLookAndFeel (&look);
+    st.project = Project::createDefault();
+    st.selRiff = st.project.riffs.front().id;
+    engine.setProject (&st.project);
+    engine.setInputGain ((float) props.getUserSettings()->getDoubleValue ("inputGain", 1.0));
+    engine.setMasterGain ((float) props.getUserSettings()->getDoubleValue ("masterGain", 1.0));
+    engine.setClickLevel ((float) props.getUserSettings()->getDoubleValue ("clickLevel", 0.5));
+
+    st.onDirty = [this] { updateTitle(); };
+    st.refresh = [this] (int f) { refresh (f); };
+    st.toast = [this] (const juce::String& m, const juce::String& a, std::function<void()> fn) { toast.show (m, a, std::move (fn)); };
+    st.selectRiff = [this] (const juce::String& id) { selectRiff (id); };
+    st.playSong = [this] (int b) { playSong (b); };
+    st.showTab = [this] (const juce::String& n) { showTab (n); };
+
+    engine.onTransportChanged = [this] { refresh (R_TRANSPORT); };
+    engine.onPluginsChanged = [this] { refresh (R_PLUGINS); };
+    engine.onTakeRecorded = [this] (juce::String riffId, int track, juce::String, juce::String old)
+    {
+        st.dirty = true; updateTitle();
+        refresh (R_EDITOR | R_RIFFS);
+        auto* r = st.project.findRiff (riffId);
+        const auto msg = "Recorded " + st.project.tracks[(size_t) track].name + " on " + (r ? r->name : juce::String());
+        if (old.isNotEmpty())
+            toast.show (msg, "Undo", [this, riffId, track, old] { if (auto* rr = st.project.findRiff (riffId)) { rr->takes[(size_t) track] = old; st.changed (R_EDITOR | R_RIFFS); } });
+        else toast.show (msg);
+    };
+
+    // ---------------- SONG section
+    bRewind.setTooltip ("Back to the start of the song");
+    bSongStop.setTooltip ("Stop (Esc)");
+    bSongPlay.setTooltip ("Play the song arrangement");
+    bForward.setTooltip ("Skip to the next block of the song");
+    bRewind.onClick = [this] { if (engine.isPlaying() && engine.mode() == PlayMode::song) playSong (0); else { engine.stop(); timeline.setPlayhead (0); } };
+    bSongStop.onClick = [this] { engine.stop(); };
+    bSongPlay.onClick = [this] { if (engine.isPlaying() && engine.mode() == PlayMode::song) engine.stop(); else playSong (0); };
+    bForward.onClick = [this] { const int b = currentBlock(); if (b + 1 < (int) st.project.song.size()) playSong (b + 1); };
+    bNew.onClick = [this] { cmdNew(); };
+    bOpen.onClick = [this] { cmdOpen(); };
+    bSave.onClick = [this] { cmdSave (false); };
+    bSaveAs.onClick = [this] { cmdSave (true); };
+    bMix.onClick = [this] { cmdExport(); };
+    bNew.setTooltip ("New project (Ctrl/Cmd+N)"); bOpen.setTooltip ("Open project (Ctrl/Cmd+O)"); bSave.setTooltip ("Save (Ctrl/Cmd+S)");
+    bMix.setTooltip ("Render the song to WAV / FLAC / OGG, with optional stems (Ctrl/Cmd+E)");
+    masterKnob = std::make_unique<Knob> ("Gain", 0.0, 1.6, 0.01, 1.0, [] (double v) { return juce::String (20 * std::log10 (juce::jmax (v, 0.001)), 1) + " dB"; });
+    masterKnob->setValue (engine.getMasterGain());
+    masterKnob->onChange = [this] (double v) { engine.setMasterGain ((float) v); st.props.getUserSettings()->setValue ("masterGain", v); };
+    for (auto* c : std::initializer_list<juce::Component*> { &bRewind, &bSongStop, &bSongPlay, &bForward, &bNew, &bOpen, &bSave, &bSaveAs, &bMix,
+                                                             &timeline, masterKnob.get(), &vuL, &vuR })
+        addAndMakeVisible (c);
+
+    // ---------------- RIFFS section
+    bImport.onClick = [this] { cmdImport(); };
+    bCreate.onClick = [this] { createRiff(); };
+    bDelete.onClick = [this] { deleteRiff(); };
+    bExportRiff.onClick = [this] { cmdShareRiff(); };
+    bDuplicate.onClick = [this] { duplicateRiff(); };
+    bImport.setTooltip ("Bring riffs (with their tracks) in from another project or a shared riff file");
+    bExportRiff.setTooltip ("Save the selected riff as its own file to send to a bandmate");
+    grid.onCreate = [this] { createRiff(); };
+    gridScroll.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+    gridScroll.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+    gridScroll.getProperties().set ("knob", "black");
+    gridScroll.getProperties().set ("ticks", true);
+    gridScroll.setTooltip ("Scroll the riff bank");
+    gridScroll.onValueChange = [this] { grid.setRowOffset ((int) std::lround (gridScroll.getValue())); };
+    for (auto* c : std::initializer_list<juce::Component*> { &bImport, &bCreate, &bDelete, &bExportRiff, &bDuplicate, &grid, &gridScroll }) addAndMakeVisible (c);
+
+    // ---------------- RIFF RECORDER section
+    rStop.setTooltip ("Stop (Esc)"); rPlay.setTooltip ("Loop the selected riff (Space)"); rRec.setTooltip ("Record the armed track (R)");
+    rStop.onClick = [this] { engine.stop(); };
+    rPlay.onClick = [this] { if (engine.isPlaying() && engine.mode() == PlayMode::loop) engine.stop(); else playRiff(); };
+    rRec.onClick = [this] { toggleRecord(); };
+    riffName.getProperties().set ("lcd", true);
+    riffName.setFont (Skin::mono (13.0f));
+    riffName.setColour (juce::TextEditor::textColourId, Theme::lcdText);
+    riffName.setIndents (6, 4);
+    riffName.onReturnKey = riffName.onFocusLost = [this]
+    {
+        auto t = riffName.getText().trim();
+        st.riff().name = t.isEmpty() ? "Riff" : t;
+        st.changed (R_RIFFS | R_SONG | R_DRUMS, false);
+        if (riffName.hasKeyboardFocus (false)) grabKeyboardFocus();
+    };
+    tempo.setTooltip ("Tempo - drag, scroll, or double-click to type");
+    tempo.onChange = [this] (double v) { setBpm ((int) v); };
+    length.setTooltip ("Riff length in bars");
+    length.onChange = [this] (double v) { st.riff().bars = (int) v; st.changed (R_EDITOR | R_RIFFS | R_SONG | R_DRUMS); };
+    signature.setTooltip ("Beats per bar");
+    signature.onChange = [this] (double v) { setMeter ((int) v); };
+    for (auto* cb : { &leadIn, &armSel }) cb->getProperties().set ("lcd", true);
+    leadIn.addItem ("NONE", 1); leadIn.addItem ("1 BAR COUNT-IN", 2);
+    leadIn.onChange = [this] { st.project.countIn = leadIn.getSelectedId() == 2; st.changed (0, false); };
+    armSel.onChange = [this] { st.armed = armSel.getSelectedId() - 1; refresh (R_EDITOR); };
+    ledKey (tMetro, Theme::ok);
+    tMetro.setClickingTogglesState (false);
+    tMetro.onClick = [this] { st.project.metronome = ! st.project.metronome; st.changed (R_TRANSPORT); };
+    tTap.onClick = [this] { tapTempo(); };
+    notes.setMultiLine (true, true);
+    notes.setReturnKeyStartsNewLine (true);
+    notes.getProperties().set ("notes", true);
+    notes.setColour (juce::TextEditor::textColourId, juce::Colour (0xff1d1a10));
+    notes.setFont (juce::FontOptions (13.0f));
+    notes.setTextToShowWhenEmpty ("Enter notes here", juce::Colour (0xff6b6430));
+    notes.onTextChange = [this] { st.riff().notes = notes.getText(); st.changed (0, false); };
+    notes.onEscapeKey = [this] { grabKeyboardFocus(); };
+
+    lanesView.setViewedComponent (&lanes, false);
+    lanesView.setScrollBarsShown (true, false);
+    ampPanel = std::make_unique<AmpPanel> (st);
+    pluginPanel = std::make_unique<PluginPanel> (st);
+    drumPanel = std::make_unique<DrumPanel> (st);
+    tunerPanel = std::make_unique<TunerPanel> (st);
+    setupPanel = std::make_unique<SetupPanel> (st);
+    tabPanels = { &lanesView, drumPanel.get(), ampPanel.get(), pluginPanel.get(), tunerPanel.get(), setupPanel.get() };
+    const juce::StringArray tabNames { "LAYERS", "DRUMS", "RIFF EFFECTS", "PLUGINS", "TUNER", "AUDIO SETUP" };
+    for (int i = 0; i < tabNames.size(); ++i)
+    {
+        auto* b = tabButtons.add (new juce::TextButton (tabNames[i]));
+        b->getProperties().set ("tab", true);
+        b->setRadioGroupId (77);
+        b->setClickingTogglesState (true);
+        b->onClick = [this, i] { currentTab = i; for (int k = 0; k < (int) tabPanels.size(); ++k) tabPanels[(size_t) k]->setVisible (k == i); };
+        addAndMakeVisible (b);
+        addChildComponent (tabPanels[(size_t) i]);
+    }
+    tabButtons[0]->setToggleState (true, juce::dontSendNotification);
+    lanesView.setVisible (true);
+
+    laneScroll.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+    laneScroll.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+    laneScroll.getProperties().set ("knob", "black");
+    laneScroll.getProperties().set ("ticks", true);
+    laneScroll.setRange (0, 1, 0.001);
+    laneScroll.setTooltip ("Scroll the layers");
+    laneScroll.onValueChange = [this]
+    {
+        const int maxY = juce::jmax (0, lanes.getHeight() - lanesView.getHeight());
+        lanesView.setViewPosition (0, (int) std::lround (laneScroll.getValue() * maxY));
+    };
+    bDeleteAll.setTooltip ("Clear every recorded track in this riff");
+    bUnsoloAll.setTooltip ("Turn off solo on every track");
+    bDeleteAll.onClick = [this]
+    {
+        auto& r = st.riff();
+        if (r.numTakes() == 0) return;
+        const auto old = r.takes; const auto id = r.id;
+        for (auto& t : r.takes) t = {};
+        st.changed (R_EDITOR | R_RIFFS);
+        toast.show ("Cleared all layers in " + r.name, "Undo", [this, old, id] { if (auto* x = st.project.findRiff (id)) { x->takes = old; st.changed (R_EDITOR | R_RIFFS); } });
+    };
+    bUnsoloAll.onClick = [this] { for (auto& t : st.project.tracks) t.solo = false; st.project.drumSolo = false; st.changed (R_EDITOR); };
+    for (auto* c : std::initializer_list<juce::Component*> { &rStop, &rPlay, &rRec, &riffName, &tempo, &length, &signature, &leadIn, &armSel,
+                                                             &tMetro, &tTap, &notes, &progress, &laneScroll, &bDeleteAll, &bUnsoloAll })
+        addAndMakeVisible (c);
+
+    // ---------------- INPUT / MONITOR strip
+    ledKey (bInput, Theme::ok);
+    bInput.setTooltip ("Turn your guitar input on or off");
+    bInput.onClick = [this] { toggleInput(); };
+    inChannel.getProperties().set ("lcd", true);
+    inChannel.setTooltip ("Which input your guitar is plugged into");
+    inChannel.onChange = [this] { const int id = inChannel.getSelectedId(); if (id > 0 && id != 999) { engine.setInputChannel (id == 1000 ? -1 : id - 1); refresh (R_SETUP); } };
+    bMonitor.setTooltip ("Monitor: hear your guitar through the amp and plugins");
+    bMonitor.onClick = [this] { engine.setMonitor (bMonitor.getToggleState()); refresh (R_SETUP); };
+    clickKnob = std::make_unique<Knob> ("Click", 0.0, 1.0, 0.01, 0.5, [] (double v) { return juce::String ((int) std::lround (v * 100)) + "%"; });
+    clickKnob->setValue (engine.getClickLevel());
+    clickKnob->onChange = [this] (double v) { engine.setClickLevel ((float) v); st.props.getUserSettings()->setValue ("clickLevel", v); };
+    inGainKnob = std::make_unique<Knob> ("Gain", 0.0, 4.0, 0.05, 1.0, [] (double v) { return juce::String (20 * std::log10 (juce::jmax (v, 0.001)), 1) + " dB"; });
+    inGainKnob->setValue (engine.getInputGain());
+    inGainKnob->onChange = [this] (double v) { engine.setInputGain ((float) v); st.props.getUserSettings()->setValue ("inputGain", v); setupPanel->rebuild(); };
+    bSetup.onClick = [this] { showTab ("AUDIO SETUP"); };
+    for (auto* c : std::initializer_list<juce::Component*> { &bInput, &inChannel, &inMeter, &bMonitor, clickKnob.get(), inGainKnob.get(), &levels, &bSetup })
+        addAndMakeVisible (c);
+
+    addChildComponent (toast);
+    setWantsKeyboardFocus (true);
+    applyRefresh (R_ALL);
+    setSize (1440, 900);
+    startTimerHz (30);
+}
+
+MainComponent::~MainComponent()
+{
+    stopTimer();
+    engine.onTransportChanged = nullptr; engine.onPluginsChanged = nullptr; engine.onTakeRecorded = nullptr;
+    engine.stop();
+    pluginPanel->closeAllEditors();
+    for (auto* p : tabPanels) removeChildComponent (p);
+    juce::LookAndFeel::setDefaultLookAndFeel (nullptr);
+    setLookAndFeel (nullptr);
+}
+
+juce::File MainComponent::projectsFolder() const
+{
+    auto d = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("RiffForge");
+    d.createDirectory();
+    return d;
+}
+
+void MainComponent::showTab (const juce::String& name)
+{
+    for (int i = 0; i < tabButtons.size(); ++i)
+        if (tabButtons[i]->getButtonText().equalsIgnoreCase (name)) { tabButtons[i]->setToggleState (true, juce::dontSendNotification); tabButtons[i]->onClick(); }
+}
+
+// ================================================================ refresh
+void MainComponent::handleAsyncUpdate()
+{
+    const int f = pendingFlags; pendingFlags = 0;
+    applyRefresh (f);
+}
+
+void MainComponent::applyRefresh (int f)
+{
+    auto& p = st.project;
+    if (f & R_TRANSPORT)
+    {
+        const bool playing = engine.isPlaying(), rec = engine.isRecording();
+        const bool song = playing && ! rec && engine.mode() == PlayMode::song;
+        const bool loop = playing && ! rec && engine.mode() == PlayMode::loop;
+        bSongPlay.setToggleState (song, juce::dontSendNotification);
+        bSongStop.setToggleState (! playing, juce::dontSendNotification);
+        rPlay.setToggleState (loop, juce::dontSendNotification);
+        rStop.setToggleState (! playing, juce::dontSendNotification);
+        rRec.setToggleState (rec, juce::dontSendNotification);
+        tMetro.setToggleState (p.metronome, juce::dontSendNotification);
+        tempo.setValue (p.bpm);
+        signature.setValue (p.beatsPerBar);
+        leadIn.setSelectedId (p.countIn ? 2 : 1, juce::dontSendNotification);
+        bInput.setToggleState (engine.isInputEnabled(), juce::dontSendNotification);
+        bMonitor.setToggleState (engine.getMonitor(), juce::dontSendNotification);
+    }
+    if (f & (R_RIFFS | R_SONG))
+    {
+        gridScroll.setRange (0, juce::jmax (1, grid.maxRowOffset()), 1);
+        gridScroll.setEnabled (grid.maxRowOffset() > 0);
+        grid.repaint();
+        timeline.repaint();
+    }
+    if (f & R_EDITOR)
+    {
+        auto& r = st.riff();
+        if (! riffName.hasKeyboardFocus (false)) riffName.setText (r.name, false);
+        if (! notes.hasKeyboardFocus (false)) notes.setText (r.notes, false);
+        length.setValue (r.bars);
+        armSel.clear (juce::dontSendNotification);
+        for (int i = 0; i < kNumTracks; ++i) armSel.addItem (juce::String (i + 1) + "  " + p.tracks[(size_t) i].name.toUpperCase(), i + 1);
+        armSel.setSelectedId (st.armed + 1, juce::dontSendNotification);
+        lanes.rebuild();
+        progress.repaint();
+        grid.repaint();
+    }
+    if (f & R_AMP) ampPanel->rebuild();
+    if (f & R_DRUMS) drumPanel->rebuild();
+    if (f & R_PLUGINS) pluginPanel->rebuild();
+    if (f & R_SETUP)
+    {
+        setupPanel->rebuild();
+        inChannel.clear (juce::dontSendNotification);
+        auto names = engine.activeInputNames();
+        for (int i = 0; i < names.size(); ++i) inChannel.addItem (names[i].toUpperCase(), i + 1);
+        if (names.size() > 1) inChannel.addItem ("MIX 1+2", 1000);
+        if (names.isEmpty()) inChannel.addItem ("NO INPUT", 999);
+        const int ch = engine.getInputChannel();
+        inChannel.setSelectedId (names.isEmpty() ? 999 : ch < 0 ? 1000 : juce::jmin (ch, names.size() - 1) + 1, juce::dontSendNotification);
+        bMonitor.setToggleState (engine.getMonitor(), juce::dontSendNotification);
+        inGainKnob->setValue (engine.getInputGain());
+    }
+    setRecursiveNoFocus (*this);
+    repaint();
+}
+
+void MainComponent::updateTitle()
+{
+    if (onTitleChanged) onTitleChanged ((st.dirty ? "* " : "") + st.project.name + " - RiffForge");
+}
+
+// ================================================================ layout
+void MainComponent::resized()
+{
+    engravings.clear();
+    auto r = getLocalBounds().reduced (6);
+    const int labelW = 24;
+
+    // ---- SONG
+    songArea = r.removeFromTop (150);
+    rail1 = r.removeFromTop (12);
+    ioArea = r.removeFromBottom (70);
+    riffsArea = r.removeFromTop (104);
+    rail2 = r.removeFromTop (12);
+    recArea = r;
+
+    {
+        auto a = songArea;
+        songLabel = a.removeFromLeft (labelW);
+        a.reduce (10, 10);
+        brandBox = a.removeFromRight (190);
+        auto meters = a.removeFromRight (236);
+        auto knobArea = a.removeFromRight (90);
+        masterKnob->setBounds (knobArea.withSizeKeepingCentre (76, 100));
+        engraving (meters.withHeight (16), "MASTER", 12.0f, true, juce::Justification::centred);
+        auto vu = meters.withTrimmedTop (18).reduced (4, 0);
+        vuL.setBounds (vu.removeFromLeft (vu.getWidth() / 2).reduced (3, 4));
+        vuR.setBounds (vu.reduced (3, 4));
+        a.removeFromRight (10);
+        transportBox = a.removeFromLeft (220).withTrimmedTop (34).withTrimmedBottom (4);
+        auto tb = transportBox.reduced (10, 8);
+        const int bw = tb.getWidth() / 4;
+        for (auto* b : std::initializer_list<juce::Component*> { &bRewind, &bSongStop, &bSongPlay, &bForward })
+            b->setBounds (tb.removeFromLeft (bw).withSizeKeepingCentre (juce::jmin (bw, tb.getHeight()), juce::jmin (bw, tb.getHeight())));
+        a.removeFromLeft (12);
+        fileBox = a.removeFromTop (30);
+        auto fb = fileBox.reduced (6, 4);
+        for (auto* b : { &bNew, &bOpen, &bSave, &bSaveAs, &bMix })
+        { b->setBounds (fb.removeFromLeft (b == &bSaveAs || b == &bMix ? 88 : 60)); fb.removeFromLeft (6); }
+        a.removeFromTop (8);
+        timelineBox = a;
+        timeline.setBounds (timelineBox.reduced (5));
+    }
+    // ---- RIFFS
+    {
+        auto a = riffsArea;
+        riffsLabel = a.removeFromLeft (labelW);
+        a.reduce (10, 10);
+        auto keys = a.removeFromLeft (230);
+        auto row1 = keys.removeFromTop (keys.getHeight() / 2).reduced (0, 4);
+        auto row2 = keys.reduced (0, 4);
+        const int kw = (row1.getWidth() - 12) / 3;
+        bImport.setBounds (row1.removeFromLeft (kw)); row1.removeFromLeft (6);
+        bCreate.setBounds (row1.removeFromLeft (kw)); row1.removeFromLeft (6);
+        bDelete.setBounds (row1);
+        bExportRiff.setBounds (row2.removeFromLeft (kw)); row2.removeFromLeft (6);
+        bDuplicate.setBounds (row2.removeFromLeft (kw + 30));
+        auto knob = a.removeFromRight (84);
+        gridScroll.setBounds (knob.withSizeKeepingCentre (72, 72));
+        engraving (knob.removeFromBottom (12).translated (0, 4), "SCROLL", 9.0f, false, juce::Justification::centred);
+        a.removeFromLeft (14); a.removeFromRight (10);
+        gridBox = a;
+        grid.setBounds (gridBox.reduced (5));
+    }
+    // ---- RIFF RECORDER
+    {
+        auto a = recArea;
+        recLabel = a.removeFromLeft (labelW);
+        a.reduce (10, 10);
+        auto left = a.removeFromLeft (212);
+        auto tr = left.removeFromTop (62);
+        const int bw = tr.getWidth() / 3;
+        rStop.setBounds (tr.removeFromLeft (bw).withSizeKeepingCentre (58, 58));
+        rPlay.setBounds (tr.removeFromLeft (bw).withSizeKeepingCentre (58, 58));
+        rRec.setBounds (tr.withSizeKeepingCentre (58, 58));
+        left.removeFromTop (10);
+        auto nameRow = left.removeFromTop (26);
+        engraving (nameRow.removeFromLeft (84), "RIFF NAME", 12.0f);
+        riffName.setBounds (nameRow);
+        left.removeFromTop (10);
+        leftPanelA = left.removeFromTop (100);
+        {
+            auto pa = leftPanelA.reduced (10, 8);
+            for (auto [lc, label] : { std::pair<LcdNumber*, const char*> { &tempo, "TEMPO (BPM)" }, { &length, "LENGTH (BARS)" }, { &signature, "SIGNATURE" } })
+            {
+                auto row = pa.removeFromTop (26);
+                engraving (row.removeFromLeft (108), label, 12.0f, true);
+                lc->setBounds (row.reduced (0, 2));
+                pa.removeFromTop (2);
+            }
+        }
+        left.removeFromTop (8);
+        leftPanelB = left.removeFromTop (150);
+        {
+            auto pb = leftPanelB.reduced (10, 8);
+            auto row = pb.removeFromTop (24);
+            engraving (row.removeFromLeft (64), "LEAD IN", 12.0f, true);
+            leadIn.setBounds (row);
+            pb.removeFromTop (6);
+            row = pb.removeFromTop (24);
+            engraving (row.removeFromLeft (64), "ARM", 12.0f, true);
+            armSel.setBounds (row);
+            pb.removeFromTop (8);
+            tMetro.setBounds (pb.removeFromTop (26));
+            pb.removeFromTop (8);
+            tTap.setBounds (pb.removeFromTop (26));
+        }
+        left.removeFromTop (8);
+        notesBox = left;
+        notes.setBounds (notesBox.reduced (10).withTrimmedTop (18));
+
+        auto right = a.removeFromRight (110);
+        a.removeFromLeft (12); a.removeFromRight (10);
+        progressBox = a.removeFromTop (44);
+        progress.setBounds (progressBox.reduced (4));
+        a.removeFromTop (8);
+        auto tabsRow = a.removeFromTop (30);
+        const int tw = juce::jmin (150, (tabsRow.getWidth() - 5 * 6) / 6);
+        for (auto* b : tabButtons) { b->setBounds (tabsRow.removeFromLeft (tw)); tabsRow.removeFromLeft (6); }
+        a.removeFromTop (8);
+        contentBox = a;
+        for (auto* p : tabPanels) p->setBounds (contentBox.reduced (6));
+        lanes.setSize (lanesView.getWidth() - lanesView.getScrollBarThickness(), lanes.preferredHeight());
+
+        auto k = right.removeFromTop (130).withTrimmedTop (44);
+        laneScroll.setBounds (k.withSizeKeepingCentre (76, 76));
+        engraving (k.removeFromBottom (12).translated (0, 6), "SCROLL", 9.0f, false, juce::Justification::centred);
+        right.removeFromTop (24);
+        bDeleteAll.setBounds (right.removeFromTop (26).reduced (6, 0)); right.removeFromTop (8);
+        bUnsoloAll.setBounds (right.removeFromTop (26).reduced (6, 0));
+    }
+    // ---- INPUT / MONITOR
+    {
+        auto a = ioArea;
+        ioLabel = a.removeFromLeft (labelW);
+        a.reduce (10, 8);
+        auto in = a.removeFromLeft (330);
+        auto col = in.removeFromLeft (130);
+        bInput.setBounds (col.removeFromTop (col.getHeight() / 2).reduced (0, 3));
+        inChannel.setBounds (col.reduced (0, 3));
+        in.removeFromLeft (10);
+        inMeter.setBounds (in.withSizeKeepingCentre (in.getWidth(), 22));
+        a.removeFromLeft (14);
+        monLabel = a.removeFromLeft (labelW);
+        a.removeFromLeft (14);
+        bMonitor.setBounds (a.removeFromLeft (56).reduced (2, 2));
+        a.removeFromLeft (16);
+        ventBox = a.removeFromLeft (juce::jmin (220, a.getWidth() / 5));
+        a.removeFromLeft (16);
+        clickKnob->setBounds (a.removeFromLeft (64).withTrimmedTop (-6).withTrimmedBottom (-4));
+        inGainKnob->setBounds (a.removeFromLeft (64).withTrimmedTop (-6).withTrimmedBottom (-4));
+        a.removeFromLeft (14);
+        bSetup.setBounds (a.removeFromRight (120).withSizeKeepingCentre (120, 28));
+        a.removeFromRight (16);
+        auto lv = a;
+        engraving (lv.removeFromLeft (56), "LEVELS", 12.0f, true);
+        levels.setBounds (lv.withSizeKeepingCentre (lv.getWidth(), 26));
+    }
+    if (toast.isVisible()) toast.setCentrePosition (getWidth() / 2, getHeight() - 110);
+}
+
+void MainComponent::paint (juce::Graphics& g)
+{
+    // leather frame
+    g.fillAll (Theme::leather);
+    {
+        juce::Random rnd (5);
+        for (int i = 0; i < getWidth() * getHeight() / 900; ++i)
+        {
+            g.setColour ((rnd.nextBool() ? juce::Colours::white : juce::Colours::black).withAlpha (0.06f));
+            g.fillRect (rnd.nextFloat() * getWidth(), rnd.nextFloat() * getHeight(), 2.0f, 2.0f);
+        }
+    }
+    auto section = [&] (juce::Rectangle<int> r, Skin::Texture& tex, juce::Colour hi, juce::Colour lo, juce::uint32 seed)
+    {
+        tex.draw (g, r, hi, lo, seed, 0.07f);
+        g.setColour (juce::Colours::black.withAlpha (0.6f)); g.drawRect (r, 1);
+        g.setColour (juce::Colours::white.withAlpha (0.12f)); g.drawRect (r.reduced (1), 1);
+        for (auto p : { r.getTopRight().toFloat() + juce::Point<float> (-10, 10), r.getBottomRight().toFloat() + juce::Point<float> (-10, -10) })
+            Skin::screw (g, p, 4.0f, p.y * 0.07f);
+    };
+    section (songArea, songTex, Theme::bronzeHi, Theme::bronzeLo, 11);
+    section (riffsArea, riffsTex, Theme::beigeHi.darker (0.05f), Theme::beigeLo, 12);
+    section (recArea, recTex, Theme::beigeHi, Theme::beigeLo, 13);
+    section (ioArea, ioTex, juce::Colour (0xff3a3b40), juce::Colour (0xff1c1d20), 14);
+    Skin::rail (g, rail1);
+    Skin::rail (g, rail2);
+    Skin::sectionLabel (g, songLabel, "Song");
+    Skin::sectionLabel (g, riffsLabel, "Riffs");
+    Skin::sectionLabel (g, recLabel, "Riff Recorder");
+    Skin::sectionLabel (g, ioLabel, "Input");
+    Skin::sectionLabel (g, monLabel, "Monitor");
+
+    // recessed bays
+    Skin::bezel (g, transportBox.toFloat(), 10, juce::Colour (0xff17181d));
+    Skin::bezel (g, fileBox.toFloat(), 6, juce::Colour (0xff17181d));
+    Skin::bezel (g, timelineBox.toFloat(), 6, juce::Colour (0xff07080c));
+    Skin::bezel (g, gridBox.toFloat(), 6, juce::Colour (0xff07080c));
+    Skin::bezel (g, progressBox.toFloat(), 6, juce::Colour (0xff07080c));
+    Skin::bezel (g, contentBox.toFloat(), 8, Theme::panel);
+    for (auto box : { leftPanelA, leftPanelB })
+    {
+        g.setColour (juce::Colours::black.withAlpha (0.35f)); g.fillRoundedRectangle (box.toFloat().translated (0, 1.5f), 8);
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff20243a), 0, (float) box.getY(), juce::Colour (0xff15182a), 0, (float) box.getBottom(), false));
+        g.fillRoundedRectangle (box.toFloat(), 8);
+        g.setColour (juce::Colour (0xff5d6070)); g.drawRoundedRectangle (box.toFloat().reduced (0.5f), 8, 1);
+    }
+    {
+        auto nb = notesBox.toFloat();
+        g.setColour (juce::Colours::black.withAlpha (0.35f)); g.fillRoundedRectangle (nb.translated (0, 1.5f), 8);
+        g.setColour (juce::Colour (0xff1a1d2e)); g.fillRoundedRectangle (nb, 8);
+        Skin::engrave (g, "RIFF NOTES", notesBox.reduced (12, 6).withHeight (14), juce::Justification::centredLeft, 12.0f, Theme::text);
+    }
+    // vent grille
+    {
+        auto v = ventBox.toFloat().reduced (0, 10);
+        g.setColour (juce::Colour (0xff111114)); g.fillRoundedRectangle (v, v.getHeight() / 2);
+        for (float x = v.getX() + 14; x < v.getRight() - 12; x += 9)
+        {
+            g.setGradientFill (juce::ColourGradient (juce::Colour (0xff6d6a66), x, 0, juce::Colour (0xff2a2928), x + 5, 0, false));
+            g.fillRoundedRectangle (x, v.getY() + 4, 5, v.getHeight() - 8, 2.5f);
+        }
+    }
+    // brand
+    {
+        auto b = brandBox.toFloat();
+        juce::Path logo;
+        const float lx = b.getX() + 6, ly = b.getCentreY() - 22;
+        logo.addTriangle (lx, ly + 36, lx + 18, ly + 4, lx + 36, ly + 36);
+        g.setColour (Theme::lcd); g.fillPath (logo);
+        g.setColour (Theme::bronzeLo); g.fillRect (lx + 14, ly + 20, 8.0f, 16.0f);
+        g.setColour (juce::Colour (0xfff2ede2));
+        g.setFont (juce::FontOptions (30.0f, juce::Font::bold | juce::Font::italic));
+        g.drawText ("RiffForge", b.withTrimmedLeft (46).withHeight (40).translated (0, b.getHeight() / 2 - 30), juce::Justification::centredLeft);
+        g.setColour (Theme::lcd);
+        g.setFont (juce::FontOptions (11.0f, juce::Font::bold).withKerningFactor (0.3f));
+        g.drawText ("RIFF RECORDER", b.withTrimmedLeft (48).withHeight (16).translated (0, b.getHeight() / 2 + 8), juce::Justification::centredLeft);
+    }
+    for (auto& e : engravings)
+        Skin::engrave (g, e.text, e.r, e.just, e.size, e.light ? Theme::text : Theme::ink);
+}
+
+// ================================================================ timer
+int MainComponent::currentBlock() const
+{
+    auto pos = const_cast<AudioEngine&> (engine).getPosition();
+    if (! pos.playing || engine.mode() != PlayMode::song) return -1;
+    int acc = 0;
+    for (int i = 0; i < (int) st.project.song.size(); ++i)
+    {
+        acc += st.project.song[(size_t) i].repeats;
+        if (pos.segIndex < acc) return i;
+    }
+    return -1;
+}
+
+void MainComponent::timerCallback()
+{
+    inMeter.push (engine.takeInputPeak());
+    const float l = engine.takeOutputPeakL(), r = engine.takeOutputPeakR();
+    engine.takeOutputPeak();
+    vuL.push (l); vuR.push (r);
+    levels.push (l, 0); levels.push (r, 1);
+
+    const auto pos = engine.getPosition();
+    if (! pos.playing)
+    {
+        progress.set (-1, false, false);
+        lanes.setPlayhead (-1, false);
+        grid.setLive ({});
+        drumPanel->setPlayStep (-1);
+        timeline.setPlayhead (-1);
+        return;
+    }
+    if (pos.countIn) { progress.set (0, true, true); return; }
+    const bool here = pos.riffId == st.selRiff && pos.riffId.isNotEmpty();
+    progress.set (here ? pos.progress : -1, engine.isRecording(), false);
+    lanes.setPlayhead (here ? pos.progress : -1, engine.isRecording());
+    grid.setLive (pos.riffId);
+    drumPanel->setPlayStep (here ? pos.step : -1);
+    if (engine.mode() == PlayMode::song)
+    {
+        double t = 0;
+        auto segs = st.project.songSegments();
+        for (int i = 0; i < pos.segIndex && i < (int) segs.size(); ++i) t += st.project.riffSeconds (*st.project.findRiff (segs[(size_t) i]));
+        timeline.setPlayhead (t + pos.seconds);
+    }
+    else timeline.setPlayhead (-1);
+}
+
+// ================================================================ transport actions
+void MainComponent::playRiff()
+{
+    st.mode = PlayMode::loop;
+    engine.play (PlayMode::loop, st.selRiff);
+}
+
+void MainComponent::playSong (int fromBlock)
+{
+    int seg = 0;
+    for (int i = 0; i < fromBlock && i < (int) st.project.song.size(); ++i) seg += st.project.song[(size_t) i].repeats;
+    st.mode = PlayMode::song;
+    if (! engine.play (PlayMode::song, st.selRiff, seg)) st.say ("The song is empty - drag riffs onto the timeline first");
+}
+
+void MainComponent::toggleRecord()
+{
+    if (engine.isRecording()) { engine.stop(); return; }
+    if (! engine.isInputEnabled()) toggleInput();
+    if (! engine.isInputEnabled()) return;
+    juce::String err;
+    st.mode = PlayMode::loop;
+    if (! engine.record (st.armed, st.selRiff, err)) st.say (err);
+}
+
+void MainComponent::toggleInput()
+{
+    const bool on = ! engine.isInputEnabled();
+    if (on && engine.deviceManager.getCurrentAudioDevice() == nullptr) { st.say ("No audio device open - pick one in Audio Setup"); showTab ("AUDIO SETUP"); return; }
+    if (on && engine.activeInputNames().isEmpty()) { st.say ("No input channels are enabled - turn one on in Audio Setup"); showTab ("AUDIO SETUP"); return; }
+    engine.setInputEnabled (on);
+    refresh (R_TRANSPORT);
+}
+
+void MainComponent::selectRiff (const juce::String& id)
+{
+    st.selRiff = id;
+    if (engine.isPlaying() && engine.mode() == PlayMode::loop && ! engine.isRecording()) engine.setLoopRiff (id);
+    refresh (R_RIFFS | R_EDITOR | R_DRUMS);
+}
+
+void MainComponent::createRiff()
+{
+    auto r = st.project.makeRiff ("Riff " + juce::String (st.project.riffs.size() + 1));
+    st.project.riffs.push_back (r);
+    st.changed (R_RIFFS | R_SONG);
+    selectRiff (r.id);
+}
+
+void MainComponent::duplicateRiff()
+{
+    auto copy = st.riff();
+    copy.id = newId(); copy.name += " copy";
+    auto it = std::find_if (st.project.riffs.begin(), st.project.riffs.end(), [this] (auto& r) { return r.id == st.selRiff; });
+    st.project.riffs.insert (it + 1, copy);
+    st.changed (R_RIFFS | R_SONG);
+    selectRiff (copy.id);
+}
+
+void MainComponent::deleteRiff()
+{
+    if (st.project.riffs.size() <= 1) { st.say ("A project needs at least one riff"); return; }
+    auto doDelete = [this]
+    {
+        const auto id = st.selRiff;
+        auto& rs = st.project.riffs;
+        auto it = std::find_if (rs.begin(), rs.end(), [&] (auto& r) { return r.id == id; });
+        const auto idx = (size_t) std::distance (rs.begin(), it);
+        rs.erase (it);
+        auto& song = st.project.song;
+        song.erase (std::remove_if (song.begin(), song.end(), [&] (auto& b) { return b.riffId == id; }), song.end());
+        st.changed (R_RIFFS | R_SONG);
+        selectRiff (rs[idx > 0 ? idx - 1 : 0].id);
+    };
+    if (st.riff().numTakes() == 0) { doDelete(); return; }
+    juce::AlertWindow::showAsync (juce::MessageBoxOptions::makeOptionsOkCancel (juce::MessageBoxIconType::QuestionIcon, "Delete riff",
+                                  "Delete \"" + st.riff().name + "\" and its recorded tracks?", "Delete", "Cancel", this),
+                                  [doDelete] (int r) { if (r == 1) doDelete(); });
+}
+
+void MainComponent::setBpm (int v)
+{
+    v = juce::jlimit (40, 300, v);
+    if (v == st.project.bpm) return;
+    const bool hadTakes = std::any_of (st.project.riffs.begin(), st.project.riffs.end(), [] (auto& r) { return r.numTakes() > 0; });
+    st.project.bpm = v;
+    st.changed (R_TRANSPORT | R_EDITOR | R_SONG | R_DRUMS);
+    if (hadTakes) st.say ("Heads up: recorded takes don't stretch when the tempo changes");
+}
+
+void MainComponent::setMeter (int n)
+{
+    if (n < 2 || n == st.project.beatsPerBar) return;
+    st.project.beatsPerBar = n;
+    for (auto& r : st.project.riffs) resizePattern (r.drums, n * 4);
+    st.changed (R_EDITOR | R_SONG | R_DRUMS | R_TRANSPORT);
+}
+
+void MainComponent::tapTempo()
+{
+    const double now = juce::Time::getMillisecondCounterHiRes();
+    taps.erase (std::remove_if (taps.begin(), taps.end(), [now] (double t) { return now - t > 2500; }), taps.end());
+    taps.push_back (now);
+    if (taps.size() >= 2) setBpm ((int) std::lround (60000.0 / ((taps.back() - taps.front()) / (double) (taps.size() - 1))));
+}
+
+bool MainComponent::keyPressed (const juce::KeyPress& k)
+{
+    const auto mods = k.getModifiers();
+    if (mods.isCommandDown())
+    {
+        const auto c = juce::CharacterFunctions::toLowerCase (k.getTextCharacter() ? k.getTextCharacter() : (juce::juce_wchar) k.getKeyCode());
+        if (c == 's') { cmdSave (mods.isShiftDown()); return true; }
+        if (c == 'o') { cmdOpen(); return true; }
+        if (c == 'n') { cmdNew(); return true; }
+        if (c == 'e') { cmdExport(); return true; }
+        return false;
+    }
+    if (k == juce::KeyPress::spaceKey)
+    {
+        if (engine.isPlaying()) engine.stop();
+        else if (st.mode == PlayMode::song) playSong (0);
+        else playRiff();
+        return true;
+    }
+    if (k == juce::KeyPress::escapeKey) { engine.stop(); return true; }
+    const auto ch = juce::CharacterFunctions::toLowerCase (k.getTextCharacter());
+    if (ch == 'r') { toggleRecord(); return true; }
+    if (ch == 'm') { st.project.metronome = ! st.project.metronome; st.changed (R_TRANSPORT); return true; }
+    if (ch >= '1' && ch <= '8') { st.armed = (int) (ch - '1'); refresh (R_EDITOR); return true; }
+    return false;
+}
+
+// ---------------------------------------------------------------- files
+void MainComponent::confirmDiscard (std::function<void()> then)
+{
+    if (! st.dirty) { then(); return; }
+    juce::AlertWindow::showAsync (juce::MessageBoxOptions::makeOptionsOkCancel (juce::MessageBoxIconType::WarningIcon, "Unsaved changes",
+                                  "You have unsaved changes. Discard them?", "Discard", "Cancel", this),
+                                  [then] (int r) { if (r == 1) then(); });
+}
+
+void MainComponent::requestQuit (std::function<void()> quit)
+{
+    if (! st.dirty) { quit(); return; }
+    juce::AlertWindow::showAsync (juce::MessageBoxOptions::makeOptionsYesNoCancel (juce::MessageBoxIconType::WarningIcon, "Quit RiffForge",
+                                  "Save changes to \"" + st.project.name + "\" before quitting?", "Save", "Don't save", "Cancel", this),
+                                  [this, quit] (int r)
+                                  {
+                                      if (r == 2) quit();
+                                      else if (r == 1)
+                                      {
+                                          cmdSave (false);
+                                          if (! st.dirty) quit();
+                                      }
+                                  });
+}
+
+void MainComponent::loadProject (Project&& p, const juce::File& f)
+{
+    engine.stop();
+    pluginPanel->closeAllEditors();
+    st.project = std::move (p);
+    st.file = f;
+    st.selRiff = st.project.riffs.front().id;
+    st.armed = 0;
+    engine.setProject (&st.project);
+    engine.restorePlugins ([this] (juce::StringArray missing)
+    {
+        if (! missing.isEmpty()) toast.show ("Missing plugins on this computer: " + missing.joinIntoString (", "));
+        refresh (R_PLUGINS);
+    });
+    st.dirty = false;
+    applyRefresh (R_ALL);
+    updateTitle();
+}
+
+void MainComponent::openFile (const juce::File& f)
+{
+    Project p; juce::String err;
+    if (loadProjectFile (p, f, err)) { loadProject (std::move (p), f.hasFileExtension ("riffforge") ? f : juce::File()); st.say ("Opened " + st.project.name); }
+    else st.say ("Couldn't open " + f.getFileName() + ": " + err);
+}
+
+void MainComponent::cmdNew()
+{
+    confirmDiscard ([this] { loadProject (Project::createDefault(), {}); });
+}
+
+void MainComponent::cmdOpen()
+{
+    confirmDiscard ([this]
+    {
+        chooser = std::make_unique<juce::FileChooser> ("Open a RiffForge project", projectsFolder(), "*.riffforge");
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this] (const juce::FileChooser& fc)
+        {
+            if (fc.getResult() != juce::File()) openFile (fc.getResult());
+        });
+    });
+}
+
+void MainComponent::saveTo (const juce::File& f)
+{
+    engine.storePluginStates();
+    juce::String err;
+    if (saveProjectFile (st.project, f, err)) { st.file = f; st.dirty = false; updateTitle(); st.say ("Saved " + f.getFileName()); }
+    else st.say ("Couldn't save: " + err);
+}
+
+void MainComponent::cmdSave (bool saveAs)
+{
+    if (! saveAs && st.file.existsAsFile()) { saveTo (st.file); return; }
+    chooser = std::make_unique<juce::FileChooser> ("Save project", projectsFolder().getChildFile (juce::File::createLegalFileName (st.project.name) + ".riffforge"), "*.riffforge");
+    chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting,
+                          [this] (const juce::FileChooser& fc)
+                          {
+                              auto f = fc.getResult();
+                              if (f != juce::File()) saveTo (f.withFileExtension ("riffforge"));
+                          });
+}
+
+void MainComponent::cmdShareRiff()
+{
+    const auto& r = st.riff();
+    const auto name = juce::File::createLegalFileName (st.project.name + " - " + r.name) + ".riffforge";
+    chooser = std::make_unique<juce::FileChooser> ("Save this riff to share", projectsFolder().getChildFile (name), "*.riffforge");
+    chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting,
+                          [this] (const juce::FileChooser& fc)
+                          {
+                              auto f = fc.getResult();
+                              if (f == juce::File()) return;
+                              f = f.withFileExtension ("riffforge");
+                              engine.storePluginStates();
+                              juce::StringArray only { st.selRiff };
+                              juce::String err;
+                              if (saveProjectFile (st.project, f, err, &only))
+                                  toast.show ("Riff saved - send the file to a bandmate", "Show", [f] { f.revealToUser(); });
+                              else st.say ("Couldn't save: " + err);
+                          });
+}
+
+void MainComponent::cmdImport()
+{
+    chooser = std::make_unique<juce::FileChooser> ("Import riffs from a project", projectsFolder(), "*.riffforge");
+    chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this] (const juce::FileChooser& fc)
+    {
+        auto f = fc.getResult();
+        if (f == juce::File()) return;
+        auto src = std::make_shared<Project>();
+        juce::String err;
+        if (! loadProjectFile (*src, f, err)) { st.say ("Couldn't read file: " + err); return; }
+        showImport (src);
+    });
+}
+
+namespace
+{
+struct ImportList : juce::Component
+{
+    ImportList (const Project& p)
+    {
+        for (auto& r : p.riffs)
+        {
+            auto* t = boxes.add (new juce::ToggleButton (r.name + "   (" + juce::String (r.bars) + " bars, " + juce::String (r.numTakes()) + " tracks, "
+                                                         + (r.drums.enabled ? r.drums.style : juce::String ("no drums")) + ")"));
+            t->setToggleState (true, juce::dontSendNotification);
+            t->setColour (juce::ToggleButton::textColourId, Theme::text);
+            addAndMakeVisible (t);
+            ids.add (r.id);
+        }
+        addSong.setToggleState (true, juce::dontSendNotification);
+        addAndMakeVisible (addSong);
+        setSize (440, boxes.size() * 28 + 40);
+    }
+    void resized() override
+    {
+        int y = 0;
+        for (auto* b : boxes) { b->setBounds (0, y, getWidth(), 26); y += 28; }
+        addSong.setBounds (0, y + 8, getWidth(), 26);
+    }
+    juce::OwnedArray<juce::ToggleButton> boxes; juce::StringArray ids;
+    juce::ToggleButton addSong { "Add them to the end of the song" };
+};
+
+struct StemsToggle : juce::Component
+{
+    StemsToggle() { addAndMakeVisible (t); t.setColour (juce::ToggleButton::textColourId, Theme::text); setSize (380, 30); }
+    void resized() override { t.setBounds (getLocalBounds()); }
+    juce::ToggleButton t { "Also export stems (one file per track + drums)" };
+};
+}
+
+void MainComponent::showImport (std::shared_ptr<Project> src)
+{
+    auto* list = new ImportList (*src);
+    dialogContent.reset (list);
+    auto* aw = new juce::AlertWindow ("Import riffs", "Pick the riffs to bring in. Their recorded tracks and drum parts come with them.", juce::MessageBoxIconType::NoIcon, this);
+    aw->addCustomComponent (list);
+    aw->addButton ("Import", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    aw->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    aw->enterModalState (true, juce::ModalCallbackFunction::create ([this, src, list] (int result)
+    {
+        if (result != 1) { dialogContent.reset(); return; }
+        int n = 0;
+        for (int i = 0; i < list->boxes.size(); ++i)
+        {
+            if (! list->boxes[i]->getToggleState()) continue;
+            auto* from = src->findRiff (list->ids[i]);
+            if (! from) continue;
+            Riff r = *from;
+            r.id = newId();
+            for (auto& t : r.takes)
+            {
+                if (t.isEmpty()) continue;
+                auto it = src->takes.find (t);
+                if (it == src->takes.end()) { t = {}; continue; }
+                const auto nid = newId();
+                st.project.takes[nid] = it->second;
+                t = nid;
+            }
+            resizePattern (r.drums, st.project.beatsPerBar * 4);
+            if (st.project.findRiff (r.id) == nullptr && std::any_of (st.project.riffs.begin(), st.project.riffs.end(), [&] (auto& x) { return x.name == r.name; }))
+                r.name += " (" + src->name + ")";
+            st.project.riffs.push_back (r);
+            if (list->addSong.getToggleState()) st.project.song.push_back ({ r.id, 1 });
+            ++n;
+        }
+        dialogContent.reset();
+        if (n == 0) return;
+        st.changed (R_RIFFS | R_SONG);
+        st.say (src->bpm != st.project.bpm
+                    ? "Imported " + juce::String (n) + " riff(s). They were recorded at " + juce::String (src->bpm) + " BPM; this song is " + juce::String (st.project.bpm) + "."
+                    : "Imported " + juce::String (n) + " riff(s)");
+    }), true);
+}
+
+void MainComponent::cmdExport()
+{
+    if (exporting) { st.say ("An export is already running"); return; }
+    auto* stems = new StemsToggle();
+    dialogContent.reset (stems);
+    auto* aw = new juce::AlertWindow ("Export", {}, juce::MessageBoxIconType::NoIcon, this);
+    aw->addComboBox ("what", { "Whole song arrangement", "Selected riff only (one pass)" }, "What");
+    aw->addComboBox ("fmt", { "WAV  24-bit", "WAV  16-bit", "FLAC  24-bit", "OGG Vorbis" }, "Format");
+    if (st.project.song.empty()) aw->getComboBoxComponent ("what")->setSelectedItemIndex (1);
+    aw->addCustomComponent (stems);
+    aw->addButton ("Export...", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    aw->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    aw->enterModalState (true, juce::ModalCallbackFunction::create ([this, aw, stems] (int result)
+    {
+        const int what = aw->getComboBoxComponent ("what")->getSelectedItemIndex();
+        const int fmt = aw->getComboBoxComponent ("fmt")->getSelectedItemIndex();
+        const bool wantStems = stems->t.getToggleState();
+        dialogContent.reset();
+        if (result != 1) return;
+        if (what == 0 && st.project.song.empty()) { st.say ("The song is empty - add riffs to it or export the selected riff"); return; }
+        const juce::String ext = fmt == 2 ? ".flac" : fmt == 3 ? ".ogg" : ".wav";
+        const auto base = juce::File::createLegalFileName (what == 0 ? st.project.name : st.project.name + " - " + st.riff().name);
+        chooser = std::make_unique<juce::FileChooser> ("Export audio", projectsFolder().getChildFile (base + ext), "*" + ext);
+        chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting,
+                              [this, what, fmt, wantStems, ext] (const juce::FileChooser& fc)
+                              {
+                                  auto f = fc.getResult();
+                                  if (f != juce::File()) runExport (f.withFileExtension (ext), what, fmt, wantStems);
+                              });
+    }), true);
+}
+
+static bool writeAudioFile (const juce::AudioBuffer<float>& b, double sr, const juce::File& f, int fmt)
+{
+    std::unique_ptr<juce::AudioFormat> format;
+    if (fmt == 2) format = std::make_unique<juce::FlacAudioFormat>();
+    else if (fmt == 3) format = std::make_unique<juce::OggVorbisAudioFormat>();
+    else format = std::make_unique<juce::WavAudioFormat>();
+    f.deleteFile();
+    std::unique_ptr<juce::OutputStream> os = std::make_unique<juce::FileOutputStream> (f);
+    if (! static_cast<juce::FileOutputStream*> (os.get())->openedOk()) return false;
+    auto opts = juce::AudioFormatWriterOptions().withSampleRate (sr).withNumChannels (2).withBitsPerSample (fmt == 1 || fmt == 3 ? 16 : 24);
+    if (fmt == 3) opts = opts.withQualityOptionIndex (juce::jmax (0, format->getQualityOptions().size() - 3));
+    auto w = format->createWriterFor (os, opts);
+    return w && w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+}
+
+void MainComponent::runExport (const juce::File& target, int what, int fmt, bool stems)
+{
+    auto proj = std::make_shared<Project> (st.project);
+    const auto segs = what == 0 ? proj->songSegments() : std::vector<juce::String> { st.selRiff };
+    exporting = true;
+    toast.show ("Rendering...");
+    juce::Thread::launch ([proj, segs, target, fmt, stems, sp = juce::Component::SafePointer<MainComponent> (this)]
+    {
+        const double sr = fmt == 3 ? 44100.0 : 48000.0;
+        int files = 0; bool ok = true;
+        juce::AudioBuffer<float> buf;
+        if (renderOffline (*proj, segs, -1, sr, buf)) { ok &= writeAudioFile (buf, sr, target, fmt); ++files; }
+        if (stems && ok)
+        {
+            const auto base = target.getFileNameWithoutExtension();
+            const auto ext = target.getFileExtension();
+            std::set<int> used;
+            for (auto& id : segs) if (auto* r = proj->findRiff (id)) for (int i = 0; i < kNumTracks; ++i) if (r->takes[(size_t) i].isNotEmpty()) used.insert (i);
+            for (int i : used)
+                if (renderOffline (*proj, segs, i, sr, buf))
+                {
+                    auto f = target.getSiblingFile (base + " - " + juce::String (i + 1).paddedLeft ('0', 2) + " "
+                                                    + juce::File::createLegalFileName (proj->tracks[(size_t) i].name) + ext);
+                    ok &= writeAudioFile (buf, sr, f, fmt); ++files;
+                }
+            if (std::any_of (segs.begin(), segs.end(), [&] (auto& id) { auto* r = proj->findRiff (id); return r && r->drums.enabled; })
+                && renderOffline (*proj, segs, -2, sr, buf))
+            { ok &= writeAudioFile (buf, sr, target.getSiblingFile (base + " - Drums" + ext), fmt); ++files; }
+        }
+        juce::MessageManager::callAsync ([sp, ok, files, target]
+        {
+            if (! sp) return;
+            sp->exporting = false;
+            if (ok) sp->toast.show ("Exported " + juce::String (files) + (files == 1 ? " file" : " files"), "Show", [target] { target.revealToUser(); });
+            else sp->toast.show ("Export failed - check the folder is writable");
+        });
+    });
+}

@@ -1,0 +1,716 @@
+// RiffForge - a riff-based guitar recorder
+// Copyright (C) 2026 Marcus Elliott
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+#include "Engine.h"
+
+using Graph = juce::AudioProcessorGraph;
+
+// ============================================================ snapshot
+static std::shared_ptr<const juce::AudioBuffer<float>> resampleTake (const Take& t, double sr)
+{
+    const double ratio = t.sampleRate / sr;
+    const int outLen = (int) std::floor (t.audio->getNumSamples() / ratio);
+    auto out = std::make_shared<juce::AudioBuffer<float>> (2, juce::jmax (1, outLen));
+    for (int ch = 0; ch < 2; ++ch)
+    {
+        juce::LagrangeInterpolator li;
+        li.process (ratio, t.audio->getReadPointer (juce::jmin (ch, t.audio->getNumChannels() - 1)), out->getWritePointer (ch), outLen);
+    }
+    return out;
+}
+
+std::shared_ptr<Snapshot> buildSnapshot (const Project& p, double sr, const std::vector<juce::String>& segs, int only, ResampleCache* cache)
+{
+    auto s = std::make_shared<Snapshot>();
+    s->sr = sr; s->bpm = p.bpm; s->beatsPerBar = p.beatsPerBar; s->metronome = p.metronome;
+    bool anySolo = false;
+    for (auto& t : p.tracks) anySolo |= t.solo;
+    for (int i = 0; i < kNumTracks; ++i)
+    {
+        const auto& t = p.tracks[(size_t) i];
+        float g = (t.mute || (anySolo && ! t.solo)) ? 0.0f : t.volume;
+        if (only >= 0) g = (i == only) ? t.volume : 0.0f;
+        if (only == -2) g = 0.0f;
+        s->gainL[(size_t) i] = g * juce::jmin (1.0f, 1.0f - t.pan);
+        s->gainR[(size_t) i] = g * juce::jmin (1.0f, 1.0f + t.pan);
+    }
+    s->drumGain = only == -1 ? ((p.drumMute || (anySolo && ! p.drumSolo)) ? 0.0f : p.drumVolume)
+                : only == -2 ? p.drumVolume : 0.0f;
+
+    for (auto& r : p.riffs)
+    {
+        RiffSnap rs;
+        rs.id = r.id; rs.bars = r.bars; rs.drums = r.drums;
+        rs.length = (int) std::llround (p.riffSeconds (r) * sr);
+        for (int i = 0; i < kNumTracks; ++i)
+        {
+            const auto& id = r.takes[(size_t) i];
+            if (id.isEmpty()) continue;
+            auto it = p.takes.find (id);
+            if (it == p.takes.end() || ! it->second.audio) continue;
+            if (std::abs (it->second.sampleRate - sr) < 0.5) { rs.takes[(size_t) i] = it->second.audio; continue; }
+            if (cache)
+            {
+                auto c = cache->find (id);
+                if (c != cache->end() && std::abs (c->second.first - sr) < 0.5) { rs.takes[(size_t) i] = c->second.second; continue; }
+            }
+            auto res = resampleTake (it->second, sr);
+            if (cache) (*cache)[id] = { sr, res };
+            rs.takes[(size_t) i] = res;
+        }
+        s->riffs.push_back (std::move (rs));
+    }
+    for (auto& id : segs)
+        if (int idx = s->indexOf (id); idx >= 0) s->song.push_back (idx);
+    return s;
+}
+
+// ============================================================ renderer
+void SongRenderer::render (const Snapshot& s, Transport& t, float* L, float* R, int n, int muteTrack, bool clicks)
+{
+    int done = 0;
+    const double beatDur = s.sr * 60.0 / s.bpm;
+    while (done < n)
+    {
+        if (t.preroll > 0)   // count-in: clicks only
+        {
+            const int chunk = (int) std::min<juce::int64> (n - done, t.preroll);
+            const juce::int64 el = t.prerollTotal - t.preroll;
+            int cursor = 0;
+            for (juce::int64 b = (juce::int64) std::ceil (el / beatDur);; ++b)
+            {
+                const juce::int64 bt = std::llround (b * beatDur);
+                if (bt >= el + chunk) break;
+                if (bt < el) continue;
+                const int off = (int) (bt - el);
+                drums.render (L + done + cursor, R + done + cursor, off - cursor, s.drumGain, clickGain);
+                cursor = off;
+                drums.click (b % s.beatsPerBar == 0);
+            }
+            drums.render (L + done + cursor, R + done + cursor, chunk - cursor, s.drumGain, clickGain);
+            t.preroll -= chunk; done += chunk;
+            continue;
+        }
+        if (t.ended) { drums.render (L + done, R + done, n - done, s.drumGain, clickGain); return; }
+        if (t.curRiff < 0)
+        {
+            int idx = -1;
+            if (t.mode == PlayMode::song) { if (t.segIndex < (int) s.song.size()) idx = s.song[(size_t) t.segIndex]; }
+            else if (t.mode == PlayMode::recordOnce) { if (t.segIndex == 0) idx = t.loopRiff; }
+            else idx = t.loopRiff;
+            if (idx < 0 || idx >= (int) s.riffs.size() || s.riffs[(size_t) idx].length <= 0) { t.ended = true; continue; }
+            t.curRiff = idx; t.pos = 0;
+        }
+        const auto& r = s.riffs[(size_t) t.curRiff];
+        const int chunk = (int) std::min<juce::int64> (n - done, r.length - t.pos);
+        renderSegmentChunk (s, t, r, L + done, R + done, chunk, muteTrack, clicks);
+        t.pos += chunk; done += chunk;
+        if (t.pos >= r.length) { t.prevRiff = t.curRiff; t.curRiff = -1; ++t.segIndex; t.pos = 0; }
+    }
+}
+
+void SongRenderer::renderSegmentChunk (const Snapshot& s, Transport& t, const RiffSnap& r, float* L, float* R, int n, int muteTrack, bool clicks)
+{
+    // recorded tracks
+    for (int i = 0; i < kNumTracks; ++i)
+    {
+        const auto& take = r.takes[(size_t) i];
+        if (! take || i == muteTrack) continue;
+        const float gl = s.gainL[(size_t) i], gr = s.gainR[(size_t) i];
+        if (gl == 0 && gr == 0) continue;
+        const int m = (int) std::min<juce::int64> (n, take->getNumSamples() - t.pos);
+        if (m <= 0) continue;
+        juce::FloatVectorOperations::addWithMultiply (L, take->getReadPointer (0) + t.pos, gl, m);
+        juce::FloatVectorOperations::addWithMultiply (R, take->getReadPointer (take->getNumChannels() > 1 ? 1 : 0) + t.pos, gr, m);
+    }
+
+    // drum + click events falling inside [pos, pos + n)
+    struct Ev { int off; int lane; float vel; };
+    Ev ev[512]; int ne = 0;
+    const int steps = s.beatsPerBar * 4;
+    const double stepDur = s.sr * 60.0 / s.bpm / 4.0;
+    const auto& d = r.drums;
+    if (d.enabled && s.drumGain > 0 && d.steps() == steps)
+    {
+        const juce::int64 total = (juce::int64) steps * r.bars;
+        const juce::int64 k0 = std::max<juce::int64> (0, (juce::int64) std::floor ((t.pos - stepDur) / stepDur));
+        const juce::int64 k1 = (juce::int64) std::floor ((t.pos + n) / stepDur);
+        for (juce::int64 k = k0; k <= k1 && k < total; ++k)
+        {
+            const int bar = (int) (k / steps), i = (int) (k % steps);
+            const juce::int64 e = std::llround (k * stepDur + swingOffset (i, stepDur, d.swing, d.unit));
+            if (e < t.pos || e >= t.pos + n) continue;
+            const bool inFill = d.fill && bar == r.bars - 1 && i >= steps - 4;
+            for (int lane = 0; lane < Lane::count && ne < 500; ++lane)
+            {
+                int v = d.pattern[(size_t) lane][(size_t) i];
+                if (inFill)
+                {
+                    if (lane == Lane::snare) v = (i % 2 == 0) ? 2 : 1;
+                    else if (lane == Lane::tom) v = i >= steps - 2 ? 2 : 0;
+                    else if (lane != Lane::kick) v = 0;
+                }
+                if (lane == Lane::crash && bar == 0 && i == 0 && d.crashOnStart && t.prevRiff != t.curRiff) v = 2;
+                if (v) ev[ne++] = { (int) (e - t.pos), lane, v == 2 ? 1.0f : 0.7f };
+            }
+        }
+    }
+    if (clicks && s.metronome)
+    {
+        const double beatDur = s.sr * 60.0 / s.bpm;
+        for (juce::int64 b = (juce::int64) std::ceil (t.pos / beatDur);; ++b)
+        {
+            const juce::int64 bt = std::llround (b * beatDur);
+            if (bt >= t.pos + n || ne >= 510) break;
+            if (bt >= t.pos) ev[ne++] = { (int) (bt - t.pos), -1, (b % s.beatsPerBar == 0) ? 1.0f : 0.0f };
+        }
+    }
+    std::sort (ev, ev + ne, [] (const Ev& a, const Ev& b) { return a.off < b.off; });
+    int cursor = 0;
+    for (int e = 0; e < ne; ++e)
+    {
+        if (ev[e].off > cursor) { drums.render (L + cursor, R + cursor, ev[e].off - cursor, s.drumGain, clickGain); cursor = ev[e].off; }
+        if (ev[e].lane < 0) drums.click (ev[e].vel > 0.5f);
+        else drums.trigger (ev[e].lane, ev[e].vel);
+    }
+    drums.render (L + cursor, R + cursor, n - cursor, s.drumGain, clickGain);
+}
+
+bool renderOffline (const Project& p, const std::vector<juce::String>& segs, int only, double sr, juce::AudioBuffer<float>& out)
+{
+    auto s = buildSnapshot (p, sr, segs, only);
+    if (s->song.empty()) return false;
+    juce::int64 total = (juce::int64) (2.0 * sr);
+    for (int idx : s->song) total += s->riffs[(size_t) idx].length;
+    out.setSize (2, (int) total);
+    out.clear();
+    SongRenderer r; r.prepare (sr);
+    Transport t; t.mode = PlayMode::song;
+    for (juce::int64 done = 0; done < total;)
+    {
+        const int n = (int) std::min<juce::int64> (4096, total - done);
+        r.render (*s, t, out.getWritePointer (0, (int) done), out.getWritePointer (1, (int) done), n);
+        done += n;
+    }
+    if (only == -1)
+    {
+        juce::dsp::Limiter<float> lim;
+        lim.prepare ({ sr, 4096, 2 });
+        lim.setThreshold (-1.0f); lim.setRelease (100.0f);
+        juce::dsp::AudioBlock<float> block (out);
+        for (size_t start = 0; start < block.getNumSamples(); start += 4096)
+        {
+            auto sub = block.getSubBlock (start, std::min<size_t> (4096, block.getNumSamples() - start));
+            lim.process (juce::dsp::ProcessContextReplacing<float> (sub));
+        }
+    }
+    return true;
+}
+
+// ============================================================ engine
+AudioEngine::AudioEngine()
+{
+    formatManager.addDefaultFormats();
+    graph = std::make_unique<Graph>();
+    graph->setPlayConfigDetails (2, 2, 48000.0, 512);
+    inNode = graph->addNode (std::make_unique<Graph::AudioGraphIOProcessor> (Graph::AudioGraphIOProcessor::audioInputNode));
+    outNode = graph->addNode (std::make_unique<Graph::AudioGraphIOProcessor> (Graph::AudioGraphIOProcessor::audioOutputNode));
+    auto rp = std::make_unique<AmpRackProcessor>();
+    rackProc = rp.get();
+    rackNode = graph->addNode (std::move (rp));
+    rewire();
+    fx.setSize (2, 8192); mix.setSize (2, 8192);
+    renderer.prepare (48000.0);
+    snap = std::make_shared<Snapshot>();
+    startTimerHz (30);
+}
+
+AudioEngine::~AudioEngine() { shutdown(); }
+
+void AudioEngine::initialise (juce::PropertiesFile* s)
+{
+    settings = s;
+    if (settings)
+    {
+        if (auto xml = settings->getXmlValue ("pluginList")) knownPlugins.recreateFromXml (*xml);
+        inputChannel.store (settings->getIntValue ("inputChannel", 0));
+        inputGain.store ((float) settings->getDoubleValue ("inputGain", 1.0));
+        monitor.store (settings->getBoolValue ("monitor", true));
+    }
+    auto devXml = settings ? settings->getXmlValue ("audioDevice") : nullptr;
+    deviceManager.initialise (2, 2, devXml.get(), true);
+    deviceManager.addAudioCallback (this);
+}
+
+void AudioEngine::shutdown()
+{
+    if (! graph) return;
+    stopTimer();
+    deviceManager.removeAudioCallback (this);
+    if (settings)
+    {
+        if (auto xml = deviceManager.createStateXml()) settings->setValue ("audioDevice", xml.get());
+        if (auto xml = knownPlugins.createXml()) settings->setValue ("pluginList", xml.get());
+        settings->setValue ("inputChannel", inputChannel.load());
+        settings->setValue ("inputGain", (double) inputGain.load());
+        settings->setValue ("monitor", monitor.load());
+        settings->saveIfNeeded();
+    }
+    deviceManager.closeAudioDevice();
+    slots.clear();
+    graph = nullptr;
+}
+
+// ---------------------------------------------------------------- project
+void AudioEngine::setProject (Project* p)
+{
+    stop();
+    project = p;
+    resampleCache.clear();
+    rackProc->setSettings (p->rack);
+    rackProc->setTempo (p->bpm);
+    projectChanged();
+}
+
+void AudioEngine::rackChanged() { if (project) rackProc->setSettings (project->rack); }
+
+void AudioEngine::projectChanged()
+{
+    if (! project) return;
+    auto ns = buildSnapshot (*project, sampleRate.load(), project->songSegments(), -1, &resampleCache);
+    std::shared_ptr<Snapshot> old;
+    { const juce::SpinLock::ScopedLockType sl (snapLock); old = snap; snap = ns; }
+    {
+        const juce::SpinLock::ScopedLockType tl (transportLock);
+        auto remap = [&] (int idx) { return (old && idx >= 0 && idx < (int) old->riffs.size()) ? ns->indexOf (old->riffs[(size_t) idx].id) : -1; };
+        if (transport.curRiff >= 0)
+        {
+            const int n = remap (transport.curRiff);
+            if (n < 0 || transport.pos >= ns->riffs[(size_t) n].length) { transport.curRiff = -1; transport.pos = 0; ++transport.segIndex; }
+            else transport.curRiff = n;
+        }
+        transport.prevRiff = remap (transport.prevRiff);
+        transport.loopRiff = juce::jmax (0, ns->indexOf (loopRiffId));
+    }
+    if (old) graveyard.push_back (old);
+    rackProc->setTempo (project->bpm);
+}
+
+// ---------------------------------------------------------------- transport
+bool AudioEngine::play (PlayMode m, const juce::String& riffId, int startSegment)
+{
+    if (! project) return false;
+    stop();
+    std::shared_ptr<Snapshot> s;
+    { const juce::SpinLock::ScopedLockType sl (snapLock); s = snap; }
+    if (m == PlayMode::song && s->song.empty()) return false;
+    loopRiffId = riffId;
+    {
+        const juce::SpinLock::ScopedLockType tl (transportLock);
+        transport = Transport();
+        transport.mode = m;
+        transport.loopRiff = juce::jmax (0, s->indexOf (riffId));
+        transport.segIndex = startSegment;
+        renderer.reset();
+        playing.store (true);
+    }
+    currentMode = m;
+    if (onTransportChanged) onTransportChanged();
+    return true;
+}
+
+void AudioEngine::stop()
+{
+    const bool was = playing.load() || recActive.load();
+    {
+        const juce::SpinLock::ScopedLockType tl (transportLock);
+        playing.store (false);
+        recActive.store (false);
+        recDone.store (false);
+        transport = Transport();
+    }
+    if (was && onTransportChanged) onTransportChanged();
+}
+
+void AudioEngine::setLoopRiff (const juce::String& id)
+{
+    loopRiffId = id;
+    std::shared_ptr<Snapshot> s;
+    { const juce::SpinLock::ScopedLockType sl (snapLock); s = snap; }
+    const juce::SpinLock::ScopedLockType tl (transportLock);
+    transport.loopRiff = juce::jmax (0, s->indexOf (id));
+}
+
+bool AudioEngine::record (int track, const juce::String& riffId, juce::String& error)
+{
+    if (! project) return false;
+    if (! inputOn.load()) { error = "Turn on your guitar input first"; return false; }
+    if (! deviceRunning.load()) { error = "No audio device is open - check Audio Setup"; return false; }
+    stop();
+    std::shared_ptr<Snapshot> s;
+    { const juce::SpinLock::ScopedLockType sl (snapLock); s = snap; }
+    const int idx = s->indexOf (riffId);
+    if (idx < 0) { error = "Riff not found"; return false; }
+    const juce::int64 length = s->riffs[(size_t) idx].length;
+    const juce::int64 preroll = project->countIn ? std::llround (s->sr * 60.0 / s->bpm * s->beatsPerBar) : 0;
+    const juce::int64 lat = std::max<juce::int64> (0, roundTripLatency() + (juce::int64) std::llround (project->latencyOffsetMs * s->sr / 1000.0));
+    recBuffer.setSize (2, (int) (preroll + lat + length + maxBlock + 16), false, true, false);
+    recBuffer.clear();
+    recRiffId = riffId; recTrack = track; recOffset = preroll + lat; recLength = length;
+    loopRiffId = riffId;
+    {
+        const juce::SpinLock::ScopedLockType tl (transportLock);
+        transport = Transport();
+        transport.mode = PlayMode::recordOnce;
+        transport.loopRiff = idx;
+        transport.preroll = transport.prerollTotal = preroll;
+        renderer.reset();
+        recPos = 0; recTarget = preroll + lat + length;
+        recActive.store (true);
+        playing.store (true);
+    }
+    currentMode = PlayMode::recordOnce;
+    if (onTransportChanged) onTransportChanged();
+    return true;
+}
+
+AudioEngine::Position AudioEngine::getPosition()
+{
+    Position p;
+    Transport t; std::shared_ptr<Snapshot> s;
+    { const juce::SpinLock::ScopedLockType sl (snapLock); s = snap; }
+    { const juce::SpinLock::ScopedLockType tl (transportLock); t = transport; p.playing = playing.load(); }
+    if (! p.playing || ! s) return p;
+    const double beatDur = s->sr * 60.0 / s->bpm;
+    if (t.preroll > 0)
+    {
+        p.countIn = true;
+        p.countBeat = (int) ((t.prerollTotal - t.preroll) / beatDur) + 1;
+        return p;
+    }
+    if (t.curRiff >= 0 && t.curRiff < (int) s->riffs.size())
+    {
+        const auto& r = s->riffs[(size_t) t.curRiff];
+        p.riffId = r.id; p.segIndex = t.segIndex;
+        p.progress = r.length > 0 ? (double) t.pos / r.length : 0;
+        p.seconds = t.pos / s->sr;
+        const double beats = t.pos / beatDur;
+        p.bar = (int) (beats / s->beatsPerBar) + 1;
+        p.beat = (int) std::fmod (beats, (double) s->beatsPerBar) + 1;
+        p.step = (int) (t.pos / (beatDur / 4.0)) % (s->beatsPerBar * 4);
+    }
+    return p;
+}
+
+void AudioEngine::timerCallback()
+{
+    if (recDone.load())
+    {
+        juce::AudioBuffer<float> copy;
+        {
+            const juce::SpinLock::ScopedLockType tl (transportLock);
+            recDone.store (false);
+            const int len = (int) std::min<juce::int64> (recLength, recBuffer.getNumSamples() - recOffset);
+            if (len > 0)
+            {
+                copy.setSize (2, (int) recLength);
+                copy.clear();
+                for (int ch = 0; ch < 2; ++ch) copy.copyFrom (ch, 0, recBuffer, ch, (int) recOffset, len);
+            }
+        }
+        if (copy.getNumSamples() > 0 && project)
+            if (auto* r = project->findRiff (recRiffId))
+            {
+                const auto id = newId();
+                const auto old = r->takes[(size_t) recTrack];
+                project->takes[id] = { std::make_shared<juce::AudioBuffer<float>> (std::move (copy)), sampleRate.load() };
+                r->takes[(size_t) recTrack] = id;
+                projectChanged();
+                if (onTakeRecorded) onTakeRecorded (recRiffId, recTrack, id, old);
+            }
+    }
+    if (transportEnded.exchange (false) && onTransportChanged) onTransportChanged();
+    graveyard.erase (std::remove_if (graveyard.begin(), graveyard.end(), [] (auto& p) { return p.use_count() == 1; }), graveyard.end());
+}
+
+// ---------------------------------------------------------------- audio callback
+void AudioEngine::audioDeviceAboutToStart (juce::AudioIODevice* dev)
+{
+    const double sr = dev->getCurrentSampleRate();
+    maxBlock = juce::jlimit (32, 8192, dev->getCurrentBufferSizeSamples());
+    graph->setPlayConfigDetails (2, 2, sr, maxBlock);
+    graph->prepareToPlay (sr, maxBlock);
+    renderer.prepare (sr);
+    limiter.prepare ({ sr, (juce::uint32) maxBlock, 2 });
+    limiter.setThreshold (-1.0f); limiter.setRelease (100.0f);
+    deviceLatency.store (dev->getInputLatencyInSamples() + dev->getOutputLatencyInSamples());
+    deviceRunning.store (true);
+    const bool changed = std::abs (sampleRate.load() - sr) > 0.5;
+    sampleRate.store (sr);
+    if (changed)
+        juce::MessageManager::callAsync ([this] { projectChanged(); });
+}
+
+void AudioEngine::audioDeviceStopped() { deviceRunning.store (false); }
+
+int AudioEngine::roundTripLatency() const
+{
+    return deviceLatency.load() + (graph ? graph->getLatencySamples() : 0);
+}
+
+juce::StringArray AudioEngine::activeInputNames()
+{
+    juce::StringArray out;
+    if (auto* dev = deviceManager.getCurrentAudioDevice())
+    {
+        auto names = dev->getInputChannelNames();
+        auto bits = dev->getActiveInputChannels();
+        for (int i = 0; i < names.size(); ++i) if (bits[i]) out.add (names[i]);
+    }
+    return out;
+}
+
+int AudioEngine::readTuner (float* dest, int max)
+{
+    const auto scope = tunerFifo.read (juce::jmin (max, tunerFifo.getNumReady()));
+    int n = 0;
+    for (int i = 0; i < scope.blockSize1; ++i) dest[n++] = tunerData[(size_t) (scope.startIndex1 + i)];
+    for (int i = 0; i < scope.blockSize2; ++i) dest[n++] = tunerData[(size_t) (scope.startIndex2 + i)];
+    return n;
+}
+
+void AudioEngine::audioDeviceIOCallbackWithContext (const float* const* in, int numIn, float* const* out, int numOut, int n,
+                                                    const juce::AudioIODeviceCallbackContext&)
+{
+    for (int off = 0; off < n; off += maxBlock)
+        processChunk (in, numIn, out, numOut, off, juce::jmin (maxBlock, n - off));
+}
+
+void AudioEngine::processChunk (const float* const* in, int numIn, float* const* out, int numOut, int off, int n)
+{
+    juce::ScopedNoDenormals nd;
+    float* f0 = fx.getWritePointer (0);
+    float* f1 = fx.getWritePointer (1);
+
+    // ---- input
+    float pk = 0;
+    if (inputOn.load() && numIn > 0)
+    {
+        const int ch = inputChannel.load();
+        const float* a = nullptr; const float* b = nullptr;
+        if (ch < 0 && numIn > 1) { a = in[0]; b = in[1]; }
+        else a = in[juce::jlimit (0, numIn - 1, ch < 0 ? 0 : ch)];
+        const float g = inputGain.load();
+        for (int i = 0; i < n; ++i)
+        {
+            float v = a ? (b ? (a[off + i] + b[off + i]) * 0.5f : a[off + i]) : 0.0f;
+            v *= g;
+            f0[i] = v;
+            pk = juce::jmax (pk, std::abs (v));
+        }
+        const auto scope = tunerFifo.write (juce::jmin (n, tunerFifo.getFreeSpace()));
+        for (int i = 0; i < scope.blockSize1; ++i) tunerData[(size_t) (scope.startIndex1 + i)] = f0[i];
+        for (int i = 0; i < scope.blockSize2; ++i) tunerData[(size_t) (scope.startIndex2 + i)] = f0[scope.blockSize1 + i];
+    }
+    else juce::FloatVectorOperations::clear (f0, n);
+    if (pk > inPeak.load()) inPeak.store (pk);
+    juce::FloatVectorOperations::copy (f1, f0, n);
+
+    // ---- amp rack + plugins
+    juce::AudioBuffer<float> view (fx.getArrayOfWritePointers(), 2, n);
+    midi.clear();
+    graph->processBlock (view, midi);
+
+    // ---- mix
+    float* L = mix.getWritePointer (0);
+    float* R = mix.getWritePointer (1);
+    juce::FloatVectorOperations::clear (L, n);
+    juce::FloatVectorOperations::clear (R, n);
+    if (monitor.load() && inputOn.load())
+    {
+        juce::FloatVectorOperations::copy (L, f0, n);
+        juce::FloatVectorOperations::copy (R, f1, n);
+    }
+    {
+        const juce::SpinLock::ScopedLockType tl (transportLock);
+        if (recActive.load())
+        {
+            const int m = (int) std::min<juce::int64> (n, recBuffer.getNumSamples() - recPos);
+            if (m > 0) { recBuffer.copyFrom (0, (int) recPos, f0, m); recBuffer.copyFrom (1, (int) recPos, f1, m); }
+            recPos += n;
+            if (recPos >= recTarget) { recActive.store (false); recDone.store (true); playing.store (false); transportEnded.store (true); }
+        }
+        if (playing.load())
+        {
+            std::shared_ptr<Snapshot> s;
+            { const juce::SpinLock::ScopedLockType sl (snapLock); s = snap; }
+            if (s)
+            {
+                renderer.clickGain = clickLevel.load();
+                renderer.render (*s, transport, L, R, n, recActive.load() ? recTrack : -1, true);
+                if (transport.ended && transport.mode != PlayMode::recordOnce) { playing.store (false); transportEnded.store (true); }
+            }
+        }
+    }
+    if (masterMute.load()) { juce::FloatVectorOperations::clear (L, n); juce::FloatVectorOperations::clear (R, n); }
+    else
+    {
+        const float mg = masterGain.load();
+        juce::FloatVectorOperations::multiply (L, mg, n);
+        juce::FloatVectorOperations::multiply (R, mg, n);
+    }
+
+    juce::dsp::AudioBlock<float> block (mix);
+    auto sub = block.getSubBlock (0, (size_t) n);
+    limiter.process (juce::dsp::ProcessContextReplacing<float> (sub));
+
+    float pl = 0, pr = 0;
+    for (int i = 0; i < n; ++i) { pl = juce::jmax (pl, std::abs (L[i])); pr = juce::jmax (pr, std::abs (R[i])); }
+    if (pl > outPeakL.load()) outPeakL.store (pl);
+    if (pr > outPeakR.load()) outPeakR.store (pr);
+    const float opk = juce::jmax (pl, pr);
+    if (opk > outPeak.load()) outPeak.store (opk);
+
+    for (int c = 0; c < numOut; ++c)
+    {
+        if (! out[c]) continue;
+        if (numOut == 1) for (int i = 0; i < n; ++i) out[c][off + i] = (L[i] + R[i]) * 0.5f;
+        else if (c < 2) juce::FloatVectorOperations::copy (out[c] + off, c == 0 ? L : R, n);
+        else juce::FloatVectorOperations::clear (out[c] + off, n);
+    }
+}
+
+// ---------------------------------------------------------------- plugins
+static void preferStereo (juce::AudioPluginInstance& p)
+{
+    p.enableAllBuses();
+    auto layout = p.getBusesLayout();
+    if (layout.inputBuses.size() > 0) layout.inputBuses.getReference (0) = juce::AudioChannelSet::stereo();
+    if (layout.outputBuses.size() > 0) layout.outputBuses.getReference (0) = juce::AudioChannelSet::stereo();
+    if (p.checkBusesLayoutSupported (layout)) p.setBusesLayout (layout);
+}
+
+juce::AudioPluginInstance* AudioEngine::plugin (int i)
+{
+    if (i < 0 || i >= (int) slots.size()) return nullptr;
+    return dynamic_cast<juce::AudioPluginInstance*> (slots[(size_t) i].node->getProcessor());
+}
+
+void AudioEngine::rewire()
+{
+    for (auto& c : graph->getConnections()) graph->removeConnection (c, Graph::UpdateKind::none);
+    std::vector<Graph::Node*> chain { inNode.get(), rackNode.get() };
+    for (auto& s : slots)
+    {
+        auto* p = s.node->getProcessor();
+        if (! s.bypassed && p->getTotalNumInputChannels() > 0 && p->getTotalNumOutputChannels() > 0) chain.push_back (s.node.get());
+    }
+    chain.push_back (outNode.get());
+    for (size_t i = 0; i + 1 < chain.size(); ++i)
+    {
+        auto* a = chain[i]; auto* b = chain[i + 1];
+        const int outs = a->getProcessor()->getTotalNumOutputChannels();
+        const int ins = b->getProcessor()->getTotalNumInputChannels();
+        if (outs == 0 || ins == 0) continue;
+        for (int d = 0; d < juce::jmin (2, ins); ++d)
+            graph->addConnection ({ { a->nodeID, juce::jmin (d, outs - 1) }, { b->nodeID, d } }, Graph::UpdateKind::none);
+    }
+    graph->rebuild();
+}
+
+void AudioEngine::addPlugin (const juce::PluginDescription& desc, std::function<void (juce::String)> done)
+{
+    formatManager.createPluginInstanceAsync (desc, sampleRate.load(), maxBlock,
+        [this, desc, done] (std::unique_ptr<juce::AudioPluginInstance> inst, const juce::String& err)
+        {
+            if (! inst) { done (err.isNotEmpty() ? err : juce::String ("Couldn't load ") + desc.name); return; }
+            preferStereo (*inst);
+            auto node = graph->addNode (std::move (inst));
+            slots.push_back ({ node, false, desc });
+            rewire();
+            if (onPluginsChanged) onPluginsChanged();
+            done ({});
+        });
+}
+
+void AudioEngine::removePlugin (int i)
+{
+    if (i < 0 || i >= (int) slots.size()) return;
+    auto node = slots[(size_t) i].node;
+    slots.erase (slots.begin() + i);
+    graph->removeNode (node.get());
+    rewire();
+    if (onPluginsChanged) onPluginsChanged();
+}
+
+void AudioEngine::movePlugin (int from, int to)
+{
+    if (from < 0 || to < 0 || from >= (int) slots.size() || to >= (int) slots.size()) return;
+    std::swap (slots[(size_t) from], slots[(size_t) to]);
+    rewire();
+    if (onPluginsChanged) onPluginsChanged();
+}
+
+void AudioEngine::setPluginBypassed (int i, bool b)
+{
+    if (i < 0 || i >= (int) slots.size()) return;
+    slots[(size_t) i].bypassed = b;
+    rewire();
+}
+
+void AudioEngine::storePluginStates()
+{
+    if (! project) return;
+    project->plugins.clear();
+    for (auto& s : slots)
+    {
+        PluginSlotState st;
+        if (auto xml = s.desc.createXml()) st.descriptionXml = xml->toString (juce::XmlElement::TextFormat().singleLine());
+        st.name = s.desc.name;
+        juce::MemoryBlock mb;
+        s.node->getProcessor()->getStateInformation (mb);
+        st.stateBase64 = mb.toBase64Encoding();
+        st.bypassed = s.bypassed;
+        project->plugins.push_back (st);
+    }
+}
+
+void AudioEngine::restorePlugins (std::function<void (juce::StringArray)> done)
+{
+    for (auto& s : slots) graph->removeNode (s.node.get());
+    slots.clear();
+    rewire();
+    auto list = std::make_shared<std::vector<PluginSlotState>> (project ? project->plugins : std::vector<PluginSlotState>());
+    restoreNext (list, 0, std::make_shared<juce::StringArray>(), done);
+}
+
+void AudioEngine::restoreNext (std::shared_ptr<std::vector<PluginSlotState>> list, size_t idx, std::shared_ptr<juce::StringArray> missing,
+                               std::function<void (juce::StringArray)> done)
+{
+    if (idx >= list->size())
+    {
+        if (onPluginsChanged) onPluginsChanged();
+        if (done) done (*missing);
+        return;
+    }
+    const auto st = (*list)[idx];
+    juce::PluginDescription d;
+    auto xml = juce::parseXML (st.descriptionXml);
+    if (! xml || ! d.loadFromXml (*xml)) { missing->add (st.name); restoreNext (list, idx + 1, missing, done); return; }
+    formatManager.createPluginInstanceAsync (d, sampleRate.load(), maxBlock,
+        [this, st, d, list, idx, missing, done] (std::unique_ptr<juce::AudioPluginInstance> inst, const juce::String&)
+        {
+            if (inst)
+            {
+                preferStereo (*inst);
+                juce::MemoryBlock mb;
+                if (mb.fromBase64Encoding (st.stateBase64) && mb.getSize() > 0) inst->setStateInformation (mb.getData(), (int) mb.getSize());
+                auto node = graph->addNode (std::move (inst));
+                slots.push_back ({ node, st.bypassed, d });
+                rewire();
+            }
+            else missing->add (st.name);
+            restoreNext (list, idx + 1, missing, done);
+        });
+}

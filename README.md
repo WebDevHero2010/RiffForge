@@ -1,0 +1,153 @@
+# RiffForge
+
+**A free, open-source, riff-based guitar recorder for Windows, macOS and Linux.**
+Plug in your guitar, play through a modeled amp or your own VST3/AU plugins, record riffs over a drum machine, drag them onto a song timeline, and export the mix.
+
+RiffForge is a love letter to the classic riff-based recording workflow of RiffWorks, rebuilt from scratch as a modern native app with [JUCE](https://juce.com).
+
+![RiffForge - layers view](docs/screenshots/layers.png)
+
+| Drums | Riff effects |
+|---|---|
+| ![Drums](docs/screenshots/drums.png) | ![Riff effects](docs/screenshots/effects.png) |
+
+## Download
+Grab the latest build for your system from the **[Releases](../../releases)** page. The builds are unsigned, so on macOS right-click the app and choose **Open** the first time. On Windows, click **More info → Run anyway** if SmartScreen warns you.
+
+## Features
+- **Riff workflow:** each riff loops and has 8 layers. One-bar count-in, one pass recorded, undo for takes, and notes per riff.
+- **Song timeline:** drag riffs from the riff bank onto the timeline, reorder blocks, set repeats, and play from any block.
+- **Your plugins:** hosts VST3 (and Audio Units on macOS) after the built-in rack. Plugin settings are saved inside the project.
+- **Built-in amp rack:** gate, compressor, 4 amp models with 4x oversampling, 3 cabinets, chorus, tempo-synced delay and reverb. 7 factory presets, your own presets, and A/B tone slots.
+- **Drum machine:** 11 synthesized styles, a step editor, swing, crash on beat one, a fill on the last bar, and a metronome.
+- **Low latency:** ASIO (optional), WASAPI exclusive mode, CoreAudio and ALSA/JACK. Takes are automatically shifted to make up for driver and plugin latency.
+- **Export:** WAV, FLAC or OGG mixdowns, with optional per-layer stems.
+- **Sharing:** export a single riff file for a bandmate to add a part to, then import it back.
+- **Chromatic tuner**, analog-style VU meters, and a full hardware-style skin drawn in code.
+
+## Getting a build
+
+### Easiest: let GitHub build it
+Push this folder to a GitHub repository. The included workflow (`.github/workflows/build.yml`) builds and tests Windows, macOS and Linux versions on every push. Download them from the run's **Artifacts** section.
+
+### Build it yourself
+You need **CMake 3.22+** and a C++20 compiler:
+- **Windows:** Visual Studio 2022 with the "Desktop development with C++" workload
+- **macOS:** Xcode 15 or newer
+- **Linux:** GCC 11+ or Clang 14+, plus:
+  `sudo apt install libasound2-dev libjack-jackd2-dev libfreetype-dev libfontconfig1-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxcomposite-dev libxext-dev libgl-dev`
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release --parallel
+```
+
+The first configure downloads JUCE 8.0.9 automatically. If you already have JUCE locally, add `-DJUCE_DIR=/path/to/JUCE`.
+
+The app ends up in `build/RiffForge_artefacts/Release/` as `RiffForge.exe`, `RiffForge.app`, or `RiffForge`.
+
+On Windows you can also open the folder directly in Visual Studio (File → Open → Folder), since it understands CMake.
+
+### ASIO on Windows (optional, recommended)
+JUCE can't ship Steinberg's ASIO SDK, so ASIO is off unless you point the build at it. Download the ASIO SDK from Steinberg's developer site, unzip it, then:
+```bash
+cmake -S . -B build -DRIFFFORGE_ASIO_SDK="C:/path/to/asiosdk"
+```
+Without it, choose **Windows Audio (Exclusive Mode)** in Audio Setup. That usually gets close to ASIO latency.
+
+### macOS note
+Builds you make yourself aren't code-signed. The first time, right-click the app and choose **Open**. For plugin scanning, JUCE handles both VST3 and AU.
+
+## Using it
+
+The window follows the classic RiffWorks layout: three hardware-style sections, plus an input/monitor strip along the bottom.
+
+**SONG (top)**
+- The transport buttons are back to start, stop, play song, and next block.
+- The file keys are NEW, OPEN, SAVE, SAVE AS... and MIX DOWN (export).
+- The **song timeline** shows your arrangement as a row of riff blocks on a time ruler:
+  - **Drag a riff tile** from the riff bank onto the timeline to add it.
+  - Drag blocks to reorder them.
+  - **Right-click** a block to change its repeats, duplicate it or remove it.
+  - **Double-click** a block to play from there.
+- GAIN is the master volume, with twin VU meters and a limit lamp.
+
+**RIFFS (middle)**
+- The keys are IMPORT, CREATE, DELETE, EXPORT (share one riff as a file) and DUPLICATE.
+- The **riff bank** shows each riff as its own coloured rectangle, with a small icon of which layers are recorded.
+  - Click a riff to work on it. Double-click an empty slot to create one.
+  - Right-click a riff to rename, duplicate or delete it.
+  - The SCROLL knob pages through the bank when you have more than 18 riffs.
+
+**RIFF RECORDER (main area)**
+- Stop, loop-play and record buttons; the riff name; TEMPO / LENGTH / SIGNATURE readouts. Drag a readout, scroll it, or double-click to type.
+- LEAD IN (count-in), ARM (which layer records next), METRONOME, TAP TEMPO, and a yellow **riff notes** pad saved with each riff.
+- The tape across the top shows bars and beats with the playhead.
+- Tabs:
+  - **LAYERS:** the 8 recorded tracks, with mute, solo, volume and pan.
+  - **DRUMS:** the drum machine faceplate and step grid.
+  - **RIFF EFFECTS:** the amp rack, with presets and A/B tone slots.
+  - **PLUGINS:** your VST3/AU chain.
+  - **TUNER**
+  - **AUDIO SETUP**
+- SCROLL, DELETE ALL and UNSOLO ALL are on the right.
+
+**INPUT / MONITOR (bottom)**
+- Input on/off and the input channel, with an input LED meter.
+- The guitar button turns monitoring on and off.
+- CLICK sets metronome volume. GAIN sets input gain.
+- LEVELS shows the output meter, and AUDIO SETUP jumps to the setup tab.
+
+**Getting started**
+1. **Audio Setup:** pick your interface and a buffer of 64–256 samples, then turn **INPUT** on (use headphones).
+2. Dial in a tone on **RIFF EFFECTS**, or add plugin amps on **PLUGINS**. Click **Scan for plugins...** once first.
+3. Pick a drum style on **DRUMS**.
+4. Choose a layer with **ARM** (or keys 1–8) and press the red record button.
+5. Drag riffs onto the song timeline and press the song play button.
+6. Use **MIX DOWN** to export.
+
+**Keyboard:** Space = play/stop · R = record · M = metronome · 1–8 = arm track · Esc = stop · Ctrl/Cmd + S / Shift+S / O / N / E = save / save as / open / new / export
+
+**If takes sound late or early:** RiffForge already corrects for the latency your driver reports. If takes still sound a bit off against the drums, adjust **Extra offset** in Audio Setup (positive if late, negative if early).
+
+## Project files
+`.riffforge` files are zip archives containing `project.json` plus each take as 24-bit stereo FLAC, so they're small and portable. Plugin settings are saved inside the project. If a project uses a plugin that isn't installed on the current computer, RiffForge tells you which one is missing and keeps going without it.
+
+## Tests
+```bash
+cmake -S . -B build -DRIFFFORGE_TESTS=ON
+cmake --build build --config Release --target RiffForgeTests
+build/RiffForgeTests_artefacts/Release/RiffForgeTests
+```
+The tests are headless. They cover song and stem rendering, every drum style, odd time signatures, every amp preset staying within full scale, and save/load (including Share Riff files and Electron-version files). They also check the live record path against a simulated audio device, to confirm latency compensation lands a note exactly on the beat. Finally, they build a small real VST3 plugin and use it to check that RiffForge can scan, load, process audio through, bypass, and save and restore a plugin.
+
+## Code layout
+```
+Source/Main.cpp           App + window
+Source/MainComponent.*    SONG / RIFFS / RIFF RECORDER / INPUT-MONITOR layout, file commands, export
+Source/Panels.*           Riff effects rack, Plugins, Drums, Tuner, Audio Setup
+Source/Lanes.*            Layer lanes, waveforms, playhead
+Source/SongViews.*        Song timeline (drag & drop), riff bank grid, riff tape, chrome transport buttons
+Source/Engine.*           Audio device callback, plugin graph, transport, recorder, offline renderer
+Source/AmpRack.*          Built-in amp/effects processor and presets
+Source/Drums.*            Drum styles and synthesized kit
+Source/Project.*          Data model and .riffforge file format
+Source/Widgets.h          Hardware skin: brushed panels, screws, chrome knobs, keycaps, LCDs, VU + LED meters
+Tests/                    Headless engine tests + a tiny VST3 used to test hosting
+```
+
+## License
+RiffForge is free software, released under the **GNU Affero General Public License v3.0 or later** (AGPL-3.0-or-later). You can use, study, share and modify it. If you distribute modified versions, they must stay open source under the same licence. See [LICENSE](LICENSE).
+
+RiffForge is built on [JUCE](https://juce.com), which is used under its AGPLv3 open-source option. The repository downloads JUCE at build time and doesn't bundle it.
+
+**Trademarks:** RiffForge is an independent project. It isn't affiliated with, endorsed by, or connected to Sonoma Wire Works. RiffWorks, InstantDrummer and RiffWorld are trademarks of their respective owners and are mentioned here only to describe this project's inspiration. VST is a trademark of Steinberg Media Technologies GmbH. Audio Units is a trademark of Apple Inc.
+
+## Contributing
+Bug reports, ideas and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Limitations and ideas for next steps
+- VST2 plugins aren't supported (Steinberg no longer distributes the VST2 SDK). Most current plugins ship as VST3.
+- Instrument (MIDI) plugins are skipped. The chain is for audio effects.
+- Takes don't time-stretch when you change tempo.
+- Possible additions: loop recording with multiple takes, re-amping (record dry, change the tone later), loading impulse responses for the cabinet, per-track plugin inserts, MIDI foot-switch control.

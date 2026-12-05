@@ -1,0 +1,269 @@
+// RiffForge - a riff-based guitar recorder
+// Copyright (C) 2026 Marcus Elliott
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+#include "Lanes.h"
+
+static constexpr int kPeakBin = 256;
+
+namespace
+{
+void miniButton (juce::TextButton& b, const char* txt, const char* tip)
+{
+    b.setButtonText (txt); b.setTooltip (tip); b.setClickingTogglesState (false);
+    b.getProperties().set ("bold", true);
+}
+
+void drawBeatGrid (juce::Graphics& g, juce::Rectangle<int> r, int bars, int bpb)
+{
+    const int beats = bars * bpb;
+    for (int b = 0; b <= beats; ++b)
+    {
+        const int x = r.getX() + (int) std::lround ((double) b / beats * r.getWidth());
+        g.setColour (b % bpb == 0 ? juce::Colour (0xff34343c) : juce::Colour (0xff222227));
+        g.fillRect (x, r.getY(), 1, r.getHeight());
+    }
+}
+
+struct RowBase : juce::Component, juce::SettableTooltipClient
+{
+    RowBase (AppState& s) : st (s) {}
+    void paint (juce::Graphics& g) override
+    {
+        auto head = getLocalBounds().removeFromLeft (LanesComponent::headW);
+        g.setColour (Theme::panel); g.fillRect (head);
+        g.setColour (Theme::line);
+        g.fillRect (head.getRight() - 1, 0, 1, getHeight());
+        g.fillRect (0, getHeight() - 1, getWidth(), 1);
+        if (accent.isOpaque()) { g.setColour (accent); g.fillRect (0, 0, 3, getHeight() - 1); }
+        auto body = bodyArea();
+        if (tint.getAlpha() > 0) { g.setColour (tint); g.fillRect (body); }
+        drawBeatGrid (g, body, st.riff().bars, st.project.beatsPerBar);
+        paintBody (g, body);
+    }
+    juce::Rectangle<int> bodyArea() const { return getLocalBounds().withTrimmedLeft (LanesComponent::headW).withTrimmedBottom (1); }
+    virtual void paintBody (juce::Graphics&, juce::Rectangle<int>) {}
+    AppState& st; juce::Colour accent { 0x00000000 }, tint { 0x00000000 };
+};
+
+struct DrumRow : RowBase
+{
+    DrumRow (AppState& s) : RowBase (s)
+    {
+        name.setText ("Drums", juce::dontSendNotification);
+        name.setFont (juce::FontOptions (14.0f, juce::Font::bold));
+        name.setColour (juce::Label::textColourId, Theme::muted);
+        miniButton (m, "M", "Mute drums"); miniButton (so, "S", "Solo drums");
+        m.setToggleState (st.project.drumMute, juce::dontSendNotification);
+        so.setToggleState (st.project.drumSolo, juce::dontSendNotification);
+        m.getProperties().set ("onColour", (juce::int64) Theme::mute.getARGB());
+        m.onClick = [this] { st.project.drumMute = ! st.project.drumMute; st.changed (R_EDITOR); };
+        so.onClick = [this] { st.project.drumSolo = ! st.project.drumSolo; st.changed (R_EDITOR); };
+        vol.setSliderStyle (juce::Slider::LinearHorizontal);
+        vol.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+        vol.setRange (0, 1.2, 0.01);
+        vol.setValue (st.project.drumVolume, juce::dontSendNotification);
+        vol.setDoubleClickReturnValue (true, 0.8);
+        vol.setTooltip ("Drum volume");
+        vol.onValueChange = [this] { st.project.drumVolume = (float) vol.getValue(); st.changed (0); };
+        styleLbl.setText (st.riff().drums.enabled ? st.riff().drums.style : "off", juce::dontSendNotification);
+        styleLbl.setColour (juce::Label::textColourId, Theme::muted);
+        styleLbl.setFont (juce::FontOptions (12.0f));
+        for (auto* c : std::initializer_list<juce::Component*> { &name, &m, &so, &vol, &styleLbl }) addAndMakeVisible (c);
+        setTooltip ("Click the lane to edit the drum part");
+    }
+    void resized() override
+    {
+        auto r = getLocalBounds().removeFromLeft (LanesComponent::headW).reduced (8, 12);
+        r.removeFromLeft (32);
+        name.setBounds (r.removeFromLeft (80));
+        m.setBounds (r.removeFromLeft (26)); r.removeFromLeft (4);
+        so.setBounds (r.removeFromLeft (26)); r.removeFromLeft (6);
+        vol.setBounds (r.removeFromLeft (70));
+        styleLbl.setBounds (r);
+    }
+    void paintBody (juce::Graphics& g, juce::Rectangle<int> body) override
+    {
+        const auto& d = st.riff().drums;
+        if (! d.enabled) return;
+        const int steps = d.steps(), total = steps * st.riff().bars;
+        const int lanes[] = { Lane::kick, Lane::snare, Lane::chh };
+        const juce::Colour cols[] = { Theme::accent, juce::Colour (0xffff6b9a), Theme::muted };
+        for (int k = 0; k < 3; ++k)
+            for (int i = 0; i < total; ++i)
+            {
+                const int v = d.pattern[(size_t) lanes[k]][(size_t) (i % steps)];
+                if (! v) continue;
+                const float x = body.getX() + (float) i / total * body.getWidth();
+                g.setColour (cols[k].withAlpha (v == 2 ? 1.0f : 0.6f));
+                g.fillRect (x + 1, (float) body.getY() + 9 + k * 12, juce::jmax (2.0f, (float) body.getWidth() / total - 2), 7.0f);
+            }
+    }
+    void mouseDown (const juce::MouseEvent& e) override { if (e.x > LanesComponent::headW && st.showTab) st.showTab ("Drums"); }
+    juce::Label name, styleLbl; juce::TextButton m, so; juce::Slider vol;
+};
+
+struct TrackRow : RowBase
+{
+    TrackRow (AppState& s, LanesComponent& o, int i) : RowBase (s), owner (o), index (i)
+    {
+        auto& t = st.project.tracks[(size_t) i];
+        accent = Theme::trackColour (i);
+        takeId = st.riff().takes[(size_t) i];
+        if (st.armed == i) tint = Theme::rec.withAlpha (0.05f);
+        miniButton (arm, "R", "Arm this track for recording (or press 1-8)");
+        arm.getProperties().set ("round", true);
+        arm.getProperties().set ("onColour", (juce::int64) Theme::rec.getARGB());
+        arm.getProperties().set ("textColour", (juce::int64) Theme::rec.getARGB());
+        arm.setToggleState (st.armed == i, juce::dontSendNotification);
+        arm.onClick = [this] { st.armed = index; st.refresh (R_EDITOR); };
+        name.setText (t.name, juce::dontSendNotification);
+        name.setFont (juce::FontOptions (14.0f, juce::Font::bold));
+        name.setJustification (juce::Justification::centredLeft);
+        name.setIndents (4, 0);
+        name.onFocusLost = name.onReturnKey = [this] { st.project.tracks[(size_t) index].name = name.getText(); st.changed (0, false); };
+        miniButton (m, "M", "Mute"); miniButton (so, "S", "Solo");
+        m.getProperties().set ("onColour", (juce::int64) Theme::mute.getARGB());
+        m.setToggleState (t.mute, juce::dontSendNotification);
+        so.setToggleState (t.solo, juce::dontSendNotification);
+        m.onClick = [this] { auto& x = st.project.tracks[(size_t) index]; x.mute = ! x.mute; st.changed (R_EDITOR); };
+        so.onClick = [this] { auto& x = st.project.tracks[(size_t) index]; x.solo = ! x.solo; st.changed (R_EDITOR); };
+        for (auto* sl : { &vol, &pan })
+        {
+            sl->setSliderStyle (juce::Slider::LinearHorizontal);
+            sl->setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+        }
+        vol.setRange (0, 1.2, 0.01); vol.setValue (t.volume, juce::dontSendNotification); vol.setDoubleClickReturnValue (true, 0.8); vol.setTooltip ("Volume");
+        pan.setRange (-1, 1, 0.05); pan.setValue (t.pan, juce::dontSendNotification); pan.setDoubleClickReturnValue (true, 0); pan.setTooltip ("Pan (double-click to centre)");
+        vol.onValueChange = [this] { st.project.tracks[(size_t) index].volume = (float) vol.getValue(); st.changed (0); };
+        pan.onValueChange = [this] { st.project.tracks[(size_t) index].pan = (float) pan.getValue(); st.changed (0); };
+        clear.setButtonText ("Clear"); clear.getProperties().set ("ghost", true);
+        clear.setTooltip ("Delete this take");
+        clear.onClick = [this]
+        {
+            auto& r = st.riff();
+            const auto old = r.takes[(size_t) index];
+            const auto riffId = r.id;
+            r.takes[(size_t) index] = {};
+            st.changed (R_EDITOR | R_RIFFS);
+            st.toast ("Cleared " + st.project.tracks[(size_t) index].name, "Undo", [s = &st, riffId, old, i = index]
+            {
+                if (auto* rr = s->project.findRiff (riffId)) { rr->takes[(size_t) i] = old; s->changed (R_EDITOR | R_RIFFS); }
+            });
+        };
+        for (auto* c : std::initializer_list<juce::Component*> { &arm, &name, &m, &so, &vol, &pan }) addAndMakeVisible (c);
+        addChildComponent (clear);
+        const bool anySolo = std::any_of (st.project.tracks.begin(), st.project.tracks.end(), [] (auto& x) { return x.solo; });
+        dim = t.mute || (anySolo && ! t.solo);
+    }
+    void resized() override
+    {
+        auto r = getLocalBounds().removeFromLeft (LanesComponent::headW).reduced (8, 12);
+        arm.setBounds (r.removeFromLeft (26)); r.removeFromLeft (6);
+        name.setBounds (r.removeFromLeft (84).expanded (0, 2)); r.removeFromLeft (4);
+        m.setBounds (r.removeFromLeft (26)); r.removeFromLeft (4);
+        so.setBounds (r.removeFromLeft (26)); r.removeFromLeft (6);
+        vol.setBounds (r.removeFromLeft (64)); r.removeFromLeft (4);
+        pan.setBounds (r);
+        clear.setBounds (getWidth() - 70, 6, 60, 22);
+    }
+    void mouseEnter (const juce::MouseEvent&) override { clear.setVisible (takeId.isNotEmpty()); }
+    void mouseExit (const juce::MouseEvent& e) override { if (! getLocalBounds().contains (e.getEventRelativeTo (this).getPosition())) clear.setVisible (false); }
+    void paintBody (juce::Graphics& g, juce::Rectangle<int> body) override
+    {
+        if (dim) { g.setColour (Theme::bg.withAlpha (0.4f)); g.fillRect (body); }
+        auto it = st.project.takes.find (takeId);
+        if (takeId.isEmpty() || it == st.project.takes.end())
+        {
+            g.setColour (juce::Colour (0xff55545b));
+            g.setFont (juce::FontOptions (12.0f));
+            g.drawText (st.armed == index ? "Armed - press Record to record this riff" : "Empty", body.withTrimmedLeft (14), juce::Justification::centredLeft);
+            return;
+        }
+        const auto& peaks = owner.peaksFor (takeId);
+        const double riffSamples = st.project.riffSeconds (st.riff()) * it->second.sampleRate;
+        const double binsPerPx = riffSamples / kPeakBin / body.getWidth();
+        const auto col = Theme::trackColour (index);
+        const float covered = (float) juce::jmin (1.0, it->second.audio->getNumSamples() / riffSamples);
+        g.setColour (col.withAlpha (0.13f));
+        g.fillRect (body.toFloat().withWidth (body.getWidth() * covered).reduced (0, 2));
+        g.setColour (dim ? col.withAlpha (0.4f) : col);
+        const float mid = (float) body.getCentreY(), half = body.getHeight() / 2.0f - 3;
+        for (int x = 0; x < body.getWidth(); ++x)
+        {
+            const size_t a = (size_t) (x * binsPerPx), b = juce::jmax (a + 1, (size_t) ((x + 1) * binsPerPx));
+            if (a >= peaks.size()) break;
+            float mn = 0, mx = 0;
+            for (size_t k = a; k < b && k < peaks.size(); ++k) { mn = juce::jmin (mn, peaks[k].first); mx = juce::jmax (mx, peaks[k].second); }
+            const float y1 = mid - juce::jmin (1.0f, mx * 1.3f) * half, y2 = mid - juce::jmax (-1.0f, mn * 1.3f) * half;
+            g.fillRect ((float) body.getX() + x, y1, 1.0f, juce::jmax (1.0f, y2 - y1));
+        }
+    }
+    LanesComponent& owner; int index; juce::String takeId; bool dim = false;
+    juce::TextButton arm, m, so, clear; juce::TextEditor name; juce::Slider vol, pan;
+};
+}
+
+void LanesComponent::Overlay::paint (juce::Graphics& g)
+{
+    if (progress < 0) return;
+    const float x = headW + (float) progress * (getWidth() - headW);
+    const auto c = rec ? Theme::rec : Theme::accent;
+    g.setColour (c.withAlpha (0.25f)); g.fillRect (x - 3, 0.0f, 6.0f, (float) getHeight());
+    g.setColour (c); g.fillRect (x - 1, 0.0f, 2.0f, (float) getHeight());
+}
+
+LanesComponent::LanesComponent (AppState& s) : st (s)
+{
+    overlay.setInterceptsMouseClicks (false, false);
+    addAndMakeVisible (overlay);
+    overlay.setAlwaysOnTop (true);
+}
+
+const std::vector<std::pair<float, float>>& LanesComponent::peaksFor (const juce::String& takeId)
+{
+    auto it = peakCache.find (takeId);
+    if (it != peakCache.end()) return it->second;
+    auto& v = peakCache[takeId];
+    auto t = st.project.takes.find (takeId);
+    if (t == st.project.takes.end()) return v;
+    const auto& b = *t->second.audio;
+    const int n = b.getNumSamples();
+    const float* L = b.getReadPointer (0);
+    const float* R = b.getReadPointer (b.getNumChannels() > 1 ? 1 : 0);
+    v.reserve ((size_t) (n / kPeakBin + 1));
+    for (int i = 0; i < n; i += kPeakBin)
+    {
+        float mn = 0, mx = 0;
+        for (int k = i; k < juce::jmin (n, i + kPeakBin); ++k) { const float x = (L[k] + R[k]) * 0.5f; mn = juce::jmin (mn, x); mx = juce::jmax (mx, x); }
+        v.push_back ({ mn, mx });
+    }
+    return v;
+}
+
+void LanesComponent::rebuild()
+{
+    // drop peaks for takes that no longer exist
+    for (auto it = peakCache.begin(); it != peakCache.end();)
+        it = st.project.takes.count (it->first) ? std::next (it) : peakCache.erase (it);
+    rows.clear();
+    auto* d = rows.add (new DrumRow (st));
+    addAndMakeVisible (d);
+    for (int i = 0; i < kNumTracks; ++i) addAndMakeVisible (rows.add (new TrackRow (st, *this, i)));
+    overlay.toFront (false);
+    resized();
+}
+
+void LanesComponent::setPlayhead (double progress, bool recording)
+{
+    if (std::abs (progress - overlay.progress) < 1e-4 && recording == overlay.rec) return;
+    overlay.progress = progress; overlay.rec = recording;
+    overlay.repaint();
+}
+
+void LanesComponent::resized()
+{
+    int y = 0;
+    for (auto* r : rows) { r->setBounds (0, y, getWidth(), rowH); y += rowH; }
+    overlay.setBounds (getLocalBounds());
+}

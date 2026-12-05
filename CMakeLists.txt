@@ -1,0 +1,100 @@
+cmake_minimum_required(VERSION 3.22)
+project(RiffForge VERSION 1.0.0 LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+# --- JUCE --------------------------------------------------------------------
+# Uses a local JUCE checkout if you pass -DJUCE_DIR=/path/to/JUCE, otherwise downloads it.
+set(JUCE_DIR "" CACHE PATH "Optional path to a local JUCE checkout")
+if(JUCE_DIR)
+    add_subdirectory(${JUCE_DIR} ${CMAKE_BINARY_DIR}/JUCE)
+else()
+    include(FetchContent)
+    FetchContent_Declare(JUCE
+        GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
+        GIT_TAG 8.0.9
+        GIT_SHALLOW ON)
+    FetchContent_MakeAvailable(JUCE)
+endif()
+
+# Optional: Steinberg ASIO SDK for lowest-latency drivers on Windows.
+set(RIFFFORGE_ASIO_SDK "" CACHE PATH "Path to the Steinberg ASIO SDK folder (Windows only, optional)")
+
+juce_add_gui_app(RiffForge
+    PRODUCT_NAME "RiffForge"
+    COMPANY_NAME "RiffForge"
+    BUNDLE_ID "com.riffforge.app"
+    VERSION ${PROJECT_VERSION}
+    MICROPHONE_PERMISSION_ENABLED TRUE
+    MICROPHONE_PERMISSION_TEXT "RiffForge records your guitar from your audio interface."
+    DOCUMENT_EXTENSIONS riffforge
+    PLUGINHOST_AU TRUE)
+
+juce_generate_juce_header(RiffForge)
+
+target_sources(RiffForge PRIVATE
+    Source/Main.cpp
+    Source/Project.cpp
+    Source/Drums.cpp
+    Source/AmpRack.cpp
+    Source/Engine.cpp
+    Source/MainComponent.cpp
+    Source/Panels.cpp
+    Source/Lanes.cpp
+    Source/SongViews.cpp)
+
+target_compile_definitions(RiffForge PRIVATE
+    DONT_SET_USING_JUCE_NAMESPACE=1
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0
+    JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:RiffForge,JUCE_PRODUCT_NAME>"
+    JUCE_APPLICATION_VERSION_STRING="$<TARGET_PROPERTY:RiffForge,JUCE_VERSION>"
+    JUCE_PLUGINHOST_VST3=1
+    JUCE_PLUGINHOST_AU=1
+    JUCE_PLUGINHOST_LV2=0
+    JUCE_PLUGINHOST_LADSPA=0
+    JUCE_USE_FLAC=1
+    JUCE_USE_OGGVORBIS=1
+    JUCE_WASAPI=1
+    JUCE_DIRECTSOUND=1)
+
+if(WIN32 AND RIFFFORGE_ASIO_SDK)
+    target_compile_definitions(RiffForge PRIVATE JUCE_ASIO=1)
+    target_include_directories(RiffForge PRIVATE "${RIFFFORGE_ASIO_SDK}/common")
+    message(STATUS "RiffForge: ASIO support enabled")
+endif()
+
+target_link_libraries(RiffForge
+    PRIVATE
+        juce::juce_audio_utils
+        juce::juce_audio_processors
+        juce::juce_audio_formats
+        juce::juce_dsp
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_lto_flags
+        juce::juce_recommended_warning_flags)
+
+# --- Headless engine tests (optional) -------------------------------------------
+option(RIFFFORGE_TESTS "Build the headless engine test program" OFF)
+if(RIFFFORGE_TESTS)
+    juce_add_console_app(RiffForgeTests PRODUCT_NAME "RiffForgeTests")
+    juce_generate_juce_header(RiffForgeTests)
+    target_sources(RiffForgeTests PRIVATE Tests/Tests.cpp Source/Project.cpp Source/Drums.cpp Source/AmpRack.cpp Source/Engine.cpp)
+    target_include_directories(RiffForgeTests PRIVATE Source)
+    target_compile_definitions(RiffForgeTests PRIVATE JUCE_MODAL_LOOPS_PERMITTED=1 DONT_SET_USING_JUCE_NAMESPACE=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_PLUGINHOST_VST3=1 JUCE_PLUGINHOST_LV2=0
+        JUCE_USE_FLAC=1 JUCE_USE_OGGVORBIS=1)
+    target_link_libraries(RiffForgeTests PRIVATE juce::juce_audio_utils juce::juce_audio_processors juce::juce_audio_formats juce::juce_dsp
+        PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+
+    # A tiny real VST3 so the tests can prove plugin hosting end to end
+    juce_add_plugin(RFTestGain FORMATS VST3 PRODUCT_NAME "RF Test Gain" COMPANY_NAME "RiffForge"
+        PLUGIN_MANUFACTURER_CODE Rfrg PLUGIN_CODE Rftg IS_SYNTH FALSE NEEDS_MIDI_INPUT FALSE COPY_PLUGIN_AFTER_BUILD FALSE)
+    juce_generate_juce_header(RFTestGain)
+    target_sources(RFTestGain PRIVATE Tests/TestGainPlugin.cpp)
+    target_compile_definitions(RFTestGain PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
+    target_link_libraries(RFTestGain PRIVATE juce::juce_audio_utils PUBLIC juce::juce_recommended_config_flags)
+    add_dependencies(RiffForgeTests RFTestGain_VST3)
+    target_compile_definitions(RiffForgeTests PRIVATE RF_TEST_VST3="${CMAKE_BINARY_DIR}/RFTestGain_artefacts/$<CONFIG>/VST3/RF Test Gain.vst3")
+endif()
