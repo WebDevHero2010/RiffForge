@@ -9,6 +9,7 @@
 #include "AmpRack.h"
 #include "Engine.h"
 #include "Encoders.h"
+#include "TapTempo.h"
 
 static int failures = 0;
 #define CHECK(cond, msg) do { if (cond) std::cout << "PASS  " << msg << "\n"; else { std::cout << "FAIL  " << msg << "\n"; ++failures; } } while (0)
@@ -293,6 +294,26 @@ int main()
         }
     }
    #endif
+
+    // ---- tap tempo maths
+    {
+        TapTempo t;
+        for (int i = 0; i < 8; ++i) t.tap (1000 + i * 500.0);
+        CHECK (t.ready() && std::abs (t.bpm() - 120.0) < 0.01, "tap tempo: steady 500 ms taps = 120 BPM (" + juce::String (t.bpm(), 2) + ")");
+        TapTempo jitter;
+        const double offs[] = { 0, 0.468, 0.951, 1.425, 1.902, 2.391, 2.857, 3.336 };   // ~126 BPM with human timing
+        for (double o : offs) jitter.tap (5000 + o * 1000);
+        CHECK (std::abs (jitter.bpm() - 125.8) < 1.5, "tap tempo: human-timed taps read ~126 BPM (" + juce::String (jitter.bpm(), 1) + ")");
+        TapTempo missed;
+        for (double ms : { 0.0, 600.0, 1200.0, 2400.0, 3000.0, 3600.0, 4200.0 }) missed.tap (10000 + ms);   // one skipped beat
+        CHECK (std::abs (missed.bpm() - 100.0) < 0.5, "tap tempo: a missed tap is ignored (" + juce::String (missed.bpm(), 2) + ")");
+        TapTempo pause;
+        for (int i = 0; i < 4; ++i) pause.tap (i * 500.0);
+        for (int i = 0; i < 4; ++i) pause.tap (10000 + i * 750.0);     // 2 s+ pause, then 80 BPM
+        CHECK (pause.count() == 4 && std::abs (pause.bpm() - 80.0) < 0.01, "tap tempo: a pause starts over (" + juce::String (pause.bpm(), 2) + ")");
+        TapTempo few; few.tap (0); few.tap (500); few.tap (1000);
+        CHECK (! few.ready(), "tap tempo: needs at least 4 taps");
+    }
 
     // ---- export formats: encode a 3 s tone, then decode / inspect the file
     {

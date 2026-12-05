@@ -7,6 +7,7 @@
 #include "MicAccess.h"
 #include "StartScreen.h"
 #include "Encoders.h"
+#include "TapTempoWindow.h"
 #include <BinaryData.h>
 
 // ================================================================ monitor button (guitar icon)
@@ -181,7 +182,8 @@ MainComponent::MainComponent (AudioEngine& e, juce::ApplicationProperties& props
     ledKey (tMetro, Theme::ok);
     tMetro.setClickingTogglesState (false);
     tMetro.onClick = [this] { st.project.metronome = ! st.project.metronome; st.changed (R_TRANSPORT); };
-    tTap.onClick = [this] { tapTempo(); };
+    tTap.onClick = [this] { showTapTempo(); };
+    tTap.setTooltip ("Open the Tap Tempo window: tap along to set the tempo");
     notes.setMultiLine (true, true);
     notes.setReturnKeyStartsNewLine (true);
     notes.getProperties().set ("notes", true);
@@ -209,6 +211,15 @@ MainComponent::MainComponent (AudioEngine& e, juce::ApplicationProperties& props
         b->onClick = [this, i] { currentTab = i; for (int k = 0; k < (int) tabPanels.size(); ++k) tabPanels[(size_t) k]->setVisible (k == i); };
         addAndMakeVisible (b);
         addChildComponent (tabPanels[(size_t) i]);
+    }
+    {
+        const char* tips[] = { "Layers - light is on when this riff has recordings (red while recording)",
+                               "Drums - light is on when the drum machine plays in this riff",
+                               "Riff Effects - light is on when any built-in effect is switched on",
+                               "Plugins - light is on when at least one plugin is active (not bypassed)",
+                               "Tuner - light is on when your guitar input is on",
+                               "Audio Setup - light is on when an audio device is open" };
+        for (int i = 0; i < tabButtons.size(); ++i) tabButtons[i]->setTooltip (tips[i]);
     }
     tabButtons[0]->setToggleState (true, juce::dontSendNotification);
     lanesView.setVisible (true);
@@ -262,6 +273,16 @@ MainComponent::MainComponent (AudioEngine& e, juce::ApplicationProperties& props
     themeSel.setTooltip ("Theme - same layout, different look");
     themeSel.onChange = [this] { applyTheme ((Theme::Style) themeSel.getSelectedId()); };
     addAndMakeVisible (themeSel);
+    glowToggle.setTooltip ("Glow: light up the riff bank, meters, monitor and input");
+    glowToggle.onClick = [this] { setGlow (glowToggle.getToggleState(), Theme::glowLevel); };
+    glowLevel.setTooltip ("Glow intensity, 1 (faint) to 10 (brightest) - drag, scroll or click the arrows");
+    glowLevel.onChange = [this] (double v) { setGlow (Theme::glowOn, (int) v); };
+    addAndMakeVisible (glowToggle);
+    addAndMakeVisible (glowLevel);
+    {
+        auto* us = st.props.getUserSettings();
+        setGlow (us->getBoolValue ("glowOn", true), us->getIntValue ("glowLevel", 5), false);
+    }
     for (auto* c : std::initializer_list<juce::Component*> { &bInput, &inChannel, &inMeter, &bMonitor, clickKnob.get(), inGainKnob.get(), &levels, &bSetup })
         addAndMakeVisible (c);
 
@@ -389,9 +410,19 @@ void MainComponent::resized()
         auto a = songArea;
         songLabel = a.removeFromLeft (labelW);
         a.reduce (10, 10);
-        brandBox = a.removeFromRight (190);
-        themeSel.setBounds (brandBox.removeFromBottom (24).reduced (8, 0));
-        engraving (themeSel.getBounds().translated (0, -16).withHeight (14), "THEME", 10.0f, true);
+        brandBox = a.removeFromRight (276);
+        {
+            auto row = brandBox.removeFromBottom (24).reduced (8, 0);
+            auto lvl = row.removeFromRight (52);
+            row.removeFromRight (4);
+            auto tog = row.removeFromRight (30);
+            row.removeFromRight (10);
+            themeSel.setBounds (row);
+            glowToggle.setBounds (tog);
+            glowLevel.setBounds (lvl);
+            engraving (row.translated (0, -16).withHeight (14), "THEME", 10.0f, true);
+            engraving (tog.getUnion (lvl).translated (0, -16).withHeight (14), "GLOW", 10.0f, true);
+        }
         brandBox.removeFromBottom (14);
         auto meters = a.removeFromRight (236);
         auto knobArea = a.removeFromRight (90);
@@ -567,6 +598,8 @@ void MainComponent::paint (juce::Graphics& g)
     Skin::sectionLabel (g, ioLabel, "Input");
     Skin::sectionLabel (g, monLabel, "Monitor");
 
+    paintGlow (g);
+
     // recessed bays
     Skin::bezel (g, transportBox.toFloat(), 10, juce::Colour (0xff17181d));
     Skin::bezel (g, fileBox.toFloat(), 6, juce::Colour (0xff17181d));
@@ -615,6 +648,85 @@ void MainComponent::paint (juce::Graphics& g)
         Skin::engrave (g, e.text, e.r, e.just, e.size, e.light ? Theme::text : Theme::ink);
 }
 
+// ================================================================ glow + tab lights
+void MainComponent::paintGlow (juce::Graphics& g)
+{
+    if (Theme::glow() <= 0) return;
+    const auto warm = Theme::modern() ? Theme::accent : juce::Colour (0xffff9d00);
+    // riff bank: a steady glow, a little stronger while something plays
+    Skin::glow (g, gridBox.toFloat(), warm, (engine.isPlaying() ? 0.9f : 0.65f) * (Theme::modern() ? 1.0f : 1.4f), 6.0f);
+    // master VU meters breathe with the signal
+    for (auto* vu : { &vuL, &vuR })
+    {
+        auto b = vu->getBounds().toFloat().reduced (1);
+        Skin::glow (g, b, Theme::modern() ? Theme::accent : juce::Colour (0xffffd36a), 0.3f + 0.7f * vu->level(), b.getHeight() * 0.5f);
+    }
+    // input: key and meter light up while the input is on
+    if (engine.isInputEnabled())
+    {
+        Skin::glow (g, bInput.getBounds().toFloat(), Theme::ok, 0.8f, 4.0f);
+        Skin::glow (g, inMeter.getBounds().toFloat(), inMeter.levelColour(), 0.25f + 0.75f * inMeter.level(), 4.0f);
+    }
+    if (bMonitor.getToggleState()) Skin::glow (g, bMonitor.getBounds().toFloat().reduced (1), Theme::ok, 0.9f, 6.0f);
+    Skin::glow (g, levels.getBounds().toFloat(), levels.levelColour(), 0.15f + 0.85f * levels.level(), 4.0f);
+}
+
+void MainComponent::repaintGlowAreas()
+{
+    if (Theme::glow() <= 0) return;
+    const int m = Theme::glowReach() + 2;
+    for (auto* c : std::initializer_list<juce::Component*> { &vuL, &vuR, &inMeter, &levels, &bInput, &bMonitor })
+        repaint (c->getBounds().expanded (m));
+    repaint (gridBox.expanded (m));
+}
+
+void MainComponent::setGlow (bool on, int level, bool save)
+{
+    Theme::glowOn = on;
+    Theme::glowLevel = juce::jlimit (1, 10, level);
+    glowToggle.setToggleState (on, juce::dontSendNotification);
+    glowLevel.setValue (Theme::glowLevel);
+    glowLevel.setAlpha (on ? 1.0f : 0.45f);
+    if (save)
+    {
+        st.props.getUserSettings()->setValue ("glowOn", on);
+        st.props.getUserSettings()->setValue ("glowLevel", Theme::glowLevel);
+    }
+    repaint();
+    for (auto* c : getChildren()) c->repaint();
+    grid.repaint();
+}
+
+void MainComponent::updateTabLights()
+{
+    const auto& rf = st.riff();
+    const auto& rack = st.project.rack;
+    bool plug = false;
+    for (int i = 0; i < engine.numPlugins(); ++i) plug = plug || ! engine.isPluginBypassed (i);
+    const bool rec = engine.isRecording();
+    struct L { bool on; juce::Colour c; };
+    const L lights[] = {
+        { rec || rf.numTakes() > 0, rec ? Theme::rec : Theme::ok },                                   // LAYERS
+        { rf.drums.enabled && ! st.project.drumMute, Theme::ok },                                     // DRUMS
+        { rack.gate.on || rack.comp.on || rack.amp.on || rack.cab.on || rack.chorus.on || rack.delay.on || rack.reverb.on, Theme::ok },   // RIFF EFFECTS
+        { plug, Theme::ok },                                                                          // PLUGINS
+        { engine.isInputEnabled(), Theme::ok },                                                       // TUNER
+        { engine.isAudioOpen(), Theme::ok },                                                          // AUDIO SETUP
+    };
+    for (int i = 0; i < tabButtons.size() && i < (int) std::size (lights); ++i)
+    {
+        auto& p = tabButtons[i]->getProperties();
+        const auto argb = (juce::int64) lights[i].c.getARGB();
+        if ((bool) p["engaged"] != lights[i].on || (juce::int64) p.getWithDefault ("engagedColour", 0) != argb || (double) p.getWithDefault ("glowSeen", -1.0) != (double) Theme::glow())
+        {
+            p.set ("engaged", lights[i].on);
+            p.set ("engagedColour", argb);
+            p.set ("glowSeen", (double) Theme::glow());
+            tabButtons[i]->repaint();
+        }
+    }
+}
+
 // ================================================================ timer
 int MainComponent::currentBlock() const
 {
@@ -636,6 +748,8 @@ void MainComponent::timerCallback()
     engine.takeOutputPeak();
     vuL.push (l); vuR.push (r);
     levels.push (l, 0); levels.push (r, 1);
+    repaintGlowAreas();
+    updateTabLights();
 
     const auto pos = engine.getPosition();
     if (! pos.playing)
@@ -696,7 +810,11 @@ juce::Image MainComponent::appIcon()
 void MainComponent::addRecent (const juce::File& f)
 {
     recent.addFile (f);
-    recent.removeNonExistentFiles();
+    saveRecent();
+}
+
+void MainComponent::saveRecent()
+{
     st.props.getUserSettings()->setValue ("recentProjects", recent.toString());
     st.props.saveIfNeeded();
 }
@@ -704,7 +822,6 @@ void MainComponent::addRecent (const juce::File& f)
 void MainComponent::showStartWindow()
 {
     if (startWindow != nullptr) return;
-    recent.removeNonExistentFiles();
     auto* screen = new StartScreen (recent.getAllFilenames(), appIcon());
     auto finish = [this] (std::function<void()> then)
     {
@@ -717,6 +834,7 @@ void MainComponent::showStartWindow()
     screen->onNew = [finish] { finish ({}); };   // a fresh project is already loaded
     screen->onBrowse = [this, finish] { finish ([this] { cmdOpen(); }); };
     screen->onOpenRecent = [this, finish] (const juce::File& f) { finish ([this, f] { openFile (f); }); };
+    screen->onRemoveRecent = [this] (const juce::File& f) { recent.removeFile (f); saveRecent(); };
 
     juce::DialogWindow::LaunchOptions o;
     o.content.setOwned (screen);
@@ -834,12 +952,34 @@ void MainComponent::applyTheme (Theme::Style s, bool save)
     st.say ("Theme: " + Theme::nameOf (s));
 }
 
-void MainComponent::tapTempo()
+void MainComponent::showTapTempo()
 {
-    const double now = juce::Time::getMillisecondCounterHiRes();
-    taps.erase (std::remove_if (taps.begin(), taps.end(), [now] (double t) { return now - t > 2500; }), taps.end());
-    taps.push_back (now);
-    if (taps.size() >= 2) setBpm ((int) std::lround (60000.0 / ((taps.back() - taps.front()) / (double) (taps.size() - 1))));
+    if (auto* w = tapWindow.getComponent()) { w->toFront (true); return; }
+    auto* panel = new TapTempoPanel (st.project.bpm);
+    auto close = [this] { if (auto* w = tapWindow.getComponent()) w->exitModalState (0); };
+    panel->onKeep = [close] { close(); };
+    panel->onUse = [this, close] (int bpmValue)
+    {
+        close();
+        juce::MessageManager::callAsync ([sp = juce::Component::SafePointer<MainComponent> (this), bpmValue]
+        {
+            if (! sp) return;
+            const int before = sp->st.project.bpm;
+            sp->setBpm (bpmValue);
+            if (sp->st.project.bpm != before) sp->st.say ("Tempo set to " + juce::String (bpmValue) + " BPM (was " + juce::String (before) + ")");
+            sp->grabKeyboardFocus();
+        });
+    };
+    juce::DialogWindow::LaunchOptions o;
+    o.content.setOwned (panel);
+    o.dialogTitle = "Tap Tempo";
+    o.dialogBackgroundColour = Theme::modern() ? Theme::bg : juce::Colour (0xff23252e);
+    o.escapeKeyTriggersCloseButton = true;
+    o.useNativeTitleBar = true;
+    o.resizable = false;
+    o.componentToCentreAround = this;
+    tapWindow = o.launchAsync();
+    if (auto* w = tapWindow.getComponent()) w->setIcon (appIcon());
 }
 
 bool MainComponent::keyPressed (const juce::KeyPress& k)

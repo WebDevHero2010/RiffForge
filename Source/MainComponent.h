@@ -30,6 +30,7 @@ public:
     void requestQuit (std::function<void()> quit);
     void showTab (const juce::String& name);
     void setThemeForTesting (Theme::Style s) { applyTheme (s, false); }
+    void setGlowForTesting (bool on, int level) { setGlow (on, level, false); }
     void audioStarted (bool micGranted);
     void showStartWindow();
     juce::StringArray recentProjects() const { return recent.getAllFilenames(); }
@@ -67,7 +68,7 @@ private:
     int currentBlock() const;
     void setBpm (int bpm);
     void setMeter (int beatsPerBar);
-    void tapTempo();
+    void showTapTempo();
     void applyTheme (Theme::Style s, bool save = true);
     juce::File projectsFolder() const;
 
@@ -122,6 +123,12 @@ private:
     LedMeter levels { 2, 18 };
     juce::TextButton bSetup { "AUDIO SETUP" };
     juce::ComboBox themeSel;
+    LedToggle glowToggle;
+    LcdNumber glowLevel { 1, 10, 1 };
+    void setGlow (bool on, int level, bool save = true);
+    void updateTabLights();
+    void repaintGlowAreas();
+    void paintGlow (juce::Graphics&);
 
     // layout + decoration
     juce::Rectangle<int> songArea, riffsArea, recArea, ioArea, rail1, rail2, transportBox, fileBox, timelineBox, gridBox, contentBox,
@@ -131,12 +138,13 @@ private:
 
     Toast toast;
     juce::RecentlyOpenedFilesList recent;
-    juce::Component::SafePointer<juce::DialogWindow> startWindow;
+    juce::Component::SafePointer<juce::DialogWindow> startWindow, tapWindow;
     void addRecent (const juce::File&);
+    void saveRecent();
     std::unique_ptr<juce::FileChooser> chooser;
     std::unique_ptr<juce::Component> dialogContent;
     int pendingFlags = 0;
-    std::vector<double> taps;
+
     bool exporting = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainComponent)

@@ -28,8 +28,13 @@ Pick a look from the **THEME** menu under the logo. The layout stays the same an
 
 ![The flat themes](docs/screenshots/themes.png)
 
+### Glow
+The **GLOW** switch next to the theme menu adds a soft light to the riff bank, the VU meters, the input and output LED meters, the input key and the monitor button. The meters glow brighter as the signal gets louder. The box beside the switch sets the intensity from **1** (faint) to **10** (brightest): drag it, scroll it or click its arrows. Glow works with every theme and is remembered.
+
+![Glow in Modern Dark](docs/screenshots/glow.png)
+
 ### Start window
-Every launch opens a start window: start a **New Project**, **Open** one, or pick from your **10 most recent projects**. Missing files are skipped. New projects start clean, with an empty song, one "Untitled Riff", and three layers: Rhythm 1, Rhythm 2 and Lead.
+Every launch opens a start window: start a **New Project**, **Open** one, or pick from your **10 most recent projects**. Each recent project has an **×** to take it off the list. If a project has been moved or deleted, it shows as *File not found*; clicking it offers to remove it from the list (or keep it, if the drive is just unplugged). New projects start clean, with an empty song, one "Untitled Riff", and three layers: Rhythm 1, Rhythm 2 and Lead.
 
 <img src="docs/screenshots/start-window.png" width="420" alt="Start window">
 
@@ -45,7 +50,9 @@ Grab the latest build for your system from the **[Releases](../../releases)** pa
 - **Low latency:** ASIO (optional), WASAPI exclusive mode, CoreAudio and ALSA/JACK. Takes are automatically shifted to make up for driver and plugin latency.
 - **Export:** WAV (24/16-bit), FLAC, MP3, Opus, OGG Vorbis and AAC/M4A (AAC on Windows and macOS), for full songs or single riffs, with optional per-layer stems.
 - **Sharing:** export a single riff file for a bandmate to add a part to, then import it back.
-- **Chromatic tuner**, analog-style VU meters, and two themes (THE OG THEME and Modern Dark), all drawn in code.
+- **Tap tempo window:** tap a pad with your mouse, trackpad or Space bar and RiffForge works out the BPM, ignoring a stray tap. Then use it or keep the current tempo.
+- **Status lights** on the LAYERS, DRUMS, RIFF EFFECTS, PLUGINS, TUNER and AUDIO SETUP tabs show at a glance which ones are in use.
+- **Chromatic tuner**, analog-style VU meters, seven themes and an adjustable glow, all drawn in code.
 
 ## Getting a build
 
@@ -103,15 +110,25 @@ The window follows the classic RiffWorks layout: three hardware-style sections, 
 
 **RIFF RECORDER (main area)**
 - Stop, loop-play and record buttons; the riff name; TEMPO / LENGTH / SIGNATURE readouts. Drag a readout, scroll it, or double-click to type.
-- LEAD IN (count-in), ARM (which layer records next), METRONOME, TAP TEMPO, and a yellow **riff notes** pad saved with each riff.
+- LEAD IN (count-in), ARM (which layer records next), METRONOME, and a yellow **riff notes** pad saved with each riff.
+- **TAP TEMPO** opens a window: click or tap the pad (or press Space) in time with the beat, at least 4 times. It shows the tempo as you go and starts over if you pause for 2 seconds. Choose **USE** to apply it or **KEEP CURRENT** to leave the tempo as it was. Tempo is shared by the whole song.
+
+  <img src="docs/screenshots/tap-tempo.png" width="360" alt="Tap Tempo window">
 - The tape across the top shows bars and beats with the playhead.
 - Tabs:
-  - **LAYERS:** the 8 recorded tracks, with mute, solo, volume and pan.
+  - **LAYERS:** the recorded layers, with mute, solo, volume and pan.
   - **DRUMS:** the drum machine faceplate and step grid.
   - **RIFF EFFECTS:** the amp rack, with presets and A/B tone slots.
   - **PLUGINS:** your VST3/AU chain.
   - **TUNER**
   - **AUDIO SETUP**
+- Each tab has a status light, lit when that part is in use and grey when it isn't:
+  - LAYERS: the riff has recordings (red while recording)
+  - DRUMS: drums play in this riff
+  - RIFF EFFECTS: any built-in effect is on
+  - PLUGINS: at least one plugin is active (not bypassed)
+  - TUNER: the input is on
+  - AUDIO SETUP: an audio device is open
 - SCROLL, DELETE ALL and UNSOLO ALL are on the right.
 
 **INPUT / MONITOR (bottom)**

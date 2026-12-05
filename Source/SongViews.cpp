@@ -302,6 +302,7 @@ void RiffGrid::paint (juce::Graphics& g)
     auto r = getLocalBounds().toFloat();
     g.setColour (Theme::screen); g.fillRoundedRectangle (r, 4);
     const bool md = Theme::modern();
+    std::vector<std::pair<juce::Rectangle<float>, juce::Colour>> halos;   // glow rings drawn after all tiles
     for (int vi = 0; vi < cols * rows; ++vi)
     {
         const int idx = rowOffset * cols + vi;
@@ -318,6 +319,8 @@ void RiffGrid::paint (juce::Graphics& g)
         }
         const auto& rf = st.project.riffs[(size_t) idx];
         const bool sel = rf.id == st.selRiff, isLive = rf.id == live;
+        if (isLive) halos.push_back ({ cell, Theme::ok });
+        else if (sel) halos.push_back ({ cell, col });
         if (sel)
         {
             g.setGradientFill (juce::ColourGradient (col.brighter (0.15f), 0, cell.getY(), col.darker (0.25f), 0, cell.getBottom(), false));
@@ -341,6 +344,7 @@ void RiffGrid::paint (juce::Graphics& g)
         g.drawFittedText (rf.name, cell.reduced (4, 0).toNearestInt(), juce::Justification::centred, 1, 0.8f);
         if (isLive) Skin::led (g, juce::Rectangle<float> (6, 6).withCentre ({ cell.getRight() - 7, cell.getY() + 7 }), true, Theme::ok);
     }
+    for (auto& [cell, c] : halos) Skin::glowRing (g, cell, c, 1.0f, md ? 4.0f : 1.0f);
 }
 
 void RiffGrid::mouseDown (const juce::MouseEvent& e)

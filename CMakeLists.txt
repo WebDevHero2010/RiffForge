@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(RiffForge VERSION 1.2.0 LANGUAGES C CXX)
+project(RiffForge VERSION 1.3.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -48,7 +48,8 @@ target_sources(RiffForge PRIVATE
     Source/Panels.cpp
     Source/Lanes.cpp
     Source/SongViews.cpp
-    Source/StartScreen.cpp)
+    Source/StartScreen.cpp
+    Source/TapTempoWindow.cpp)
 
 target_compile_definitions(RiffForge PRIVATE
     DONT_SET_USING_JUCE_NAMESPACE=1

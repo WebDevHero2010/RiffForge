@@ -18,6 +18,12 @@ namespace Theme
     inline int version = 0;                    // bumps on every theme change (invalidates caches)
     inline bool modern() { return style != Style::og; }
     inline bool isLight = false;
+
+    // Glow: an optional halo around the riff bank, meters, monitor and input (1-10).
+    inline bool glowOn = true;
+    inline int glowLevel = 5;
+    inline float glow() { return glowOn ? juce::jlimit (1, 10, glowLevel) / 10.0f : 0.0f; }
+    inline int glowReach() { return 4 + juce::jlimit (1, 10, glowLevel) * 2; }   // halo size in px
     inline juce::String nameOf (Style s)
     {
         switch (s)
@@ -298,6 +304,38 @@ namespace Skin
         if (on) { g.setColour (c.withAlpha (0.35f)); g.fillRoundedRectangle (r.expanded (2.5f), 3); g.setColour (juce::Colours::white.withAlpha (0.35f)); g.fillRect (r.reduced (1).withHeight (1.5f)); }
     }
 
+    // Soft halo around r (drawn behind or around a component). strength 0..1 scales with the
+    // user's glow level; nothing is drawn when glow is off.
+    inline void glow (juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c, float strength, float corner = 4.0f)
+    {
+        const float a = Theme::glow() * juce::jlimit (0.0f, 1.0f, strength);
+        if (a <= 0.005f) return;
+        const int steps = 7;
+        const float reach = (float) Theme::glowReach();
+        // Light themes need a stronger, darker-edged glow to show at all.
+        const float base = (Theme::isLight ? 0.17f : 0.13f) * a;
+        for (int i = steps; i >= 1; --i)
+        {
+            const float t = (float) i / steps;
+            const float e = reach * t;
+            g.setColour (c.withAlpha (juce::jmin (1.0f, base * (1.15f - t))));
+            g.fillRoundedRectangle (r.expanded (e), corner + e);
+        }
+    }
+
+    // Outline-only glow (rings outside r) for things drawn on top of their neighbours.
+    inline void glowRing (juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c, float strength, float corner = 3.0f)
+    {
+        const float a = Theme::glow() * juce::jlimit (0.0f, 1.0f, strength);
+        if (a <= 0.005f) return;
+        const float reach = juce::jmin (8.0f, 2.0f + Theme::glowReach() * 0.3f);
+        for (float e = 1.0f; e <= reach; e += 1.0f)
+        {
+            g.setColour (c.withAlpha (0.55f * a * (1.0f - e / (reach + 1.0f))));
+            g.drawRoundedRectangle (r.expanded (e), corner + e, 1.2f);
+        }
+    }
+
     inline juce::Font mono (float size) { return juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), size, juce::Font::bold); }
 }
 
@@ -377,6 +415,7 @@ public:
             {
                 if (on) { g.setColour (Theme::panel2); g.fillRoundedRectangle (r, 7); g.setColour (Theme::accent); g.fillRect (r.withHeight (2).reduced (6, 0)); }
                 else if (over) { g.setColour (Theme::hover.withAlpha (0.6f)); g.fillRoundedRectangle (r, 7); }
+                tabLight (g, b, r);
                 return;
             }
             juce::Colour fill = Theme::panel2, border = over ? Theme::line2.contrasting (0.15f) : Theme::line2;
@@ -397,7 +436,7 @@ public:
             g.fillRoundedRectangle (r, 3);
             g.setColour (juce::Colours::black); g.drawRoundedRectangle (r, 3, 1);
             g.setColour (juce::Colours::white.withAlpha (0.15f)); g.fillRect (r.reduced (2, 1).withHeight (1));
-            Skin::led (g, juce::Rectangle<float> (r.getRight() - 13, r.getCentreY() - 5, 6, 10), on);
+            tabLight (g, b, r);
             return;
         }
         if (p["round"])
@@ -431,17 +470,17 @@ public:
     {
         auto& p = b.getProperties();
         const bool tab = p["tab"];
-        auto col = tab ? (b.getToggleState() ? Theme::text : Theme::text.withAlpha (0.75f)) : (p["dark"] ? Theme::text : Theme::keyText);
+        auto col = tab ? (engaged (b) || b.getToggleState() ? Theme::text : Theme::text.withAlpha (0.38f)) : (p["dark"] ? Theme::text : Theme::keyText);
         if (Theme::modern())
         {
             const bool on = b.getToggleState();
-            col = tab ? (on ? Theme::text : Theme::muted) : on ? (p["led"] ? Theme::accent : Theme::onAccent) : Theme::text;
+            col = tab ? (engaged (b) || on ? Theme::text : Theme::muted.withAlpha (0.6f)) : on ? (p["led"] ? Theme::accent : Theme::onAccent) : Theme::text;
             if (on && p.contains ("onColour") && ! p["led"]) col = Theme::textOn (juce::Colour ((juce::uint32) (juce::int64) p["onColour"]));
             if (p.contains ("textColour") && ! on) col = juce::Colour ((juce::uint32) (juce::int64) p["textColour"]);
             if (! b.isEnabled()) col = col.withAlpha (0.35f);
             g.setColour (col);
             g.setFont (juce::FontOptions (tab ? 14.0f : (float) juce::jmin (13, b.getHeight() - 8), juce::Font::bold));
-            g.drawFittedText (b.getButtonText(), b.getLocalBounds().reduced (4, 0), juce::Justification::centred, 1);
+            g.drawFittedText (b.getButtonText(), tab ? b.getLocalBounds().reduced (4, 0).withTrimmedRight (16) : b.getLocalBounds().reduced (4, 0), juce::Justification::centred, 1);
             return;
         }
         if (p.contains ("textColour") && ! b.getToggleState()) col = juce::Colour ((juce::uint32) (juce::int64) p["textColour"]);
@@ -452,6 +491,31 @@ public:
         auto area = b.getLocalBounds().reduced (4, 0);
         if (p["led"] || tab) area.removeFromRight (14);
         g.drawFittedText (b.getButtonText(), area, juce::Justification::centred, 1);
+    }
+
+    // Tabs carry an "engaged" status light, separate from which tab is selected:
+    // lit (and glowing, if glow is on) when that feature is in use, grey when it isn't.
+    static bool engaged (const juce::Button& b) { return (bool) b.getProperties()["engaged"]; }
+    static void tabLight (juce::Graphics& g, juce::Button& b, juce::Rectangle<float> r)
+    {
+        auto& p = b.getProperties();
+        const bool on = engaged (b);
+        const auto c = p.contains ("engagedColour") ? juce::Colour ((juce::uint32) (juce::int64) p["engagedColour"]) : Theme::ok;
+        if (Theme::modern())
+        {
+            auto dot = juce::Rectangle<float> (7, 7).withCentre ({ r.getRight() - 12, r.getCentreY() });
+            if (on)
+            {
+                for (int i = 3; i >= 1; --i) { g.setColour (c.withAlpha ((0.10f + 0.22f * Theme::glow()) / i)); g.fillEllipse (dot.expanded (i * (1.5f + 1.5f * Theme::glow()))); }
+                g.setColour (c); g.fillEllipse (dot);
+            }
+            else { g.setColour (Theme::muted.withAlpha (0.35f)); g.fillEllipse (dot); }
+            return;
+        }
+        auto led = juce::Rectangle<float> (r.getRight() - 13, r.getCentreY() - 5, 6, 10);
+        if (on && Theme::glow() > 0)
+            for (int i = 3; i >= 1; --i) { g.setColour (c.withAlpha (0.16f * Theme::glow() / i)); g.fillRoundedRectangle (led.expanded (i * 2.0f), 3.0f + i); }
+        Skin::led (g, led, on, on ? c : juce::Colour (0xff8a8a8a));
     }
 
     juce::Font getTextButtonFont (juce::TextButton&, int h) override { return juce::FontOptions ((float) juce::jmin (13, h - 7), juce::Font::bold); }
@@ -738,10 +802,14 @@ public:
                 const float frac = (s + 1.0f) / segments;
                 const auto col = frac > 0.92f ? Theme::rec : frac > 0.75f ? juce::Colour (0xfff5c518) : Theme::ok;
                 const bool lit = levels[(size_t) c] >= frac - 0.5f / segments;
+                juce::Rectangle<float> seg (in.getX() + s * segW + 0.8f, in.getY() + c * rowH + 0.8f, segW - 1.6f, rowH - 1.6f);
+                if (lit && Theme::glow() > 0) { g.setColour (col.withAlpha (0.28f * Theme::glow())); g.fillRoundedRectangle (seg.expanded (1.2f), 2.0f); }
                 g.setColour (lit ? col : col.darker (0.9f).withSaturation (0.35f));
-                g.fillRoundedRectangle (in.getX() + s * segW + 0.8f, in.getY() + c * rowH + 0.8f, segW - 1.6f, rowH - 1.6f, 1.0f);
+                g.fillRoundedRectangle (seg, 1.0f);
             }
     }
+    float level() const { float m = 0; for (auto l : levels) m = juce::jmax (m, l); return m; }   // 0..1
+    juce::Colour levelColour() const { const float l = level(); return l > 0.92f ? Theme::rec : l > 0.75f ? juce::Colour (0xfff5c518) : Theme::ok; }
 private:
     int nch, segments;
     std::vector<float> levels;
@@ -773,6 +841,14 @@ public:
         if (md) g.setColour (Theme::vuFace);
         else g.setGradientFill (juce::ColourGradient (juce::Colour (0xfff7f0b0), face.getCentreX(), face.getY(), juce::Colour (0xffbfae4e), face.getCentreX(), face.getBottom(), false));
         g.fillEllipse (face);
+        if (Theme::glow() > 0)   // backlight that swells with the signal
+        {
+            const auto lamp = md ? Theme::accent : juce::Colour (0xffffd36a);
+            const float k = Theme::glow() * (0.25f + 0.75f * level());
+            g.setGradientFill (juce::ColourGradient (lamp.withAlpha ((md ? 0.30f : 0.45f) * k), face.getCentreX(), face.getBottom() - face.getHeight() * 0.2f,
+                                                     lamp.withAlpha (0.0f), face.getCentreX(), face.getY() - face.getHeight() * 0.1f, true));
+            g.fillEllipse (face);
+        }
         const auto inkC = md ? Theme::muted : juce::Colour (0xff2a2418);
         const auto needleC = md ? Theme::accent : juce::Colour (0xff111111);
         juce::ignoreUnused (rad);
@@ -815,6 +891,7 @@ public:
         g.setFont (juce::FontOptions (10.0f, juce::Font::bold));
         g.drawText (channel, juce::Rectangle<float> (r.getRight() - 12, r.getY(), 12, 12), juce::Justification::centred);
     }
+    float level() const { return juce::jmap (vu, -20.0f, 3.0f, 0.0f, 1.0f); }   // 0..1 needle position
 private:
     juce::String channel; float vu = -20.0f; int clip = 0;
 };

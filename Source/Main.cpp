@@ -5,6 +5,7 @@
 #include "MainComponent.h"
 #include "MicAccess.h"
 #include "StartScreen.h"
+#include "TapTempoWindow.h"
 
 class RiffForgeApplication : public juce::JUCEApplication
 {
@@ -48,6 +49,11 @@ public:
         // Developer aid: --screenshot=<folder> saves a PNG of every tab, then quits.
         for (auto arg : juce::StringArray::fromTokens (commandLine, true))
         {
+            if (arg.startsWith ("--glow=") && window && window->main)
+            {
+                const int n = arg.fromFirstOccurrenceOf ("=", false, false).getIntValue();
+                window->main->setGlowForTesting (n > 0, n > 0 ? n : Theme::glowLevel);
+            }
             if (arg.startsWith ("--theme=") && window && window->main)
             {
                 const int id = arg.fromFirstOccurrenceOf ("=", false, false).getIntValue();
@@ -83,7 +89,28 @@ public:
             juce::FileOutputStream out (f);
             juce::PNGImageFormat().writeImageToStream (img, out);
             out.flush();
+            if (const int m = s.firstMissing(); m >= 0)
+            {
+                s.showMissingPromptForTesting (m);
+                auto img2 = s.createComponentSnapshot (s.getLocalBounds());
+                auto f2 = dir.getChildFile ("start_missing.png");
+                f2.deleteFile();
+                juce::FileOutputStream out2 (f2);
+                juce::PNGImageFormat().writeImageToStream (img2, out2);
+                out2.flush();
+            }
             s.setLookAndFeel (nullptr);
+
+            TapTempoPanel tp (120);
+            tp.setLookAndFeel (&window->main->getLookAndFeel());
+            for (int i = 0; i < 7; ++i) tp.tapForTesting (1000.0 + i * 476.2);   // ~126 BPM
+            auto img3 = tp.createComponentSnapshot (tp.getLocalBounds());
+            auto f3 = dir.getChildFile ("tap_tempo.png");
+            f3.deleteFile();
+            juce::FileOutputStream out3 (f3);
+            juce::PNGImageFormat().writeImageToStream (img3, out3);
+            out3.flush();
+            tp.setLookAndFeel (nullptr);
         }
         if (! window || tab >= names.size()) { quit(); return; }
         window->main->showTab (names[tab]);

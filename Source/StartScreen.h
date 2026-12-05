@@ -6,6 +6,8 @@
 #include "Widgets.h"
 
 // The window shown when RiffForge starts: New Project, Open Project..., and recent projects.
+// Each recent entry has a remove (x) button. Entries whose file has gone missing stay listed
+// (flagged "File not found"); clicking one keeps this window open and offers to remove it.
 class StartScreen : public juce::Component
 {
 public:
@@ -13,6 +15,7 @@ public:
 
     std::function<void()> onNew, onBrowse;
     std::function<void (const juce::File&)> onOpenRecent;
+    std::function<void (const juce::File&)> onRemoveRecent;
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -20,13 +23,23 @@ public:
     void mouseExit (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
 
+    int numListed() const { return entries.size(); }
+    void showMissingPromptForTesting (int i) { askAbout (i); }
+    int firstMissing() const { for (int i = 0; i < entries.size(); ++i) if (! entries[i].exists) return i; return -1; }
+
 private:
+    struct Entry { juce::File file; bool exists; };
     juce::Rectangle<int> rowBounds (int i) const;
+    juce::Rectangle<int> removeBounds (int i) const;
     int rowAt (juce::Point<int>) const;
+    void removeEntry (int i);
+    void askAbout (int i);
+    void layoutPrompt();
 
     juce::Image icon;
-    juce::Array<juce::File> recent;
+    juce::Array<Entry> entries;
     juce::TextButton newBtn { "NEW PROJECT" }, openBtn { "OPEN PROJECT..." };
+    juce::TextButton promptRemove { "REMOVE FROM LIST" }, promptKeep { "KEEP" };
     juce::Rectangle<int> listArea;
-    int hover = -1;
+    int hover = -1, hoverRemove = -1, asking = -1;
 };
