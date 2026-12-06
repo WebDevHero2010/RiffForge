@@ -116,9 +116,13 @@ void KitLibrary::scan()
                 s.bytesOnDisk = (juce::int64) j["bytes"];
             }
         }
-        // leftovers from an interrupted download
-        root.getChildFile (juce::File::createLegalFileName (k.id) + ".download.zip").deleteFile();
-        root.getChildFile (juce::File::createLegalFileName (k.id) + ".unpacking").deleteRecursively();
+        // leftovers from an interrupted download or a delete that couldn't finish
+        const auto legal = juce::File::createLegalFileName (k.id);
+        root.getChildFile (legal + ".download.zip").deleteFile();
+        root.getChildFile (legal + ".unpacking").deleteRecursively();
+        for (auto& f : root.findChildFiles (juce::File::findDirectories, false, legal + ".deleting-*")) f.deleteRecursively();
+        if (s.state != State::installed && kitFolder (k.id).isDirectory() && ! kitFolder (k.id).isSymbolicLink())
+            kitFolder (k.id).deleteRecursively();       // a kit folder without its marker is unfinished
         const juce::ScopedLock sl (lock);
         states[k.id] = s;
     }
@@ -331,12 +335,27 @@ bool KitLibrary::remove (const juce::String& id, juce::String& err)
     if (find (id) == nullptr) return false;
     cancel (id);
     const auto folder = kitFolder (id);
-    if (folder.exists() && ! folder.deleteRecursively())
+    if (folder.exists())
     {
-        err = "Some of the kit's files couldn't be deleted (are they open in another program?). You can delete the folder yourself: "
-              + folder.getFullPathName();
-        scan();
-        return false;
+        // Unregister first, so a half-deleted kit is never used.
+        folder.getChildFile (kMarker).deleteFile();
+        // Windows can hold a just-used file open for a moment (virus scanners, the file cache),
+        // so try a few times before giving up.
+        bool gone = folder.deleteRecursively();
+        for (int i = 0; i < 10 && ! gone; ++i) { juce::Thread::sleep (200); gone = folder.deleteRecursively(); }
+        if (! gone)
+        {
+            // Move what's left out of the way; it's deleted next time RiffForge starts.
+            const auto trash = root.getChildFile (juce::File::createLegalFileName (id) + ".deleting-"
+                                                  + juce::String (juce::Time::currentTimeMillis()));
+            if (! folder.moveFileTo (trash) && folder.exists())
+            {
+                err = "Some of the kit's files couldn't be deleted (are they open in another program?). They'll be removed "
+                      "next time RiffForge starts, or you can delete the folder yourself: " + folder.getFullPathName();
+                setStatus (id, {});
+                return false;
+            }
+        }
     }
     setStatus (id, {});
     return true;
