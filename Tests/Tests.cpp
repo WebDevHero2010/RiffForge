@@ -454,10 +454,13 @@ int main()
             auto plain = appDir.getChildFile ("RiffForge.AppImage"); plain.replaceWithText ("old");
             CHECK (planInstallFor (Kind::linuxAppImage, plain, { "RiffForge-1.4.0-x86_64.AppImage", "https://x", {}, 1 }, "1.3.0").newTarget == plain,
                    "update: renamed AppImage keeps its name");
+           #if ! JUCE_WINDOWS   // a macOS path; meaningless on Windows
             auto trans = planInstallFor (Kind::macZip, juce::File ("/private/var/folders/x/AppTranslocation/ABC/d/RiffForge.app"), {}, "1.3.0");
             CHECK (! trans.canInstall && trans.reason.contains ("Applications"), "update: translocated mac app is told to move to Applications");
+           #endif
         }
 
+        err.clear();
         // End to end: stage a real download and run the real installer script against a fake install.
         auto runScript = [] (Kind k, const juce::File& script) -> int
         {
