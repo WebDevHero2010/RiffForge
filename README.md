@@ -1,10 +1,11 @@
-<img src="docs/icon.png" width="96" align="left" alt="RiffForge icon">
+<p align="center">
+  <img src="docs/icon.png" width="112" alt="RiffForge icon">
+</p>
 
+<h1 align="center">RiffForge</h1>
 
+<p align="center"><strong>A free, open-source, riff-based guitar recorder for Windows, macOS and Linux.</strong></p>
 
-# RiffForge
-
-**A free, open-source, riff-based guitar recorder for Windows, macOS and Linux.**
 Plug in your guitar, play through a modeled amp or your own VST3/AU plugins, record riffs over a drum machine, drag them onto a song timeline, and export the mix.
 
 RiffForge is a love letter to the classic riff-based recording workflow of RiffWorks, rebuilt from scratch as a modern native app with [JUCE](https://juce.com).
