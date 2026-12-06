@@ -234,17 +234,17 @@ bool fetchText (const juce::String& url, juce::String& out, juce::String& error)
 }
 
 bool download (const juce::String& url, const juce::File& dest, juce::int64 expectedSize,
-               std::function<bool (juce::int64, juce::int64)> progress, juce::String& error)
+               std::function<bool (juce::int64, juce::int64)> progress, juce::String& error, int timeoutSec)
 {
     dest.getParentDirectory().createDirectory();
    #if JUCE_LINUX || JUCE_BSD
-    return runFetchTool (url, dest, false, 900, expectedSize, std::move (progress), error);
+    return runFetchTool (url, dest, false, timeoutSec, expectedSize, std::move (progress), error);
    #else
     auto in = openStream (url, false, error);
     if (in == nullptr) return false;
     dest.deleteFile();
-    juce::int64 total = in->getTotalLength();
-    if (total <= 0) total = expectedSize;
+    const juce::int64 knownTotal = in->getTotalLength();     // -1 for chunked answers (GitHub's source zips)
+    const juce::int64 total = knownTotal > 0 ? knownTotal : expectedSize;
     {
         juce::FileOutputStream out (dest);
         if (out.failedToOpen()) { error = "Couldn't write " + dest.getFullPathName(); return false; }
@@ -254,7 +254,7 @@ bool download (const juce::String& url, const juce::File& dest, juce::int64 expe
         {
             const int n = in->read (buf.getData(), 65536);
             if (n < 0) { error = "The download was interrupted."; return false; }
-            if (n == 0) { if (in->isExhausted() || (total > 0 && done >= total)) break; juce::Thread::sleep (5); continue; }
+            if (n == 0) { if (in->isExhausted() || (knownTotal > 0 && done >= knownTotal)) break; juce::Thread::sleep (5); continue; }
             if (! out.write (buf.getData(), (size_t) n)) { error = "Couldn't write the download (disk full?)."; return false; }
             done += n;
             if (progress && ! progress (done, total)) { error = "Cancelled."; return false; }

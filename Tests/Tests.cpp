@@ -13,6 +13,8 @@
 #include "TapTempo.h"
 #include "Updater.h"
 #include "Ambient.h"
+#include "KitLibrary.h"
+#include "SampleKit.h"
 
 static int failures = 0;
 #define CHECK(cond, msg) do { if (cond) std::cout << "PASS  " << msg << "\n"; else { std::cout << "FAIL  " << msg << "\n"; ++failures; } } while (0)
@@ -237,6 +239,363 @@ int main()
                    && kit->regions[2].lokey == 40 && kit->regions[2].hikey == 41 && kit->regions[2].offBy == 1 && std::abs (kit->regions[2].pan + 0.5f) < 1e-6f
                    && seen.contains ("My Samples/a b.wav"), "kits: SFZ maps are read correctly");
         }
+    }
+
+    // ---------------------------------------------------------------- downloadable kits (sfizz)
+    {
+        // catalogue: three kits, pinned GitHub downloads, credits and licences, no clash with built-ins
+        {
+            const auto& cat = KitLibrary::catalogue();
+            bool ok = cat.size() == 3;
+            juce::StringArray ids;
+            for (auto& k : cat)
+            {
+                const auto sha = k.url.fromLastOccurrenceOf ("/", false, false).upToFirstOccurrenceOf (".zip", false, false);
+                ok = ok && k.url.startsWith ("https://github.com/") && k.url.endsWith (".zip") && sha.length() == 40 && sha.containsOnly ("0123456789abcdef")
+                     && k.homepage.startsWith ("https://") && k.licence.startsWith ("CC BY") && k.licenceUrl.startsWith ("https://creativecommons.org/")
+                     && k.credit.isNotEmpty() && k.shortCredit.isNotEmpty() && k.sfzName.endsWith (".sfz") && k.downloadBytes > 100'000'000
+                     && ! Kits::names().contains (k.id) && ! ids.contains (k.id);
+                ids.add (k.id);
+            }
+            CHECK (ok && KitLibrary::find ("Salamander Drumkit") != nullptr && KitLibrary::find ("Black Pearl") == nullptr,
+                   "kit downloads: catalogue lists three pinned, credited kits (" + ids.joinIntoString (", ") + ")");
+        }
+
+        // A tiny SFZ kit in the style of the real ones: #define, #include, default_path with
+        // backslashes, round robins, hi-hat choke groups.
+        auto work = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("rf_sfzkit_test");
+        work.deleteRecursively();
+        auto src = work.getChildFile ("src/Some-Repo-0123/Stereo");
+        src.getChildFile ("Samples").createDirectory();
+        auto writeTone = [] (const juce::File& f, float hz, float seconds, float level)
+        {
+            const int n = (int) (seconds * 48000);
+            juce::AudioBuffer<float> b (2, n);
+            for (int i = 0; i < n; ++i)
+            {
+                const float v = level * std::sin (6.2831853f * hz * i / 48000.0f) * std::exp (-4.0f * i / (float) n);
+                b.setSample (0, i, v); b.setSample (1, i, v);
+            }
+            f.deleteFile();
+            juce::WavAudioFormat wav;
+            std::unique_ptr<juce::OutputStream> os (f.createOutputStream());
+            auto w = wav.createWriterFor (os, juce::AudioFormatWriterOptions().withSampleRate (48000).withNumChannels (2).withBitsPerSample (24));
+            w->writeFromAudioSampleBuffer (b, 0, n);
+        };
+        writeTone (src.getChildFile ("Samples/kick1.wav"), 60, 0.5f, 0.8f);
+        writeTone (src.getChildFile ("Samples/kick2.wav"), 70, 0.5f, 0.8f);
+        writeTone (src.getChildFile ("Samples/snare.wav"), 200, 0.4f, 0.7f);
+        writeTone (src.getChildFile ("Samples/hat.wav"), 3000, 2.0f, 0.4f);
+        writeTone (src.getChildFile ("Samples/tom.wav"), 120, 0.6f, 0.6f);
+        writeTone (src.getChildFile ("Samples/cym.wav"), 5000, 3.0f, 0.4f);
+        src.getChildFile ("hats.sfzh").replaceWithText ("<group> key=$HHC group=7 off_by=8\n<region> sample=hat.wav\n"
+                                                        "<group> key=$HHO group=8 off_by=7\n<region> sample=hat.wav\n");
+        src.getChildFile ("Test Kit.sfz").replaceWithText (
+            "#define $HHC 42\n#define $HHO 46\n<control> default_path=Samples\\\n"
+            "<group> key=36 seq_length=2\n<region> seq_position=1 sample=kick1.wav\n<region> seq_position=2 sample=kick2.wav\n"
+            "<group> key=38\n<region> sample=snare.wav\n#include \"hats.sfzh\"\n"
+            "<group> sample=tom.wav\n<region> key=41\n<region> key=45\n<region> key=48\n<group> lokey=49 hikey=59\n<region> sample=cym.wav\n");
+
+        KitLaneMap map;
+        {
+            SfzKitPlayer pl; juce::String err;
+            const bool ok = pl.load (src.getChildFile ("Test Kit.sfz"), map, err);
+            CHECK (ok && pl.numRegions() == 9, "kit downloads: sfizz reads #define, #include and default_path (" + juce::String (pl.numRegions()) + " regions) " + err);
+            pl.prepare (48000, 512); pl.setOffline (true);
+            auto hit = [&pl] (int lane, std::vector<float>& L)
+            {
+                std::vector<float> R (L.size(), 0.0f);
+                std::fill (L.begin(), L.end(), 0.0f);
+                pl.trigger (lane, 110, 0.0f, 0);
+                pl.render (L.data(), R.data(), (int) L.size(), 1.0f);
+            };
+            std::vector<float> a (9600), b (9600);
+            hit (Lane::kick, a); hit (Lane::kick, b);
+            float pa = 0, diff = 0;
+            for (size_t i = 0; i < a.size(); ++i) { pa = juce::jmax (pa, std::abs (a[i])); diff = juce::jmax (diff, std::abs (a[i] - b[i])); }
+            CHECK (pa > 0.05f && diff > 0.05f, "kit downloads: the kit plays, and repeated hits take turns between samples (peak "
+                   + juce::String (pa, 2) + ", difference " + juce::String (diff, 2) + ")");
+            // the closed hi-hat chokes the open one
+            auto tail = [&pl] (bool choke)
+            {
+                pl.silence();
+                std::vector<float> L (48000, 0.0f), R (48000, 0.0f);
+                pl.render (L.data(), R.data(), 4800, 1.0f);
+                std::fill (L.begin(), L.end(), 0.0f);
+                pl.trigger (Lane::ohh, 110, 0.0f, 0);
+                pl.render (L.data(), R.data(), 4800, 1.0f);
+                if (choke) pl.trigger (Lane::chh, 1, 0.0f, 0);
+                pl.render (L.data() + 4800, R.data() + 4800, 48000 - 4800, 1.0f);
+                double e = 0; for (int i = 24000; i < 48000; ++i) e += (double) L[(size_t) i] * L[(size_t) i];
+                return e;
+            };
+            const double open = tail (false), choked = tail (true);
+            CHECK (open > 1.0 && choked < open * 0.05, "kit downloads: closing the hi-hat cuts off the open hi-hat (" + juce::String (open, 2) + " -> " + juce::String (choked, 4) + ")");
+        }
+
+        // Install from a zip laid out like GitHub's (repository folder first), use it in a song,
+        // then delete it and fall back to Black Pearl.
+        auto root = work.getChildFile ("Kits");
+        auto& lib = KitLibrary::get();
+        lib.setRoot (root);
+        DownloadableKit def = KitLibrary::catalogue()[0];
+        def.sfzName = "Test Kit.sfz";
+        auto zip = work.getChildFile ("kit.zip");
+        {
+            juce::ZipFile::Builder zb;
+            for (auto& f : work.getChildFile ("src").findChildFiles (juce::File::findFiles, true))
+                zb.addFile (f, 0, f.getRelativePathFrom (work.getChildFile ("src")).replaceCharacter ('\\', '/'));
+            juce::FileOutputStream out (zip); zb.writeToStream (out, nullptr);
+        }
+        juce::String err;
+        int steps = 0;
+        const bool installed = lib.installFromZip (def, zip, err, [&steps] (double) { ++steps; return true; });
+        CHECK (installed && lib.isInstalled (def.id) && lib.sfzFile (def.id).existsAsFile() && lib.status (def.id).bytesOnDisk > 100'000 && steps > 0,
+               "kit downloads: a downloaded kit unpacks and registers (" + lib.sfzFile (def.id).getRelativePathFrom (root) + ") " + err);
+        lib.setRoot (root);
+        CHECK (lib.isInstalled (def.id) && ! root.getChildFile (def.id + ".unpacking").exists(), "kit downloads: installed kits are found again next launch");
+
+        auto songWith = [] (const juce::String& kitName)
+        {
+            Project q = Project::createDemo();
+            q.drumKit = kitName;
+            auto& r = q.riffs[0];
+            r.bars = 1; r.bpm = 120; r.beatsPerBar = 4;
+            resizePattern (r.drums, 16);
+            for (auto& lane : r.drums.pattern) std::fill (lane.begin(), lane.end(), (uint8_t) 0);
+            r.drums.pattern[Lane::kick][0] = 2; r.drums.pattern[Lane::snare][4] = 2; r.drums.pattern[Lane::chh][2] = 2;
+            r.drums.crashOnStart = false; r.drums.fill = false; r.drums.swing = 0;
+            juce::AudioBuffer<float> b;
+            renderOffline (q, { r.id }, -2, 48000, b);
+            return b;
+        };
+        auto same = [] (const juce::AudioBuffer<float>& x, const juce::AudioBuffer<float>& y)
+        {
+            if (x.getNumSamples() != y.getNumSamples()) return false;
+            for (int i = 0; i < x.getNumSamples(); ++i) if (std::abs (x.getSample (0, i) - y.getSample (0, i)) > 1e-4f) return false;
+            return true;
+        };
+        const auto pearl = songWith ("Black Pearl");
+        const auto withKit = songWith (def.id);
+        CHECK (peakOf (withKit) > 0.02f && ! same (withKit, pearl), "kit downloads: songs export with a downloaded kit (peak " + juce::String (peakOf (withKit), 2) + ")");
+
+        // live playback: the kit loads in the background, then plays through the audio callback
+        {
+            AudioEngine eng;
+            FakeDevice dev;
+            Project q = Project::createDemo();
+            q.countIn = false; q.metronome = false; q.drumKit = def.id;
+            auto& r = q.riffs[0];
+            r.bars = 1; resizePattern (r.drums, 16);
+            for (auto& lane : r.drums.pattern) std::fill (lane.begin(), lane.end(), (uint8_t) 0);
+            r.drums.pattern[Lane::kick][0] = 2; r.drums.crashOnStart = false; r.drums.fill = false;
+            juce::StringArray msgs;
+            eng.onKitMessage = [&msgs] (const juce::String& m) { msgs.add (m); };
+            eng.setProject (&q);
+            eng.audioDeviceAboutToStart (&dev);
+            eng.projectChanged();
+            for (int i = 0; i < 200 && eng.isKitLoading(); ++i) juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+            eng.play (PlayMode::loop, r.id);
+            juce::AudioBuffer<float> inBuf (2, 256), outBuf (2, 256);
+            inBuf.clear();
+            float pk = 0;
+            for (int blk = 0; blk < 60; ++blk)
+            {
+                eng.audioDeviceIOCallbackWithContext (inBuf.getArrayOfReadPointers(), 2, outBuf.getArrayOfWritePointers(), 2, 256, {});
+                pk = juce::jmax (pk, outBuf.getMagnitude (0, 256));
+            }
+            eng.stop();
+            CHECK (! eng.isKitLoading() && pk > 0.02f && msgs.joinIntoString ("|").contains ("ready"),
+                   "kit downloads: a downloaded kit loads in the background and plays live (peak " + juce::String (pk, 2) + "; " + msgs.joinIntoString (" / ") + ")");
+            eng.audioDeviceStopped();
+            eng.releaseKit (def.id);
+        }
+
+        juce::String rmErr;
+        const bool removed = lib.remove (def.id, rmErr);
+        CHECK (removed && ! lib.isInstalled (def.id) && ! root.getChildFile (def.id).exists(), "kit downloads: deleting a kit removes its files " + rmErr);
+        CHECK (same (songWith (def.id), pearl), "kit downloads: a song whose kit isn't installed plays Black Pearl");
+
+        // a zip without the kit file is refused and leaves nothing behind
+        def.sfzName = "Missing.sfz";
+        CHECK (! lib.installFromZip (def, zip, err) && ! lib.isInstalled (def.id) && root.getChildFile (def.id).exists() == false
+               && ! root.getChildFile (def.id + ".unpacking").exists(), "kit downloads: a download without the kit is refused (" + err + ")");
+        // a zip that tries to write outside the kit folder is refused
+        {
+            auto evil = work.getChildFile ("evil.zip");
+            auto payload = work.getChildFile ("payload.txt"); payload.replaceWithText ("x");
+            juce::ZipFile::Builder zb;
+            zb.addFile (payload, 0, "repo-1/../../escaped.txt");
+            zb.addFile (src.getChildFile ("Test Kit.sfz"), 0, "repo-1/Test Kit.sfz");
+            { juce::FileOutputStream out (evil); zb.writeToStream (out, nullptr); }
+            def.sfzName = "Test Kit.sfz";
+            juce::String e2;
+            CHECK (! lib.installFromZip (def, evil, e2) && ! root.getParentDirectory().getChildFile ("escaped.txt").exists()
+                   && ! work.getChildFile ("escaped.txt").exists() && ! lib.isInstalled (def.id), "kit downloads: unsafe file names in a download are refused (" + e2 + ")");
+        }
+        lib.setRoot ({});
+        work.deleteRecursively();
+    }
+
+    // The whole download path against GitHub (CI only: RF_LIVE_KIT_DOWNLOAD=1). Network trouble
+    // is reported but doesn't fail the run; a download that arrives but won't install or play does.
+    if (juce::SystemStats::getEnvironmentVariable ("RF_LIVE_KIT_DOWNLOAD", {}) == "1")
+    {
+        auto root = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("rf_live_kits");
+        root.deleteRecursively();
+        auto& lib = KitLibrary::get();
+        lib.setRoot (root);
+        const juce::String id = "Salamander Drumkit";
+        const auto t0 = juce::Time::getMillisecondCounterHiRes();
+        lib.download (id);
+        while (true)
+        {
+            const auto st = lib.status (id).state;
+            if (st != KitLibrary::State::downloading && st != KitLibrary::State::unpacking) break;
+            if (juce::Time::getMillisecondCounterHiRes() - t0 > 20 * 60 * 1000.0) { lib.cancel (id); break; }
+            juce::Thread::sleep (250);
+        }
+        const auto st = lib.status (id);
+        const double secs = (juce::Time::getMillisecondCounterHiRes() - t0) / 1000.0;
+        if (st.state != KitLibrary::State::installed && (st.message.startsWith ("Couldn't reach") || st.message.contains ("interrupted")
+                                                          || st.message.contains ("timed out") || st.state == KitLibrary::State::notInstalled))
+            std::cout << "SKIP  kit downloads: couldn't download from GitHub (" << st.message << ")\n";
+        else
+        {
+            CHECK (st.state == KitLibrary::State::installed, "kit downloads: the " + id + " downloads from GitHub and installs in "
+                   + juce::String (secs, 0) + " s (" + KitLibrary::sizeText (st.bytesOnDisk) + ") " + st.message);
+            SfzKitPlayer pl; juce::String err;
+            CHECK (pl.load (lib.sfzFile (id), KitLibrary::find (id)->map, err) && pl.numRegions() == 535,
+                   "kit downloads: the downloaded " + id + " plays (" + juce::String (pl.numRegions()) + " regions) " + err);
+            juce::String rmErr;
+            CHECK (lib.remove (id, rmErr) && ! root.getChildFile (id).exists(), "kit downloads: the downloaded kit deletes " + rmErr);
+        }
+        lib.setRoot ({});
+        root.deleteRecursively();
+    }
+
+    // Real downloadable kits (only when asked): RF_KIT_PROBE=<folder holding the kits' git checkouts>.
+    // Prints what every note plays, checks the lane map, and compares levels with Classic.
+    if (auto probeDir = juce::SystemStats::getEnvironmentVariable ("RF_KIT_PROBE", {}); probeDir.isNotEmpty())
+    {
+        auto root = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("rf_kit_probe");
+        root.deleteRecursively(); root.createDirectory();
+        const std::map<juce::String, juce::String> repos { { "Muldjord Kit", "DrumGizmo.MuldjordKit" }, { "Salamander Drumkit", "salamander-drumkit" }, { "DRS Kit", "DrumGizmo.DRSKit" } };
+        for (auto& k : KitLibrary::catalogue())
+        {
+            auto repo = juce::File (probeDir).getChildFile (repos.at (k.id));
+            juce::File sfz;
+            for (auto& f : repo.findChildFiles (juce::File::findFiles, true, k.sfzName))
+                if (sfz == juce::File() || f.getFullPathName().length() < sfz.getFullPathName().length()) sfz = f;
+            if (auto z = juce::File (probeDir).getChildFile (repos.at (k.id) + ".zip"); z.existsAsFile())
+            {   // a real download, as GitHub serves it
+                KitLibrary::get().setRoot (root);
+                juce::String zerr;
+                const auto t1 = juce::Time::getMillisecondCounterHiRes();
+                const bool inst = KitLibrary::get().installFromZip (k, z, zerr);
+                CHECK (inst && KitLibrary::get().isInstalled (k.id), "kit probe: " + k.id + " installs from its zip in "
+                       + juce::String ((juce::Time::getMillisecondCounterHiRes() - t1) / 1000.0, 1) + " s (" + KitLibrary::sizeText (KitLibrary::get().status (k.id).bytesOnDisk) + ") " + zerr);
+                SfzKitPlayer zp; juce::String lerr;
+                CHECK (zp.load (KitLibrary::get().sfzFile (k.id), k.map, lerr) && zp.numRegions() > 100, "kit probe: the installed " + k.id + " loads (" + juce::String (zp.numRegions()) + " regions)");
+                juce::String rerr;
+                CHECK (KitLibrary::get().remove (k.id, rerr), "kit probe: the installed " + k.id + " deletes");
+            }
+            if (k.fixFrom.isNotEmpty())
+            {
+                auto fixed = sfz.getSiblingFile ("_probe_" + sfz.getFileName());
+                fixed.replaceWithText (sfz.loadFileAsString().replace (k.fixFrom, k.fixTo), false, false, nullptr);
+                sfz = fixed;
+            }
+            auto dest = root.getChildFile (k.id);
+            repo.createSymbolicLink (dest, true);
+            auto* o = new juce::DynamicObject(); o->setProperty ("sfz", sfz.getRelativePathFrom (repo)); o->setProperty ("bytes", 1);
+            dest.getChildFile ("riffforge-kit.json").replaceWithText (juce::JSON::toString (juce::var (o)));
+
+            SfzKitPlayer pl; juce::String err;
+            const auto t0 = juce::Time::getMillisecondCounterHiRes();
+            const bool ok = pl.load (sfz, k.map, err);
+            std::cout << "PROBE " << k.id << ": " << (ok ? "loaded" : err) << " " << pl.numRegions() << " regions in "
+                      << juce::String ((juce::Time::getMillisecondCounterHiRes() - t0) / 1000.0, 2) << " s\n";
+            pl.prepare (48000, 512); pl.setOffline (true);
+            for (int note = 35; note <= 60; ++note)
+            {
+                // trigger the raw note through a lane slot: temporarily map kick to it
+                KitLaneMap m = k.map; m.kick = note;
+                SfzKitPlayer one; one.load (sfz, m, err); one.prepare (48000, 512); one.setOffline (true);
+                std::vector<float> L (72000, 0.0f), R (72000, 0.0f);
+                one.trigger (Lane::kick, 100, 0.0f, 0);
+                one.render (L.data(), R.data(), 512, 1.0f);
+                const int voices = one.numActiveVoices();
+                one.render (L.data() + 512, R.data() + 512, 72000 - 512, 1.0f);
+                float pk = 0; double e1 = 0, e2 = 0;
+                for (int i = 0; i < 72000; ++i) { pk = juce::jmax (pk, std::abs (L[(size_t) i]), std::abs (R[(size_t) i])); if (i < 4800) e1 += (double) L[(size_t) i] * L[(size_t) i]; else if (i > 24000) e2 += (double) L[(size_t) i] * L[(size_t) i]; }
+                if (pk > 0.001f) std::cout << "  note " << note << " peak " << juce::String (pk, 3) << " voices " << voices
+                                           << " body " << juce::String (juce::Decibels::gainToDecibels ((float) std::sqrt (e1 / 4800) + 1e-9f), 1)
+                                           << " dB tail " << juce::String (juce::Decibels::gainToDecibels ((float) std::sqrt (e2 / 48000) + 1e-9f), 1) << " dB\n";
+            }
+        }
+        KitLibrary::get().setRoot (root);
+        auto loud = [] (const juce::String& kitName, const char* style, float& peak, double& secs)
+        {
+            Project q = Project::createDemo();
+            q.drumKit = kitName;
+            auto& r = q.riffs[0];
+            r.bars = 4; r.bpm = 110; r.beatsPerBar = 4;
+            r.drums.style = style; setPatternFromStyle (r.drums, style, 16);
+            r.drums.crashOnStart = true; r.drums.fill = true;
+            juce::AudioBuffer<float> b;
+            const auto t0 = juce::Time::getMillisecondCounterHiRes();
+            renderOffline (q, { r.id }, -2, 48000, b);
+            secs = (juce::Time::getMillisecondCounterHiRes() - t0) / 1000.0;
+            peak = b.getMagnitude (0, b.getNumSamples());
+            double sum = 0;
+            for (int ch = 0; ch < b.getNumChannels(); ++ch) for (int i = 0; i < b.getNumSamples(); ++i) sum += (double) b.getSample (ch, i) * b.getSample (ch, i);
+            return (float) juce::Decibels::gainToDecibels (std::sqrt (sum / (b.getNumSamples() * b.getNumChannels())));
+        };
+        for (auto style : { "Rock", "Metal", "Ballad" })
+        {
+            float pk = 0; double secs = 0;
+            const float c = loud ("Classic", style, pk, secs);
+            std::cout << "LEVEL " << style << " Classic " << juce::String (c, 1) << " dB";
+            for (auto& k : KitLibrary::catalogue())
+            {
+                const float l = loud (k.id, style, pk, secs);
+                std::cout << " | " << k.id << " " << juce::String (l, 1) << " dB (peak " << juce::String (pk, 2) << ", " << juce::String (secs, 1) << " s)";
+            }
+            std::cout << "\n";
+        }
+        if (auto demoDir = juce::SystemStats::getEnvironmentVariable ("RF_KIT_DEMO", {}); demoDir.isNotEmpty())
+        {
+            juce::AudioBuffer<float> all (2, 0);
+            for (auto style : { "Rock", "Funk", "Half-Time", "Ballad", "Metal" })
+                for (auto kitName : { "Black Pearl", "Muldjord Kit", "Salamander Drumkit", "DRS Kit" })
+                {
+                    Project q = Project::createDemo();
+                    q.drumKit = kitName;
+                    auto& r = q.riffs[0];
+                    r.bars = 4; r.bpm = juce::String (style) == "Ballad" ? 76 : juce::String (style) == "Metal" ? 150 : 104; r.beatsPerBar = 4;
+                    r.drums.style = style; setPatternFromStyle (r.drums, style, 16);
+                    for (auto& x : drumStyles()) if (juce::String (x.name) == style) { r.drums.swing = x.swing; r.drums.unit = x.unit; }
+                    r.drums.crashOnStart = true; r.drums.fill = true;
+                    juce::AudioBuffer<float> b;
+                    renderOffline (q, { r.id }, -2, 44100, b);
+                    b.setSize (2, b.getNumSamples() - 44100, true);
+                    const int at = all.getNumSamples();
+                    all.setSize (2, at + b.getNumSamples() + 22050, true);
+                    for (int ch = 0; ch < 2; ++ch) all.copyFrom (ch, at, b, ch, 0, b.getNumSamples());
+                }
+            juce::String e;
+            Export::write (all, 44100, juce::File (demoDir).getChildFile ("RiffForge-downloadable-kits-demo.mp3"), Export::Format::mp3, e);
+            std::cout << "DEMO written " << all.getNumSamples() / 44100.0 << " s " << e << "\n";
+        }
+        KitLibrary::get().setRoot ({});
+        for (auto& k : KitLibrary::catalogue())
+        {
+            root.getChildFile (k.id).getChildFile ("riffforge-kit.json").deleteFile();
+            for (auto& f : root.getChildFile (k.id).findChildFiles (juce::File::findFiles, true, "_probe_*")) f.deleteFile();
+            root.getChildFile (k.id).deleteFile();     // the link only
+        }
+        root.deleteRecursively();
     }
 
     // each riff has its own tempo and time signature

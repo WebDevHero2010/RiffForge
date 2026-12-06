@@ -6,6 +6,7 @@
 #include "Project.h"
 #include "DSP.h"
 #include "SampleKit.h"
+#include "SfzKit.h"
 
 struct DrumStyle { const char* name; float swing; int unit; const char* lanes[Lane::count]; };
 const std::vector<DrumStyle>& drumStyles();
@@ -25,6 +26,8 @@ public:
     void reset();
     // Kits live for the whole app run, so a plain pointer is safe; null = classic synth.
     void setKit (const SampleKit* k) { kit = k; }
+    // A downloaded kit (played by sfizz); takes over from 'kit' while set.
+    void setSfzKit (SfzKitPlayer* p) { sfzKit = p; }
     const SampleKit* getKit() const { return kit; }
     // barPos: where in the bar the hit falls (0..1); fills use it to move round the toms.
     void trigger (int lane, float velocity, float barPos = 0.0f);
@@ -55,6 +58,7 @@ private:
     };
     std::array<SampleVoice, 64> sampleVoices;
     const SampleKit* kit = nullptr;
+    SfzKitPlayer* sfzKit = nullptr;
     juce::uint32 rnd = 0x9e3779b9u, hits = 0;
     float rand01() { rnd ^= rnd << 13; rnd ^= rnd >> 17; rnd ^= rnd << 5; return (float) (rnd & 0xffffff) / 16777216.0f; }
     double sr = 48000;

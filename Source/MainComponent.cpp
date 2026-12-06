@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "MainComponent.h"
+#include "KitManager.h"
 #include "Drums.h"
 #include "MicAccess.h"
 #include "StartScreen.h"
@@ -270,6 +271,33 @@ MainComponent::MainComponent (AudioEngine& e, juce::ApplicationProperties& props
     ampPanel = std::make_unique<AmpPanel> (st);
     pluginPanel = std::make_unique<PluginPanel> (st);
     drumPanel = std::make_unique<DrumPanel> (st);
+    drumPanel->onMoreKits = [this] { showKitManager(); };
+    engine.onKitMessage = [this] (const juce::String& m) { st.say (m); };
+    for (auto& k : KitLibrary::catalogue()) kitStates[k.id] = KitLibrary::get().status (k.id).state;
+    kitWatcher.fn = [this]
+    {
+        using S = KitLibrary::State;
+        for (auto& k : KitLibrary::catalogue())
+        {
+            const auto now = KitLibrary::get().status (k.id);
+            const auto before = kitStates[k.id];
+            kitStates[k.id] = now.state;
+            if (now.state == before) continue;
+            if (now.state == S::installed && (before == S::unpacking || before == S::downloading))
+            {
+                if (st.project.drumKit == k.id) engine.projectChanged();     // the song was waiting for it
+                const auto id = k.id;
+                st.toast ("The " + id + " is installed", st.project.drumKit == id ? juce::String() : juce::String ("Use it"), [this, id]
+                {
+                    st.project.drumKit = id;
+                    st.changed (R_DRUMS);
+                });
+            }
+            else if (now.state == S::failed)
+                st.say ("The " + k.id + " didn't download: " + now.message);
+        }
+    };
+    KitLibrary::get().addChangeListener (&kitWatcher);
     tunerPanel = std::make_unique<TunerPanel> (st);
     setupPanel = std::make_unique<SetupPanel> (st);
     setupPanel->onCheckForUpdates = [this] { checkForUpdates (true); };
@@ -378,6 +406,9 @@ MainComponent::MainComponent (AudioEngine& e, juce::ApplicationProperties& props
 MainComponent::~MainComponent()
 {
     stopTimer();
+    KitLibrary::get().removeChangeListener (&kitWatcher);
+    if (auto* w = kitWindow.getComponent()) delete w;
+    engine.onKitMessage = nullptr;
     engine.onTransportChanged = nullptr; engine.onPluginsChanged = nullptr; engine.onTakeRecorded = nullptr;
     engine.stop();
     pluginPanel->closeAllEditors();
@@ -857,7 +888,7 @@ void MainComponent::timerCallback()
             repaint();
         }
     }
-    if (pendingUpdatePrompt != nullptr && startWindow == nullptr && tapWindow == nullptr && updateWindow == nullptr && ! exporting)
+    if (pendingUpdatePrompt != nullptr && startWindow == nullptr && tapWindow == nullptr && updateWindow == nullptr && kitWindow == nullptr && ! exporting)
     {
         auto r = std::move (pendingUpdatePrompt);
         showUpdateWindow (r.get());
@@ -1239,6 +1270,25 @@ void MainComponent::installUpdate (const juce::File& script, const juce::String&
     });
 }
 
+std::unique_ptr<juce::Component> MainComponent::kitManagerForTesting() { return std::make_unique<KitManagerPanel> (st); }
+
+void MainComponent::showKitManager()
+{
+    if (auto* w = kitWindow.getComponent()) { w->toFront (true); return; }
+    auto* panel = new KitManagerPanel (st);
+    panel->onClose = [this] { if (auto* w = kitWindow.getComponent()) w->exitModalState (0); };
+    juce::DialogWindow::LaunchOptions o;
+    o.content.setOwned (panel);
+    o.dialogTitle = "Drum Kits";
+    o.dialogBackgroundColour = Theme::modern() ? Theme::bg : juce::Colour (0xff23252e);
+    o.escapeKeyTriggersCloseButton = true;
+    o.useNativeTitleBar = true;
+    o.resizable = false;
+    o.componentToCentreAround = this;
+    kitWindow = o.launchAsync();
+    if (auto* w = kitWindow.getComponent()) w->setIcon (appIcon());
+}
+
 void MainComponent::showTapTempo()
 {
     if (auto* w = tapWindow.getComponent()) { w->toFront (true); return; }
@@ -1308,6 +1358,19 @@ void MainComponent::confirmDiscard (std::function<void()> then)
 
 void MainComponent::requestQuit (std::function<void()> quit)
 {
+    if (KitLibrary::get().busy())
+    {
+        juce::AlertWindow::showAsync (juce::MessageBoxOptions::makeOptionsOkCancel (juce::MessageBoxIconType::QuestionIcon, "Quit RiffForge",
+                                      "A drum kit is still downloading. Quitting stops the download; you can start it again later.",
+                                      "Quit", "Keep downloading", this),
+                                      [sp = juce::Component::SafePointer<MainComponent> (this), quit] (int r)
+                                      {
+                                          if (r != 1 || ! sp) return;
+                                          KitLibrary::get().cancelAll();
+                                          sp->requestQuit (quit);
+                                      });
+        return;
+    }
     if (! st.dirty) { quit(); return; }
     juce::AlertWindow::showAsync (juce::MessageBoxOptions::makeOptionsYesNoCancel (juce::MessageBoxIconType::WarningIcon, "Quit RiffForge",
                                   "Save changes to \"" + st.project.name + "\" before quitting?", "Save", "Don't save", "Cancel", this),

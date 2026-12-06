@@ -23,6 +23,7 @@ public:
         o.folderName = "RiffForge";
         o.osxLibrarySubFolder = "Application Support";
         props.setStorageParameters (o);
+        KitLibrary::get().setRoot (props.getUserSettings()->getFile().getParentDirectory().getChildFile ("Kits"));
 
         engine = std::make_unique<AudioEngine>();
         engine->loadSettings (props.getUserSettings());
@@ -178,6 +179,21 @@ public:
             up.showProgressForTesting (0.42, "Downloading... 2.9 MB of 6.7 MB");
             save (up, "update_progress.png");
             up.setLookAndFeel (nullptr);
+            {
+                // the Drum Kits window: one installed, one downloading, one not yet
+                auto& lib = KitLibrary::get();
+                const auto& cat = KitLibrary::catalogue();
+                KitLibrary::Status a; a.state = KitLibrary::State::installed; a.bytesOnDisk = 671'000'000;
+                KitLibrary::Status b; b.state = KitLibrary::State::downloading; b.progress = 0.37; b.message = "Downloading 101 MB of about 270 MB";
+                lib.setStatusForTesting (cat[0].id, a);
+                lib.setStatusForTesting (cat[1].id, b);
+                auto km = window->main->kitManagerForTesting();
+                km->setLookAndFeel (&window->main->getLookAndFeel());
+                save (*km, "kits.png");
+                km->setLookAndFeel (nullptr);
+                km.reset();
+                lib.setRoot (lib.getRoot());   // back to what's really there
+            }
         }
         if (! window || tab >= names.size()) { quit(); return; }
         window->main->showTab (names[tab]);
@@ -197,6 +213,8 @@ public:
 
     void shutdown() override
     {
+        KitLibrary::get().cancelAll();     // stop any kit download (leftovers are cleaned up next launch)
+        KitLibrary::get().waitUntilIdle (3000);
         window = nullptr;
         if (engine) engine->shutdown();
         engine = nullptr;

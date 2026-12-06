@@ -86,7 +86,7 @@ RiffForge has to be able to write to the folder it's installed in. On macOS, kee
 - **Song timeline:** drag riffs from the riff bank onto the timeline, reorder blocks, set repeats, and play from any block.
 - **Your plugins:** hosts VST3 (and Audio Units on macOS) after the built-in rack. Plugin settings are saved inside the project.
 - **Built-in amp rack:** gate, compressor, 4 amp models with 4x oversampling, 3 cabinets, chorus, tempo-synced delay and reverb. 7 factory presets, your own presets, and A/B tone slots.
-- **Virtual Drummer:** two real, sampled acoustic kits (**Black Pearl** and **Red Zeppelin**, from Glen MacArthur's AVL Drumkits) with five velocity layers per drum, plus the original synthesized **Classic** kit. Includes 11 styles, a step editor, swing, crash on beat one, a fill on the last bar, and a metronome. Hits vary slightly the way a real drummer's do, and the closed hi-hat cuts off a ringing open one.
+- **Virtual Drummer:** two real, sampled acoustic kits (**Black Pearl** and **Red Zeppelin**, from Glen MacArthur's AVL Drumkits) with five velocity layers per drum, plus the original synthesized **Classic** kit. Three bigger kits are free optional downloads: the **Muldjord Kit**, the **Salamander Drumkit** and the **DRS Kit** (see [Downloadable drum kits](#downloadable-drum-kits)). Includes 11 styles, a step editor, swing, crash on beat one, a fill on the last bar, and a metronome. Hits vary slightly the way a real drummer's do, and the closed hi-hat cuts off a ringing open one.
 - **Low latency:** ASIO (optional), WASAPI exclusive mode, CoreAudio and ALSA/JACK. Takes are automatically shifted to make up for driver and plugin latency.
 - **Export:** WAV (24/16-bit), FLAC, MP3, Opus, OGG Vorbis and AAC/M4A (AAC on Windows and macOS), for full songs or single riffs, with optional per-layer stems.
 - **Sharing:** export a single riff file for a bandmate to add a part to, then import it back.
@@ -159,7 +159,7 @@ The window follows the classic RiffWorks layout: three hardware-style sections, 
 - The tape across the top shows bars and beats with the playhead.
 - Tabs:
   - **LAYERS:** the recorded layers, with mute, solo, volume and pan.
-  - **VIRTUAL DRUMMER:** RiffForge's built-in drums. Pick a **KIT** (Black Pearl, Red Zeppelin or Classic) for the whole song, then a style and the step grid for each riff. Drum plugins you add go on **PLUGINS**. New songs start with Black Pearl; songs made before 1.8.0 keep the Classic kit until you change it.
+  - **VIRTUAL DRUMMER:** RiffForge's built-in drums. Pick a **KIT** (Black Pearl, Red Zeppelin, Classic, or a kit you've downloaded) for the whole song, then a style and the step grid for each riff. **MORE KITS...** opens the Drum Kits window, where you download, use and delete the optional kits. Drum plugins you add go on **PLUGINS**. New songs start with Black Pearl; songs made before 1.8.0 keep the Classic kit until you change it.
   - **RIFF EFFECTS:** the amp rack, with presets and A/B tone slots.
   - **PLUGINS:** your VST3/AU chain.
   - **TUNER**
@@ -191,6 +191,21 @@ The window follows the classic RiffWorks layout: three hardware-style sections, 
 
 **If takes sound late or early:** RiffForge already corrects for the latency your driver reports. If takes still sound a bit off against the drums, adjust **Extra offset** in Settings (positive if late, negative if early).
 
+### Downloadable drum kits
+The Virtual Drummer can download three larger multi-sampled acoustic kits. They're free, and they come straight from their authors' GitHub repositories (pinned to a tested version), so nothing extra is bundled with RiffForge.
+
+| Kit | What it is | Download | By | Licence |
+|---|---|---|---|---|
+| **Muldjord Kit** | Tama Superstar rock and metal kit, 16 microphones mixed to stereo | about 346 MB | Lars Muldjord and the [DrumGizmo](https://drumgizmo.org) team; SFZ mapping by kinwie ([source](https://github.com/sfzinstruments/DrumGizmo.MuldjordKit)) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| **Salamander Drumkit** | Natural-sounding kit with Paiste and Stagg cymbals and random hit variations | about 270 MB | Alexander Holm; SFZ mapping by kinwie ([source](https://github.com/studiorack/salamander-drumkit)) | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) |
+| **DRS Kit** | Handcrafted DRSDrums studio kit with Paiste cymbals, 13 microphones mixed to stereo | about 755 MB | Lars Muldjord, Bent Bisballe Nyeng and the [DrumGizmo](https://drumgizmo.org) team, with Jes Eiler of DRSDrums; SFZ mapping by kinwie ([source](https://github.com/sfzinstruments/DrumGizmo.DRSKit)) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+
+- Open **VIRTUAL DRUMMER > MORE KITS...** (or choose **Get more kits...** in the KIT list). Click **DOWNLOAD** next to a kit. You can keep working while it downloads, and **CANCEL** stops it.
+- Installed kits appear in the KIT list. **DELETE** removes a kit's files to free the space; you can download it again any time.
+- Kits are stored in a `Kits` folder next to RiffForge's settings (**OPEN FOLDER** shows it): `%APPDATA%\RiffForge\Kits` on Windows, `~/Library/Application Support/RiffForge/Kits` on macOS, and `~/RiffForge/Kits` on Linux.
+- A song remembers its kit. If you open it on a computer that doesn't have that kit, it plays Black Pearl and tells you which kit to download.
+- These kits are played by [sfizz](https://sfz.tools/sfizz/), which streams the samples from disk, so they don't use much memory.
+
 ## Project files
 `.riffforge` files are zip archives containing `project.json` plus each take as 24-bit stereo FLAC, so they're small and portable. Plugin settings are saved inside the project. If a project uses a plugin that isn't installed on the current computer, RiffForge tells you which one is missing and keeps going without it.
 
@@ -200,7 +215,7 @@ cmake -S . -B build -DRIFFFORGE_TESTS=ON
 cmake --build build --config Release --target RiffForgeTests
 build/RiffForgeTests_artefacts/Release/RiffForgeTests
 ```
-The tests are headless. They cover song and stem rendering, every drum style, odd time signatures, every amp preset staying within full scale, and save/load (including Share Riff files and Electron-version files). They also check the live record path against a simulated audio device, to confirm latency compensation lands a note exactly on the beat. Finally, they build a small real VST3 plugin and use it to check that RiffForge can scan, load, process audio through, bypass, and save and restore a plugin.
+The tests are headless. They cover song and stem rendering, every drum style, odd time signatures, every amp preset staying within full scale, and save/load (including Share Riff files and Electron-version files). They also check the live record path against a simulated audio device, to confirm latency compensation lands a note exactly on the beat. They install a small SFZ drum kit to check downloadable kits (unpacking, playing, choke groups, deleting, and falling back to Black Pearl). Finally, they build a small real VST3 plugin and use it to check that RiffForge can scan, load, process audio through, bypass, and save and restore a plugin.
 
 ## Code layout
 ```
@@ -213,6 +228,9 @@ Source/Engine.*           Audio device callback, plugin graph, transport, record
 Source/AmpRack.*          Built-in amp/effects processor and presets
 Source/Drums.*            Drum styles, sampled-kit voices and the classic synthesized kit
 Source/SampleKit.*        Reads the built-in SFZ drum kits
+Source/SfzKit.*           Plays downloaded drum kits through sfizz
+Source/KitLibrary.*       The downloadable kit catalogue: download, unpack, check and delete
+Source/KitManager.*       The Drum Kits window
 Source/Project.*          Data model and .riffforge file format
 Source/Widgets.h          Hardware skin: brushed panels, screws, chrome knobs, keycaps, LCDs, VU + LED meters
 Tests/                    Headless engine tests + a tiny VST3 used to test hosting
@@ -223,9 +241,11 @@ RiffForge is free software, released under the **GNU Affero General Public Licen
 
 RiffForge is built on [JUCE](https://juce.com), which is used under its AGPLv3 open-source option. The repository downloads JUCE at build time and doesn't bundle it.
 
-**Bundled libraries:** [shine](https://github.com/toots/shine) MP3 encoder (LGPL-2.0), [libopus](https://github.com/xiph/opus) and [libopusenc](https://github.com/xiph/libopusenc) (BSD). All are downloaded at build time. AAC/M4A uses the encoder built into Windows (Media Foundation) and macOS (AudioToolbox).
+**Bundled libraries:** [shine](https://github.com/toots/shine) MP3 encoder (LGPL-2.0), [libopus](https://github.com/xiph/opus) and [libopusenc](https://github.com/xiph/libopusenc) (BSD), and the [sfizz](https://github.com/sfztools/sfizz) SFZ player (BSD-2-Clause) with the libraries it includes (permissive licences; see its repository). All are downloaded at build time. AAC/M4A uses the encoder built into Windows (Media Foundation) and macOS (AudioToolbox).
 
 **Drum samples:** The Black Pearl and Red Zeppelin kits are the [AVL Drumkits](http://www.bandshed.net/avldrumkits/) by **Glen MacArthur**, licensed [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). They're bundled unmodified (a subset of the kit pieces) in [Resources/Kits/AVL-Drumkits](Resources/Kits/AVL-Drumkits), which also holds the licence. The samples stay under their own licence, not RiffForge's. Music you make with them is yours, and needs no credit.
+
+The **downloadable kits** aren't part of RiffForge or its repository. RiffForge downloads them from their authors' repositories, and they stay under their own licences, listed in [Downloadable drum kits](#downloadable-drum-kits). RiffForge changes one line of the Salamander Drumkit's kit file after downloading it, so it finds its samples folder.
 
 **Trademarks:** RiffForge is an independent project. It isn't affiliated with, endorsed by, or connected to Sonoma Wire Works. RiffWorks, InstantDrummer and RiffWorld are trademarks of their respective owners and are mentioned here only to describe this project's inspiration. VST is a trademark of Steinberg Media Technologies GmbH. Audio Units is a trademark of Apple Inc.
 

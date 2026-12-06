@@ -56,6 +56,8 @@ jobs:
 
       - name: Run engine tests
         shell: bash
+        env:
+          RF_LIVE_KIT_DOWNLOAD: "1"     # also download and install a real kit (Salamander, ~270 MB)
         run: |
           if [ -f build/RiffForgeTests_artefacts/Release/RiffForgeTests.exe ]; then
             build/RiffForgeTests_artefacts/Release/RiffForgeTests.exe

@@ -1,0 +1,38 @@
+# sfizz (BSD-2-Clause) - the SFZ engine that plays the Virtual Drummer's downloadable kits.
+# https://github.com/sfztools/sfizz
+#
+# Pass -DSFIZZ_DIR=/path/to/sfizz (a checkout with submodules) to build from a local copy;
+# otherwise it is downloaded at configure time.
+
+set(SFIZZ_DIR "" CACHE PATH "Optional path to a local sfizz checkout (with submodules)")
+
+set(SFIZZ_JACK OFF CACHE BOOL "" FORCE)
+set(SFIZZ_RENDER OFF CACHE BOOL "" FORCE)
+set(SFIZZ_SHARED OFF CACHE BOOL "" FORCE)
+set(SFIZZ_TESTS OFF CACHE BOOL "" FORCE)
+set(SFIZZ_BENCHMARKS OFF CACHE BOOL "" FORCE)
+set(SFIZZ_DEMOS OFF CACHE BOOL "" FORCE)
+set(SFIZZ_DEVTOOLS OFF CACHE BOOL "" FORCE)
+set(SFIZZ_USE_SNDFILE OFF CACHE BOOL "" FORCE)
+set(ENABLE_LTO OFF CACHE BOOL "" FORCE)
+
+# A universal macOS build compiles for arm64 and x86_64 at once; sfizz would add x86-only
+# flags (-msse2) for that. Its portable SIMD code (SIMDe) runs fine on both, so tell it arm64.
+if(APPLE AND CMAKE_OSX_ARCHITECTURES MATCHES ";")
+    set(PROJECT_SYSTEM_PROCESSOR "arm64" CACHE STRING "" FORCE)
+endif()
+
+if(SFIZZ_DIR)
+    add_subdirectory(${SFIZZ_DIR} ${CMAKE_BINARY_DIR}/sfizz EXCLUDE_FROM_ALL)
+else()
+    include(FetchContent)
+    FetchContent_Declare(sfizz
+        GIT_REPOSITORY https://github.com/sfztools/sfizz.git
+        GIT_TAG f5c6e29f23b8057867c08e88f5f6ac6738baa30b
+        GIT_SUBMODULES_RECURSE ON)
+    FetchContent_GetProperties(sfizz)
+    if(NOT sfizz_POPULATED)
+        FetchContent_Populate(sfizz)
+        add_subdirectory(${sfizz_SOURCE_DIR} ${sfizz_BINARY_DIR} EXCLUDE_FROM_ALL)
+    endif()
+endif()

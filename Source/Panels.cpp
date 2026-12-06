@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "Panels.h"
+#include "KitLibrary.h"
 #include "Drums.h"
 
 static void styleHeading (juce::Label& l, const juce::String& t)
@@ -490,16 +491,24 @@ DrumPanel::DrumPanel (AppState& s) : st (s)
 {
     swing = std::make_unique<Knob> ("Swing", 0.0, 1.0, 0.05, 0.0, [] (double v) { return juce::String ((int) std::lround (v * 100)) + "%"; }, Knob::black);
     volume = std::make_unique<Knob> ("Volume", 0.0, 1.2, 0.01, 0.8, [] (double v) { return juce::String (20 * std::log10 (juce::jmax (v, 0.001)), 1) + " dB"; }, Knob::black);
-    for (auto* c : std::initializer_list<juce::Component*> { &enabled, &style, &unit, &kit, swing.get(), volume.get(), &crash, &fill, &reset, &copyAll, &grid }) addAndMakeVisible (c);
+    for (auto* c : std::initializer_list<juce::Component*> { &enabled, &style, &unit, &kit, swing.get(), volume.get(), &crash, &fill, &reset, &copyAll, &moreKits, &grid }) addAndMakeVisible (c);
     kit.getProperties().set ("lcd", true);
-    for (int i = 0; i < Kits::names().size(); ++i) kit.addItem (Kits::names()[i], i + 1);
     kit.setTooltip ("The drum kit the Virtual Drummer plays, for the whole song");
+    moreKits.setTooltip ("Download more drum kits, or delete ones you don't use");
+    moreKits.onClick = [this] { if (onMoreKits) onMoreKits(); };
+    KitLibrary::get().addChangeListener (this);
     kit.onChange = [this]
     {
-        const auto name = kit.getText();
+        const int sel = kit.getSelectedId();
+        if (sel == 900)       // "Get more kits..."
+        {
+            fillKitList();
+            if (onMoreKits) juce::MessageManager::callAsync ([sp = juce::Component::SafePointer<DrumPanel> (this)] { if (sp && sp->onMoreKits) sp->onMoreKits(); });
+            return;
+        }
+        const auto name = kitIds[sel - 1];
         if (name.isEmpty() || name == st.project.drumKit) return;
         st.project.drumKit = name;
-        kit.setTooltip (Kits::describe (name));
         st.changed (R_DRUMS);
         repaint();
     };
@@ -553,8 +562,7 @@ void DrumPanel::rebuild()
 {
     auto& d = st.riff().drums;
     enabled.setToggleState (d.enabled, juce::dontSendNotification);
-    kit.setSelectedId (juce::jmax (0, Kits::names().indexOf (st.project.drumKit)) + 1, juce::dontSendNotification);
-    kit.setTooltip (Kits::describe (st.project.drumKit));
+    fillKitList();
     style.clear (juce::dontSendNotification);
     for (size_t i = 0; i < drumStyles().size(); ++i) style.addItem (drumStyles()[i].name, (int) i + 1);
     if (d.style == "Custom") style.addItem ("Custom", 999);
@@ -569,6 +577,33 @@ void DrumPanel::rebuild()
     repaint();
 }
 
+DrumPanel::~DrumPanel() { KitLibrary::get().removeChangeListener (this); }
+
+void DrumPanel::fillKitList()
+{
+    // Built-in sampled kits, then downloaded ones, then Classic. A song can name a kit that
+    // isn't installed here (it plays Black Pearl); it's still listed so the choice shows.
+    kitIds.clear();
+    for (const auto& n : Kits::names()) if (n != Kits::classic) kitIds.add (n);
+    for (const auto& k : KitLibrary::catalogue())
+        if (KitLibrary::get().isInstalled (k.id) || k.id == st.project.drumKit) kitIds.add (k.id);
+    kitIds.add (Kits::classic);
+    kit.clear (juce::dontSendNotification);
+    for (int i = 0; i < kitIds.size(); ++i)
+    {
+        const bool missing = KitLibrary::find (kitIds[i]) != nullptr && ! KitLibrary::get().isInstalled (kitIds[i]);
+        if (kitIds[i] == Kits::classic || (i == Kits::names().size() - 1 && kitIds[i] != Kits::classic)) kit.addSeparator();
+        kit.addItem (kitIds[i] + (missing ? " (not installed)" : ""), i + 1);
+    }
+    kit.addSeparator();
+    kit.addItem (juce::String (juce::CharPointer_UTF8 ("Get more kits\xe2\x80\xa6")), 900);
+    kit.setSelectedId (juce::jmax (0, kitIds.indexOf (st.project.drumKit)) + 1, juce::dontSendNotification);
+    if (const auto* k = KitLibrary::find (st.project.drumKit))
+        kit.setTooltip (k->description + (KitLibrary::get().isInstalled (k->id) ? juce::String() : juce::String (". Not installed here, so Black Pearl is playing.")));
+    else
+        kit.setTooltip (Kits::describe (st.project.drumKit));
+}
+
 void DrumPanel::setPlayStep (int s) { if (s != grid.playStep) { grid.playStep = s; grid.repaint(); } }
 
 juce::Rectangle<int> DrumPanel::faceplate() const { return getLocalBounds().withTrimmedLeft (150).reduced (12, 10).withHeight (118); }
@@ -578,6 +613,12 @@ juce::String DrumPanel::kitLine() const
 {
     const auto& k = st.project.drumKit;
     if (k == Kits::classic) return "Kit: Classic (synthesized)";
+    if (const auto* d = KitLibrary::find (k))
+    {
+        if (! KitLibrary::get().isInstalled (k)) return "Kit: " + k + " (not installed - playing Black Pearl)";
+        return "Kit: " + k + juce::String (juce::CharPointer_UTF8 ("  \xc2\xb7  ")) + d->shortCredit
+               + ", " + d->licence;
+    }
     return "Kit: " + k + juce::String (juce::CharPointer_UTF8 ("  \xc2\xb7  ")) + "AVL Drumkits by Glen MacArthur";
 }
 
@@ -679,7 +720,8 @@ void DrumPanel::resized()
     auto col = r.removeFromLeft (150).reduced (12, 0);
     col.removeFromTop (40);
     col.removeFromTop (16);                                   // "KIT" label
-    kit.setBounds (col.removeFromTop (24)); col.removeFromTop (16);
+    kit.setBounds (col.removeFromTop (24)); col.removeFromTop (6);
+    moreKits.setBounds (col.removeFromTop (22)); col.removeFromTop (16);
     reset.setBounds (col.removeFromTop (24)); col.removeFromTop (8);
     copyAll.setBounds (col.removeFromTop (24)); col.removeFromTop (16);
     crash.setBounds (col.removeFromTop (24)); col.removeFromTop (8);

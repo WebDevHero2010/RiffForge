@@ -9,6 +9,7 @@
 #include "SongViews.h"
 #include "UpdateWindow.h"
 #include "Ambient.h"
+#include "KitLibrary.h"
 
 // Guitar-shaped monitor button for the bottom strip.
 class MonitorButton : public juce::Button
@@ -153,6 +154,18 @@ private:
     juce::RecentlyOpenedFilesList recent;
     juce::Component::SafePointer<juce::DialogWindow> startWindow, tapWindow, updateWindow;
     void showUpdateWindow (const Update::Release* found);
+public:
+    void showKitManager();
+    std::unique_ptr<juce::Component> kitManagerForTesting();
+private:
+    juce::Component::SafePointer<juce::DialogWindow> kitWindow;
+    // Watches kit downloads: a toast when one finishes, and the engine reloads when the song's kit arrives.
+    struct KitWatcher : juce::ChangeListener
+    {
+        std::function<void()> fn;
+        void changeListenerCallback (juce::ChangeBroadcaster*) override { if (fn) fn(); }
+    } kitWatcher;
+    std::map<juce::String, KitLibrary::State> kitStates;
     void installUpdate (const juce::File& script, const juce::String& version);
     std::unique_ptr<Update::Release> pendingUpdatePrompt;   // found at launch, shown once the start window closes
     void addRecent (const juce::File&);

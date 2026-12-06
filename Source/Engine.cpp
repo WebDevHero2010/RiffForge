@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "Engine.h"
+#include "KitLibrary.h"
 
 using Graph = juce::AudioProcessorGraph;
 
@@ -20,11 +21,17 @@ static std::shared_ptr<const juce::AudioBuffer<float>> resampleTake (const Take&
     return out;
 }
 
-std::shared_ptr<Snapshot> buildSnapshot (const Project& p, double sr, const std::vector<juce::String>& segs, int only, ResampleCache* cache)
+std::shared_ptr<Snapshot> buildSnapshot (const Project& p, double sr, const std::vector<juce::String>& segs, int only, ResampleCache* cache,
+                                         std::shared_ptr<SfzKitPlayer> player)
 {
     auto s = std::make_shared<Snapshot>();
     s->sr = sr; s->metronome = p.metronome;
     s->drumKit = Kits::get (p.drumKit);
+    if (KitLibrary::find (p.drumKit) != nullptr)
+    {
+        if (player != nullptr && player->isLoaded() && player->getKitId() == p.drumKit) s->sfzKit = player;
+        else s->drumKit = Kits::get (Kits::defaultKit());       // stand-in until the kit is loaded (or if it isn't installed)
+    }
     bool anySolo = false;
     for (auto& t : p.tracks) anySolo |= t.solo;
     const int nt = p.numTracks();
@@ -173,6 +180,7 @@ void SongRenderer::renderSegmentChunk (const Snapshot& s, Transport& t, const Ri
     }
     std::sort (ev, ev + ne, [] (const Ev& a, const Ev& b) { return a.off < b.off; });
     drums.setKit (s.drumKit);
+    drums.setSfzKit (s.sfzKit.get());
     int cursor = 0;
     for (int e = 0; e < ne; ++e)
     {
@@ -185,7 +193,21 @@ void SongRenderer::renderSegmentChunk (const Snapshot& s, Transport& t, const Ri
 
 bool renderOffline (const Project& p, const std::vector<juce::String>& segs, int only, double sr, juce::AudioBuffer<float>& out)
 {
-    auto s = buildSnapshot (p, sr, segs, only);
+    // A downloaded kit gets its own player for the render (the live one belongs to the audio thread).
+    std::shared_ptr<SfzKitPlayer> player;
+    if (auto* def = KitLibrary::find (p.drumKit); def != nullptr && KitLibrary::get().isInstalled (p.drumKit))
+    {
+        player = std::make_shared<SfzKitPlayer>();
+        juce::String err;
+        if (player->load (KitLibrary::get().sfzFile (p.drumKit), def->map, err))
+        {
+            player->setKitId (p.drumKit);
+            player->prepare (sr, 4096);
+            player->setOffline (true);
+        }
+        else player.reset();
+    }
+    auto s = buildSnapshot (p, sr, segs, only, nullptr, player);
     if (s->song.empty()) return false;
     juce::int64 total = (juce::int64) (2.0 * sr);
     for (int idx : s->song) total += s->riffs[(size_t) idx].length;
@@ -285,12 +307,74 @@ void AudioEngine::setProject (Project* p)
     projectChanged();
 }
 
+// ---------------------------------------------------------------- downloaded kits
+void AudioEngine::updateKitPlayer()
+{
+    const auto id = project->drumKit;
+    const auto* def = KitLibrary::find (id);
+    if (def == nullptr) { livePlayer.reset(); loadingKit.clear(); return; }        // built-in kit
+    if (livePlayer != nullptr && livePlayer->getKitId() == id) return;              // already loaded
+    livePlayer.reset();
+    if (! KitLibrary::get().isInstalled (id))
+    {
+        if (missingKitReported != id && onKitMessage)
+            onKitMessage ("This song uses the " + id + ", which isn't installed, so Black Pearl is playing. "
+                          "Download it from VIRTUAL DRUMMER > MORE KITS.");
+        missingKitReported = id;
+        return;
+    }
+    if (loadingKit == id) return;
+    loadingKit = id;
+    if (onKitMessage) onKitMessage ("Loading the " + id + "...");
+    const auto file = KitLibrary::get().sfzFile (id);
+    const auto map = def->map;
+    const double sr = sampleRate.load();
+    const int block = maxBlock;
+    std::weak_ptr<bool> alive = aliveToken;
+    juce::Thread::launch ([this, alive, id, file, map, sr, block]
+    {
+        auto player = std::make_shared<SfzKitPlayer>();
+        juce::String err;
+        const bool ok = player->load (file, map, err);
+        player->setKitId (id);
+        player->prepare (sr, block);
+        juce::MessageManager::callAsync ([this, alive, id, player, ok, err]
+        {
+            if (alive.expired()) return;
+            if (loadingKit == id) loadingKit.clear();
+            if (! ok) { if (onKitMessage) onKitMessage (err); return; }
+            if (project == nullptr || project->drumKit != id) return;   // changed again meanwhile
+            if (sampleRate.load() != player->sampleRate()) player->prepare (sampleRate.load(), maxBlock);   // device changed while loading
+            livePlayer = player;
+            if (onKitMessage) onKitMessage (id + " ready");
+            projectChanged();
+        });
+    });
+}
+
+void AudioEngine::releaseKit (const juce::String& id)
+{
+    if (livePlayer != nullptr && livePlayer->getKitId() == id)
+    {
+        livePlayer.reset();
+        projectChanged();
+        // Wait (briefly) for the audio thread and older snapshots to let go, so its files can be deleted.
+        for (int i = 0; i < 50; ++i)
+        {
+            graveyard.erase (std::remove_if (graveyard.begin(), graveyard.end(), [] (auto& p) { return p.use_count() == 1; }), graveyard.end());
+            if (graveyard.empty()) break;
+            juce::Thread::sleep (10);
+        }
+    }
+}
+
 void AudioEngine::rackChanged() { if (project) rackProc->setSettings (project->rack); }
 
 void AudioEngine::projectChanged()
 {
     if (! project) return;
-    auto ns = buildSnapshot (*project, sampleRate.load(), project->songSegments(), -1, &resampleCache);
+    updateKitPlayer();
+    auto ns = buildSnapshot (*project, sampleRate.load(), project->songSegments(), -1, &resampleCache, livePlayer);
     std::shared_ptr<Snapshot> old;
     { const juce::SpinLock::ScopedLockType sl (snapLock); old = snap; snap = ns; }
     {
@@ -456,6 +540,7 @@ void AudioEngine::audioDeviceAboutToStart (juce::AudioIODevice* dev)
     graph->setPlayConfigDetails (2, 2, sr, maxBlock);
     graph->prepareToPlay (sr, maxBlock);
     renderer.prepare (sr);
+    if (livePlayer != nullptr) livePlayer->prepare (sr, maxBlock);
     limiter.prepare ({ sr, (juce::uint32) maxBlock, 2 });
     limiter.setThreshold (-1.0f); limiter.setRelease (100.0f);
     deviceLatency.store (dev->getInputLatencyInSamples() + dev->getOutputLatencyInSamples());

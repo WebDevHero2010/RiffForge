@@ -22,6 +22,7 @@ struct Snapshot
 {
     double sr = 48000;
     const SampleKit* drumKit = nullptr;   // Virtual Drummer kit (null = classic synth); lives for the app's lifetime
+    std::shared_ptr<SfzKitPlayer> sfzKit; // a downloaded kit, when the song uses one and it's loaded
     bool metronome = true;
     std::vector<float> gainL, gainR;
     float drumGain = 0.8f;
@@ -37,8 +38,9 @@ struct Snapshot
 using ResampleCache = std::map<juce::String, std::pair<double, std::shared_ptr<const juce::AudioBuffer<float>>>>;
 
 // only: -1 full mix, -2 drums only, >= 0 that track only
+// player: the loaded downloadable kit to use if the song asks for it (else Black Pearl stands in).
 std::shared_ptr<Snapshot> buildSnapshot (const Project&, double sampleRate, const std::vector<juce::String>& songSegments,
-                                         int only = -1, ResampleCache* cache = nullptr);
+                                         int only = -1, ResampleCache* cache = nullptr, std::shared_ptr<SfzKitPlayer> player = {});
 
 enum class PlayMode { loop, song, recordOnce };
 
@@ -85,6 +87,11 @@ public:
     void setProject (Project* p);
     void projectChanged();       // call after any edit that affects playback
     void rackChanged();          // push project->rack into the rack processor
+    // Stop using a downloaded kit (before deleting its files).
+    void releaseKit (const juce::String& kitId);
+    // Kit loading progress / problems, for a toast. Message thread.
+    std::function<void (const juce::String&)> onKitMessage;
+    bool isKitLoading() const { return loadingKit.isNotEmpty(); }
     Project* getProject() { return project; }
 
     // ---- transport
@@ -171,6 +178,10 @@ private:
     juce::SpinLock snapLock;
     std::shared_ptr<Snapshot> snap;
     std::vector<std::shared_ptr<Snapshot>> graveyard;
+    void updateKitPlayer();
+    std::shared_ptr<SfzKitPlayer> livePlayer;
+    juce::String loadingKit, missingKitReported;
+    std::shared_ptr<bool> aliveToken = std::make_shared<bool> (true);
     ResampleCache resampleCache;
 
     // transport (guarded by transportLock)

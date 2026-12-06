@@ -59,7 +59,8 @@ namespace Update
     bool fetchText (const juce::String& url, juce::String& out, juce::String& error);
     // progress (bytesDone, bytesTotal or -1) -> return false to cancel.
     bool download (const juce::String& url, const juce::File& dest, juce::int64 expectedSize,
-                   std::function<bool (juce::int64, juce::int64)> progress, juce::String& error);
+                   std::function<bool (juce::int64, juce::int64)> progress, juce::String& error,
+                   int timeoutSec = 900);   // Linux only: curl/wget's overall time limit
     // Fetch and parse the latest release.
     bool checkLatest (Release& out, juce::String& error);
 

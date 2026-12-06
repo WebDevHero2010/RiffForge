@@ -183,6 +183,12 @@ void DrumSynth::renderSamples (float* L, float* R, int n, float gain)
 
 void DrumSynth::trigger (int lane, float vel, float barPos)
 {
+    if (sfzKit != nullptr)
+    {
+        const int midiVel = juce::jlimit (1, 127, (int) std::lround (24.0f + vel * 96.0f + (rand01() - 0.5f) * 10.0f));
+        sfzKit->trigger (lane, midiVel, barPos, hits++);
+        return;
+    }
     if (kit != nullptr) { triggerSample (lane, vel, barPos); return; }
     auto& v = allocate();
     v = Voice();
@@ -234,6 +240,7 @@ void DrumSynth::click (bool downbeat)
 
 void DrumSynth::render (float* L, float* R, int n, float gain, float clickGain)
 {
+    if (sfzKit != nullptr) sfzKit->render (L, R, n, gain * sfzKit->laneMap().trim);
     renderSamples (L, R, n, gain);
     gain *= 0.56f;   // kit trim (-5 dB): the raw voices peak above full scale
     const double twoPi = 2.0 * 3.141592653589793;

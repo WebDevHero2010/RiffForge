@@ -52,10 +52,12 @@ private:
 };
 
 // ---------------------------------------------------------------- drums
-class DrumPanel : public juce::Component
+class DrumPanel : public juce::Component, private juce::ChangeListener
 {
 public:
     explicit DrumPanel (AppState&);
+    ~DrumPanel() override;
+    std::function<void()> onMoreKits;     // opens the Drum Kits window
     void rebuild();
     void setPlayStep (int step);
     void resized() override;
@@ -73,11 +75,15 @@ private:
     juce::Rectangle<int> faceplate() const;
     juce::Rectangle<int> screen() const;
     juce::String kitLine() const;
+    void fillKitList();
+    void changeListenerCallback (juce::ChangeBroadcaster*) override { fillKitList(); repaint(); }
+    juce::StringArray kitIds;             // combo item id n -> kitIds[n - 1]
     AppState& st;
     LedToggle enabled;
     juce::ComboBox style, unit, kit;
     std::unique_ptr<Knob> swing, volume;
     juce::TextButton crash { "CRASH ON 1" }, fill { "FILL LAST BAR" }, reset { "RESET PATTERN" }, copyAll { "COPY TO ALL RIFFS" };
+    juce::TextButton moreKits { "MORE KITS..." };
     Grid grid { st };
     Skin::Texture colTex;
 };
