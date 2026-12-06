@@ -267,7 +267,6 @@ MainComponent::MainComponent (AudioEngine& e, juce::ApplicationProperties& props
     inGainKnob = std::make_unique<Knob> ("Gain", 0.0, 4.0, 0.05, 1.0, [] (double v) { return juce::String (20 * std::log10 (juce::jmax (v, 0.001)), 1) + " dB"; });
     inGainKnob->setValue (engine.getInputGain());
     inGainKnob->onChange = [this] (double v) { engine.setInputGain ((float) v); st.props.getUserSettings()->setValue ("inputGain", v); setupPanel->rebuild(); };
-    bSetup.onClick = [this] { showTab ("AUDIO SETUP"); };
     themeSel.getProperties().set ("lcd", true);
     for (auto s : Theme::allStyles()) themeSel.addItem (Theme::nameOf (s), (int) s);
     themeSel.setSelectedId ((int) Theme::style, juce::dontSendNotification);
@@ -284,7 +283,7 @@ MainComponent::MainComponent (AudioEngine& e, juce::ApplicationProperties& props
         auto* us = st.props.getUserSettings();
         setGlow (us->getBoolValue ("glowOn", true), us->getIntValue ("glowLevel", 5), false);
     }
-    for (auto* c : std::initializer_list<juce::Component*> { &bInput, &inChannel, &inMeter, &bMonitor, clickKnob.get(), inGainKnob.get(), &levels, &bSetup })
+    for (auto* c : std::initializer_list<juce::Component*> { &bInput, &inChannel, &inMeter, &bMonitor, clickKnob.get(), inGainKnob.get(), &levels })
         addAndMakeVisible (c);
 
     addChildComponent (toast);
@@ -556,8 +555,7 @@ void MainComponent::resized()
         clickKnob->setBounds (a.removeFromLeft (64).withTrimmedTop (-6).withTrimmedBottom (-4));
         inGainKnob->setBounds (a.removeFromLeft (64).withTrimmedTop (-6).withTrimmedBottom (-4));
         a.removeFromLeft (14);
-        bSetup.setBounds (a.removeFromRight (120).withSizeKeepingCentre (120, 28));
-        a.removeFromRight (16);
+        a.removeFromRight (6);
         auto lv = a;
         engraving (lv.removeFromLeft (56), "LEVELS", 12.0f, true);
         levels.setBounds (lv.withSizeKeepingCentre (lv.getWidth(), 26));

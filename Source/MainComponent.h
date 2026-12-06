@@ -124,7 +124,6 @@ private:
     MonitorButton bMonitor;
     std::unique_ptr<Knob> clickKnob, inGainKnob;
     LedMeter levels { 2, 18 };
-    juce::TextButton bSetup { "AUDIO SETUP" };
     juce::ComboBox themeSel;
     LedToggle glowToggle;
     LcdNumber glowLevel { 1, 10, 1 };

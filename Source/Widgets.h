@@ -13,7 +13,7 @@ namespace Theme
 {
     // One layout, many looks. THE OG THEME is the hardware-rack skin; every other theme is a
     // flat palette (see apply()). modern() means "draw flat" and is true for all of them.
-    enum class Style { og = 1, modernDark = 2, dracula = 3, neonTide = 4, neonArcade = 5, night = 6, light = 7 };
+    enum class Style { og = 1, modernDark = 2, dracula = 3, neonTide = 4, neonArcade = 5, night = 6, light = 7, cherryBlossom = 8 };
     inline Style style = Style::og;
     inline int version = 0;                    // bumps on every theme change (invalidates caches)
     inline bool modern() { return style != Style::og; }
@@ -34,13 +34,14 @@ namespace Theme
             case Style::neonArcade: return "Neon Arcade";
             case Style::night:      return "Night";
             case Style::light:      return "Light";
+            case Style::cherryBlossom: return "Cherry Blossom";
             case Style::og:
             default:                return "THE OG THEME";
         }
     }
     inline const std::vector<Style>& allStyles()
     {
-        static const std::vector<Style> v { Style::og, Style::modernDark, Style::dracula, Style::neonTide, Style::neonArcade, Style::night, Style::light };
+        static const std::vector<Style> v { Style::og, Style::modernDark, Style::dracula, Style::neonTide, Style::neonArcade, Style::night, Style::cherryBlossom, Style::light };
         return v;
     }
 
@@ -96,6 +97,10 @@ namespace Theme
                 return { 0xff0f1934, 0xff15234a, 0xff1d356d, 0xff243f78, 0xff52366f, 0xffe9e6f5, 0xff9d97bd, 0xffc23e73, 0xffe0789f,
                          0xffff4d6d, 0xff4ade80, 0xffc9a7e8, false,
                          { 0xffc23e73, 0xff7aa2ff, 0xffe0789f, 0xff86c5da, 0xffb48cff, 0xffffb86b, 0xff6ee7b7, 0xffe9e6f5 } };
+            case Style::cherryBlossom:   // colorhunt f4f0eb d5b0b0 3b3b5e 1a1d46: navy dusk, cream text, blossom-pink accents
+                return { 0xff141738, 0xff1a1d46, 0xff252957, 0xff2c3060, 0xff3b3b5e, 0xfff4f0eb, 0xffb7adbd, 0xffd5b0b0, 0xfff4f0eb,
+                         0xffff6f86, 0xff8fd8b0, 0xffd5b0b0, false,
+                         { 0xffeaa6bb, 0xff9fb6ea, 0xfff4f0eb, 0xffd5b0b0, 0xffb8a2dd, 0xff8fd1c1, 0xfff2c48d, 0xffc7a3d6 } };
             case Style::light:
                 return { 0xfff3f4f7, 0xffffffff, 0xffeef0f4, 0xffe1e4ea, 0xffc9ced8, 0xff1f2430, 0xff6b7280, 0xff2563eb, 0xffd97706,
                          0xffdc2626, 0xff16a34a, 0xff2563eb, true,

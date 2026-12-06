@@ -27,9 +27,10 @@ Pick a look from the **THEME** menu under the logo. The layout stays the same an
 | **Neon Tide** | Deep navy with teal and aqua |
 | **Neon Arcade** | Indigo with orange and yellow |
 | **Night** | Midnight blue to plum with rose accents |
+| **Cherry Blossom** | Navy dusk with cream text and blossom-pink accents ([palette](https://colorhunt.co/palette/f4f0ebd5b0b03b3b5e1a1d46)) |
 | **Light** | Clean white panels with blue accents |
 
-![The flat themes](docs/screenshots/themes.png)
+![All eight themes](docs/screenshots/themes.png)
 
 ### Glow
 The **GLOW** switch next to the theme menu adds a soft light to the riff bank, the VU meters, the input and output LED meters, the input key and the monitor button. The meters glow brighter as the signal gets louder. The box beside the switch sets the intensity from **1** (faint) to **10** (brightest): drag it, scroll it or click its arrows. Glow works with every theme and is remembered.
@@ -65,7 +66,7 @@ RiffForge has to be able to write to the folder it's installed in. On macOS, kee
 - **Tap tempo window:** tap a pad with your mouse, trackpad or Space bar and RiffForge works out the BPM, ignoring a stray tap. Then use it or keep the current tempo.
 - **Built-in updater:** checks for new versions at launch (you can turn this off), verifies the download, and installs it with one click.
 - **Status lights** on the LAYERS, DRUMS, RIFF EFFECTS, PLUGINS, TUNER and AUDIO SETUP tabs show at a glance which ones are in use.
-- **Chromatic tuner**, analog-style VU meters, seven themes and an adjustable glow, all drawn in code.
+- **Chromatic tuner**, analog-style VU meters, eight themes and an adjustable glow, all drawn in code.
 
 ## Getting a build
 
@@ -148,7 +149,7 @@ The window follows the classic RiffWorks layout: three hardware-style sections, 
 - Input on/off and the input channel, with an input LED meter.
 - The guitar button turns monitoring on and off.
 - CLICK sets metronome volume. GAIN sets input gain.
-- LEVELS shows the output meter, and AUDIO SETUP jumps to the setup tab.
+- LEVELS shows the output meter.
 
 **Getting started**
 1. **Audio Setup:** pick your interface and a buffer of 64–256 samples, then turn **INPUT** on (use headphones).
