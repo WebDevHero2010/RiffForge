@@ -204,6 +204,8 @@ The Virtual Drummer can download three larger multi-sampled acoustic kits. They'
 | **Salamander Drumkit** | Natural-sounding kit with Paiste and Stagg cymbals and random hit variations | about 270 MB | Alexander Holm; SFZ mapping by kinwie ([source](https://github.com/studiorack/salamander-drumkit)) | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) |
 | **DRS Kit** | Handcrafted DRSDrums studio kit with Paiste cymbals, 13 microphones mixed to stereo | about 755 MB | Lars Muldjord, Bent Bisballe Nyeng and the [DrumGizmo](https://drumgizmo.org) team, with Jes Eiler of DRSDrums; SFZ mapping by kinwie ([source](https://github.com/sfzinstruments/DrumGizmo.DRSKit)) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 
+<img src="docs/screenshots/drum-kits.png" width="480" alt="Drum Kits window">
+
 - Open **VIRTUAL DRUMMER > MORE KITS...** (or choose **Get more kits...** in the KIT list). Click **DOWNLOAD** next to a kit. You can keep working while it downloads, and **CANCEL** stops it.
 - Installed kits appear in the KIT list. **DELETE** removes a kit's files to free the space; you can download it again any time.
 - Kits are stored in a `Kits` folder next to RiffForge's settings (**OPEN FOLDER** shows it): `%APPDATA%\RiffForge\Kits` on Windows, `~/Library/Application Support/RiffForge/Kits` on macOS, and `~/RiffForge/Kits` on Linux.

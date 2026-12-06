@@ -39,6 +39,25 @@ public:
     static std::unique_ptr<juce::Component> panelPickerForTesting();
     void stepAnimationForTesting (float seconds) { ambient.warmUp (seconds); repaint(); }
     void strikeForTesting() { ambient.strikeForTesting(); }
+    // Screenshots: no tooltips or toasts in the way, and a chosen riff selected.
+    void cleanForScreenshot()
+    {
+        tooltips.setMillisecondsBeforeTipAppears (1000000); tooltips.hideTip(); toast.setVisible (false);
+        // hover-only buttons (a layer's "Clear") that the parked mouse pointer may have revealed
+        std::function<void (juce::Component&)> hide = [&hide] (juce::Component& c)
+        {
+            for (auto* ch : c.getChildren())
+            {
+                if (auto* b = dynamic_cast<juce::TextButton*> (ch); b != nullptr && b->getButtonText() == "Clear") b->setVisible (false);
+                hide (*ch);
+            }
+        };
+        hide (*this);
+    }
+    void selectRiffForTesting (const juce::String& name)
+    {
+        for (auto& r : st.project.riffs) if (r.name == name && st.selectRiff) { st.selectRiff (r.id); return; }
+    }
     void audioStarted (bool micGranted);
     void showStartWindow();
     void launchedNormally();                       // after startup: post-update message + automatic update check

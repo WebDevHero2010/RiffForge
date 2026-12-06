@@ -76,6 +76,11 @@ public:
                 for (auto s : Theme::allStyles()) if ((int) s == id) window->main->setThemeForTesting (s);
                 if (arg == "--theme=modern") window->main->setThemeForTesting (Theme::Style::modernDark);
             }
+            if (arg.startsWith ("--riff=") && window && window->main)
+            {
+                const auto name = arg.fromFirstOccurrenceOf ("=", false, false).replace ("_", " ");
+                juce::MessageManager::callAsync ([this, name] { if (window && window->main) window->main->selectRiffForTesting (name); });
+            }
             if (arg == "--perf" && window && window->main)
             {   // developer aid: average time to draw one full frame of the main window
                 juce::Timer::callAfterDelay (1500, [this]
@@ -204,11 +209,13 @@ public:
             }
         }
         if (! window || tab >= names.size()) { quit(); return; }
+        juce::Desktop::getInstance().setMousePosition ({ 1, 1 });       // no hover highlights in the shots
         window->main->showTab (names[tab]);
         window->main->stepAnimationForTesting (tab == 0 ? 6.0f : 0.5f);
         juce::Timer::callAfterDelay (500, [this, dir, tab]
         {
             window->main->strikeForTesting();
+            window->main->cleanForScreenshot();
             auto img = window->main->createComponentSnapshot (window->main->getLocalBounds());
             auto f = dir.getChildFile ("tab" + juce::String (tab) + ".png");
             f.deleteFile();
