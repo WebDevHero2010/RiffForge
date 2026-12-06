@@ -585,21 +585,29 @@ int main()
 
         // live check against GitHub (skipped when offline / rate-limited)
         Release live; juce::String liveErr;
+        // Informational only: GitHub's live state changes under us (e.g. a release whose downloads are
+        // still being built - including the very build running these tests), so this never fails the run.
         if (checkLatest (live, liveErr))
         {
             const bool all = pickAsset (live, Kind::windowsZip) && pickAsset (live, Kind::macZip) && pickAsset (live, Kind::linuxZip) && pickAsset (live, Kind::linuxAppImage);
-            CHECK (all && compareVersions (live.version, "1.3.0") >= 0, "update: GitHub's latest release (" + live.version + ") has a download for every system");
-            bool digests = true; for (auto& a : live.assets) digests = digests && a.sha256.length() == 64;
-            CHECK (digests, "update: GitHub lists a SHA-256 for every download");
-            // real download through the same code path the app uses, then the checksum check
-            const Asset* smallest = nullptr;
-            for (auto& a : live.assets) if (smallest == nullptr || a.size < smallest->size) smallest = &a;
-            auto dlFile = tmp.getChildFile ("live").getChildFile (smallest->name);
-            juce::int64 lastSeen = 0;
-            juce::String dlErr;
-            const bool got = download (smallest->url, dlFile, smallest->size, [&lastSeen] (juce::int64 d, juce::int64) { lastSeen = d; return true; }, dlErr);
-            CHECK (got && verify (dlFile, *smallest, dlErr) && lastSeen == smallest->size,
-                   "update: downloaded " + smallest->name + " (" + juce::String (smallest->size / 1048576.0, 1) + " MB) and its SHA-256 matches " + dlErr);
+            if (! all)
+                std::cout << "SKIP  update: GitHub's latest release (" << live.version << ") is still getting its downloads attached\n";
+            else
+            {
+                CHECK (compareVersions (live.version, "1.3.0") >= 0, "update: GitHub's latest release (" + live.version + ") has a download for every system");
+                bool digests = true; for (auto& a : live.assets) digests = digests && a.sha256.length() == 64;
+                CHECK (digests, "update: GitHub lists a SHA-256 for every download");
+                // real download through the same code path the app uses, then the checksum check
+                const Asset* smallest = nullptr;
+                for (auto& a : live.assets) if (smallest == nullptr || a.size < smallest->size) smallest = &a;
+                auto dlFile = tmp.getChildFile ("live").getChildFile (smallest->name);
+                juce::int64 lastSeen = 0;
+                juce::String dlErr;
+                if (download (smallest->url, dlFile, smallest->size, [&lastSeen] (juce::int64 d, juce::int64) { lastSeen = d; return true; }, dlErr))
+                    CHECK (verify (dlFile, *smallest, dlErr) && lastSeen == smallest->size,
+                           "update: downloaded " + smallest->name + " (" + juce::String (smallest->size / 1048576.0, 1) + " MB) and its SHA-256 matches " + dlErr);
+                else std::cout << "SKIP  update: live download (" << dlErr << ")\n";
+            }
         }
         else std::cout << "SKIP  update: live GitHub check (" << liveErr << ")\n";
         tmp.deleteRecursively();
