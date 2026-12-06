@@ -11,6 +11,8 @@
 #include "TapTempoWindow.h"
 #include <BinaryData.h>
 
+static juce::String currentAppVersion();
+
 // ================================================================ monitor button (guitar icon)
 void MonitorButton::paintButton (juce::Graphics& g, bool over, bool)
 {
@@ -888,11 +890,6 @@ void MainComponent::timerCallback()
             repaint();
         }
     }
-    if (pendingUpdatePrompt != nullptr && startWindow == nullptr && tapWindow == nullptr && updateWindow == nullptr && kitWindow == nullptr && ! exporting)
-    {
-        auto r = std::move (pendingUpdatePrompt);
-        showUpdateWindow (r.get());
-    }
 
     const auto pos = engine.getPosition();
     if (! pos.playing)
@@ -978,6 +975,12 @@ void MainComponent::showStartWindow()
     screen->onBrowse = [this, finish] { finish ([this] { cmdOpen(); }); };
     screen->onOpenRecent = [this, finish] (const juce::File& f) { finish ([this, f] { openFile (f); }); };
     screen->onRemoveRecent = [this] (const juce::File& f) { recent.removeFile (f); saveRecent(); };
+    screen->currentVersion = currentAppVersion();
+    screen->onUpdateButton = [this]
+    {
+        if (updateCheckState == (int) StartScreen::UpdateState::available && latestRelease != nullptr) showUpdateWindow (latestRelease.get());
+        else startUpdateCheck (true);
+    };
 
     juce::DialogWindow::LaunchOptions o;
     o.content.setOwned (screen);
@@ -990,6 +993,19 @@ void MainComponent::showStartWindow()
     o.componentToCentreAround = this;
     startWindow = o.launchAsync();
     if (auto* w = startWindow.getComponent()) w->setIcon (appIcon());
+    showUpdateStateOnStartScreen();
+}
+
+StartScreen* MainComponent::startScreen() const
+{
+    if (auto* w = startWindow.getComponent()) return dynamic_cast<StartScreen*> (w->getContentComponent());
+    return nullptr;
+}
+
+void MainComponent::showUpdateStateOnStartScreen()
+{
+    if (auto* s = startScreen())
+        s->setUpdateState ((StartScreen::UpdateState) updateCheckState, latestRelease != nullptr ? latestRelease->version : juce::String());
 }
 
 void MainComponent::audioStarted (bool micGranted)
@@ -1196,25 +1212,44 @@ void MainComponent::launchedNormally()
     Update::workDir().deleteRecursively();
 
     if (us->getBoolValue ("autoCheckUpdates", true))
-        juce::Timer::callAfterDelay (2500, [sp = juce::Component::SafePointer<MainComponent> (this)] { if (sp) sp->checkForUpdates (false); });
+        startUpdateCheck (false);
 }
 
 void MainComponent::checkForUpdates (bool manual)
 {
     if (manual) { showUpdateWindow (nullptr); return; }
-    // Quiet launch check: only speak up if there's something newer that wasn't skipped.
+    startUpdateCheck (false);
+}
+
+// Asks GitHub in the background. The answer goes on the start window's update button; if the
+// start window has already closed, a newer version is mentioned in a toast instead.
+void MainComponent::startUpdateCheck (bool fromButton)
+{
+    using U = StartScreen::UpdateState;
+    if (updateCheckState == (int) U::checking) return;
+    updateCheckState = (int) U::checking;
+    showUpdateStateOnStartScreen();
     juce::Component::SafePointer<MainComponent> sp (this);
     const auto cur = currentAppVersion();
-    const auto skipped = st.props.getUserSettings()->getValue ("skippedUpdate");
-    juce::Thread::launch ([sp, cur, skipped]
+    juce::Thread::launch ([sp, cur, fromButton]
     {
         Update::Release r; juce::String err;
-        if (! Update::checkLatest (r, err)) return;   // offline etc. - stay quiet
-        if (Update::compareVersions (r.version, cur) <= 0 || Update::compareVersions (r.version, skipped) == 0) return;
-        juce::MessageManager::callAsync ([sp, r]
+        const bool ok = Update::checkLatest (r, err);
+        juce::MessageManager::callAsync ([sp, r, ok, cur, fromButton]
         {
             if (! sp) return;
-            sp->pendingUpdatePrompt = std::make_unique<Update::Release> (r);   // shown by the timer when nothing else is open
+            const bool newer = ok && Update::compareVersions (r.version, cur) > 0;
+            sp->latestRelease = newer ? std::make_unique<Update::Release> (r) : nullptr;
+            sp->updateCheckState = (int) (! ok ? U::failed : newer ? U::available : U::upToDate);
+            if (sp->startScreen() != nullptr) { sp->showUpdateStateOnStartScreen(); return; }
+            if (! newer || fromButton) return;
+            if (Update::autoInstallForTesting) { sp->showUpdateWindow (sp->latestRelease.get()); return; }
+            // No start window (a song was opened directly, or it was closed before GitHub answered).
+            if (Update::compareVersions (r.version, sp->st.props.getUserSettings()->getValue ("skippedUpdate")) == 0) return;
+            sp->toast.show ("RiffForge " + r.version + " is available", "Update", [sp]
+            {
+                if (sp && sp->latestRelease != nullptr) sp->showUpdateWindow (sp->latestRelease.get());
+            });
         });
     });
 }

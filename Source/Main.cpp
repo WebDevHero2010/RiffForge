@@ -119,6 +119,14 @@ public:
             // also capture the start window
             StartScreen s (window->main->recentProjects(), MainComponent::appIcon());
             s.setLookAndFeel (&window->main->getLookAndFeel());
+            s.currentVersion = getApplicationVersion();
+            s.setUpdateState (StartScreen::UpdateState::upToDate);
+            {
+                auto im = s.createComponentSnapshot (s.getLocalBounds());
+                auto fu = dir.getChildFile ("start_uptodate.png"); fu.deleteFile();
+                juce::FileOutputStream ou (fu); juce::PNGImageFormat().writeImageToStream (im, ou); ou.flush();
+            }
+            s.setUpdateState (StartScreen::UpdateState::available, "9.9.0");
             auto img = s.createComponentSnapshot (s.getLocalBounds());
             auto f = dir.getChildFile ("start.png");
             f.deleteFile();

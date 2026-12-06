@@ -16,6 +16,13 @@ public:
     std::function<void()> onNew, onBrowse;
     std::function<void (const juce::File&)> onOpenRecent;
     std::function<void (const juce::File&)> onRemoveRecent;
+    std::function<void()> onUpdateButton;      // "Update available" opens the update window; otherwise checks again
+
+    // The update button in the corner: shows whether a newer RiffForge is out.
+    enum class UpdateState { idle, checking, upToDate, available, failed };
+    void setUpdateState (UpdateState, const juce::String& version = {});
+    UpdateState getUpdateState() const { return updateState; }
+    juce::String currentVersion;               // shown under the update button
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -38,6 +45,9 @@ private:
 
     juce::Image icon;
     juce::Array<Entry> entries;
+    UpdateState updateState = UpdateState::idle;
+    juce::String updateVersion;
+    juce::TextButton updateBtn;
     juce::TextButton newBtn { "NEW PROJECT" }, openBtn { "OPEN PROJECT..." };
     juce::TextButton promptRemove { "REMOVE FROM LIST" }, promptKeep { "KEEP" };
     juce::Rectangle<int> listArea;

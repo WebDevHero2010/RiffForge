@@ -21,11 +21,39 @@ StartScreen::StartScreen (const juce::StringArray& recentPaths, juce::Image ic) 
     promptRemove.getProperties().set ("bold", true);
     promptRemove.onClick = [this] { if (asking >= 0) removeEntry (asking); };
     promptKeep.onClick = [this] { asking = -1; layoutPrompt(); repaint(); };
+    updateBtn.setWantsKeyboardFocus (false);
+    updateBtn.onClick = [this] { if (onUpdateButton) onUpdateButton(); };
+    addAndMakeVisible (updateBtn);
+    setUpdateState (UpdateState::idle);
     addAndMakeVisible (newBtn);
     addAndMakeVisible (openBtn);
     addChildComponent (promptRemove);
     addChildComponent (promptKeep);
     setSize (620, 230 + juce::jmax (1, entries.size()) * kRowH + 40);
+}
+
+void StartScreen::setUpdateState (UpdateState st, const juce::String& version)
+{
+    updateState = st;
+    updateVersion = version;
+    const bool avail = st == UpdateState::available;
+    updateBtn.getProperties().set ("bold", avail);
+    updateBtn.setToggleState (avail, juce::dontSendNotification);   // highlighted like the main action
+    updateBtn.setEnabled (st != UpdateState::checking);
+    switch (st)
+    {
+        case UpdateState::idle:      updateBtn.setButtonText ("CHECK FOR UPDATES");
+                                     updateBtn.setTooltip ("See if there's a newer version of RiffForge"); break;
+        case UpdateState::checking:  updateBtn.setButtonText ("CHECKING FOR UPDATES...");
+                                     updateBtn.setTooltip ({}); break;
+        case UpdateState::upToDate:  updateBtn.setButtonText ("UP TO DATE");
+                                     updateBtn.setTooltip ("You have the latest RiffForge. Click to check again."); break;
+        case UpdateState::available: updateBtn.setButtonText ("UPDATE AVAILABLE  " + version);
+                                     updateBtn.setTooltip ("RiffForge " + version + " is out. Click to see what's new and update."); break;
+        case UpdateState::failed:    updateBtn.setButtonText ("CHECK FOR UPDATES");
+                                     updateBtn.setTooltip ("Couldn't reach GitHub just now. Click to try again."); break;
+    }
+    repaint();
 }
 
 juce::Rectangle<int> StartScreen::rowBounds (int i) const { return { listArea.getX(), listArea.getY() + i * kRowH, listArea.getWidth(), kRowH - 4 }; }
@@ -82,6 +110,23 @@ void StartScreen::paint (juce::Graphics& g)
     g.setColour (hi);
     g.setFont (juce::FontOptions (12.0f, juce::Font::bold).withKerningFactor (0.3f));
     g.drawText ("RIFF RECORDER", head.removeFromTop (20), juce::Justification::topLeft);
+
+    // under the update button: which version this is
+    if (currentVersion.isNotEmpty())
+    {
+        g.setColour (Theme::muted);
+        g.setFont (juce::FontOptions (11.5f));
+        juce::String line = "Version " + currentVersion;
+        if (updateState == UpdateState::failed) line << "  " << juce::String (juce::CharPointer_UTF8 ("\xc2\xb7")) << "  couldn't check";
+        g.drawText (line, updateBtn.getBounds().translated (0, updateBtn.getHeight() + 4).withHeight (16), juce::Justification::centred);
+    }
+    if (updateState == UpdateState::available)
+    {   // a small light on the button, like the tab lights
+        const auto b = updateBtn.getBounds().toFloat();
+        const juce::Point<float> c (b.getRight() - 3, b.getY() + 3);
+        g.setColour (Theme::ok.withAlpha (0.35f)); g.fillEllipse (juce::Rectangle<float> (14, 14).withCentre (c));
+        g.setColour (Theme::ok); g.fillEllipse (juce::Rectangle<float> (8, 8).withCentre (c));
+    }
 
     g.setColour (Theme::muted);
     g.setFont (juce::FontOptions (11.0f, juce::Font::bold).withKerningFactor (0.15f));
@@ -143,6 +188,7 @@ void StartScreen::paint (juce::Graphics& g)
 void StartScreen::resized()
 {
     auto r = getLocalBounds().reduced (28, 22);
+    updateBtn.setBounds (r.withHeight (96).removeFromRight (210).withSizeKeepingCentre (210, 32).translated (0, -6));
     r.removeFromTop (96 + 18);
     auto buttons = r.removeFromTop (40);
     newBtn.setBounds (buttons.removeFromLeft (buttons.getWidth() / 2 - 6));

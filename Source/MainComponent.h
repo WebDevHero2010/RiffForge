@@ -10,6 +10,7 @@
 #include "UpdateWindow.h"
 #include "Ambient.h"
 #include "KitLibrary.h"
+#include "StartScreen.h"
 
 // Guitar-shaped monitor button for the bottom strip.
 class MonitorButton : public juce::Button
@@ -167,7 +168,13 @@ private:
     } kitWatcher;
     std::map<juce::String, KitLibrary::State> kitStates;
     void installUpdate (const juce::File& script, const juce::String& version);
-    std::unique_ptr<Update::Release> pendingUpdatePrompt;   // found at launch, shown once the start window closes
+    // Launch-time update check: its result is shown on the start window's update button
+    // (or as a toast when there's no start window).
+    void startUpdateCheck (bool fromButton);
+    void showUpdateStateOnStartScreen();
+    StartScreen* startScreen() const;
+    int updateCheckState = 0;          // StartScreen::UpdateState as int
+    std::unique_ptr<Update::Release> latestRelease;
     void addRecent (const juce::File&);
     void saveRecent();
     std::unique_ptr<juce::FileChooser> chooser;
