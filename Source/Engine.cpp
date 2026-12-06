@@ -355,7 +355,7 @@ bool AudioEngine::record (int track, const juce::String& riffId, juce::String& e
 {
     if (! project) return false;
     if (! inputOn.load()) { error = "Turn on your guitar input first"; return false; }
-    if (! deviceRunning.load()) { error = "No audio device is open - check Audio Setup"; return false; }
+    if (! deviceRunning.load()) { error = "No audio device is open - check Settings"; return false; }
     stop();
     std::shared_ptr<Snapshot> s;
     { const juce::SpinLock::ScopedLockType sl (snapLock); s = snap; }

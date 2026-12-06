@@ -70,7 +70,7 @@ struct DrumRow : RowBase
         styleLbl.setColour (juce::Label::textColourId, Theme::muted);
         styleLbl.setFont (juce::FontOptions (12.0f));
         for (auto* c : std::initializer_list<juce::Component*> { &name, &m, &so, &vol, &styleLbl }) addAndMakeVisible (c);
-        setTooltip ("Click the lane to edit the drum part");
+        setTooltip ("Click the lane to open the Virtual Drummer");
     }
     void resized() override
     {
@@ -99,7 +99,7 @@ struct DrumRow : RowBase
                 g.fillRect (x + 1, (float) body.getY() + 9 + k * 12, juce::jmax (2.0f, (float) body.getWidth() / total - 2), 7.0f);
             }
     }
-    void mouseDown (const juce::MouseEvent& e) override { if (e.x > LanesComponent::headW && st.showTab) st.showTab ("Drums"); }
+    void mouseDown (const juce::MouseEvent& e) override { if (e.x > LanesComponent::headW && st.showTab) st.showTab ("VIRTUAL DRUMMER"); }
     juce::Label name, styleLbl; juce::TextButton m, so; juce::Slider vol;
 };
 

@@ -110,7 +110,7 @@ public:
 
     void snapshotTab (juce::File dir, int tab)
     {
-        static const juce::StringArray names { "LAYERS", "DRUMS", "RIFF EFFECTS", "PLUGINS", "TUNER", "AUDIO SETUP" };
+        static const juce::StringArray names { "LAYERS", "VIRTUAL DRUMMER", "RIFF EFFECTS", "PLUGINS", "TUNER", "SETTINGS" };
         if (window && tab == names.size())
         {
             // also capture the start window
@@ -149,7 +149,7 @@ public:
             Update::Release fake;
             fake.valid = true; fake.tag = "v9.9.0"; fake.version = "9.9.0"; fake.title = "RiffForge 9.9.0";
             fake.notes = "## RiffForge 9.9.0\n\n### New\n- **Built-in updater.** RiffForge checks for new versions when it starts.\n"
-                         "- Download, verify and install with one click.\n\n### Fixed\n- The AUDIO SETUP light now only shows when a device is open.";
+                         "- Download, verify and install with one click.\n\n### Fixed\n- The SETTINGS light now only shows when a device is open.";
             for (auto n : { "RiffForge-9.9.0-Windows.zip", "RiffForge-9.9.0-macOS.zip", "RiffForge-9.9.0-Linux.zip", "RiffForge-9.9.0-x86_64.AppImage" })
                 fake.assets.push_back ({ n, "https://example.invalid/" + juce::String (n), {}, 7000000 });
             UpdatePanel up (*props.getUserSettings(), getApplicationVersion(), fake);

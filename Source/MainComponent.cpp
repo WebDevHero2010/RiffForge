@@ -274,7 +274,7 @@ MainComponent::MainComponent (AudioEngine& e, juce::ApplicationProperties& props
     setupPanel = std::make_unique<SetupPanel> (st);
     setupPanel->onCheckForUpdates = [this] { checkForUpdates (true); };
     tabPanels = { &lanesView, drumPanel.get(), ampPanel.get(), pluginPanel.get(), tunerPanel.get(), setupPanel.get() };
-    const juce::StringArray tabNames { "LAYERS", "DRUMS", "RIFF EFFECTS", "PLUGINS", "TUNER", "AUDIO SETUP" };
+    const juce::StringArray tabNames { "LAYERS", "VIRTUAL DRUMMER", "RIFF EFFECTS", "PLUGINS", "TUNER", "SETTINGS" };
     for (int i = 0; i < tabNames.size(); ++i)
     {
         auto* b = tabButtons.add (new juce::TextButton (tabNames[i]));
@@ -287,11 +287,11 @@ MainComponent::MainComponent (AudioEngine& e, juce::ApplicationProperties& props
     }
     {
         const char* tips[] = { "Layers - light is on when this riff has recordings (red while recording)",
-                               "Drums - light is on when the drum machine plays in this riff",
+                               "Virtual Drummer - RiffForge's built-in drums; light is on when they play in this riff",
                                "Riff Effects - light is on when any built-in effect is switched on",
                                "Plugins - light is on when at least one plugin is active (not bypassed)",
                                "Tuner - light is on when your guitar input is on",
-                               "Audio Setup - light is on when an audio device is open" };
+                               "Settings - audio device, guitar input, latency and app updates; light is on when an audio device is open" };
         for (int i = 0; i < tabButtons.size(); ++i) tabButtons[i]->setTooltip (tips[i]);
     }
     tabButtons[0]->setToggleState (true, juce::dontSendNotification);
@@ -607,8 +607,17 @@ void MainComponent::resized()
         progress.setBounds (progressBox.reduced (4));
         a.removeFromTop (8);
         auto tabsRow = a.removeFromTop (30);
-        const int tw = juce::jmin (150, (tabsRow.getWidth() - 5 * 6) / 6);
-        for (auto* b : tabButtons) { b->setBounds (tabsRow.removeFromLeft (tw)); tabsRow.removeFromLeft (6); }
+        // each tab as wide as its label (+ room for the status light), shrunk evenly if space is short
+        std::vector<int> widths;
+        int total = 0;
+        for (auto* b : tabButtons)
+        {
+            const int w = juce::GlyphArrangement::getStringWidthInt (juce::Font (juce::FontOptions (14.0f, juce::Font::bold)), b->getButtonText()) + 52;
+            widths.push_back (juce::jmax (110, w)); total += widths.back();
+        }
+        const int avail = tabsRow.getWidth() - 6 * (tabButtons.size() - 1);
+        const float squeeze = total > avail ? (float) avail / (float) total : 1.0f;
+        for (int i = 0; i < tabButtons.size(); ++i) { tabButtons[i]->setBounds (tabsRow.removeFromLeft ((int) ((float) widths[(size_t) i] * squeeze))); tabsRow.removeFromLeft (6); }
         a.removeFromTop (8);
         contentBox = a;
         for (auto* p : tabPanels) p->setBounds (contentBox.reduced (6));
@@ -798,7 +807,7 @@ void MainComponent::updateTabLights()
         { rack.gate.on || rack.comp.on || rack.amp.on || rack.cab.on || rack.chorus.on || rack.delay.on || rack.reverb.on, Theme::ok },   // RIFF EFFECTS
         { plug, Theme::ok },                                                                          // PLUGINS
         { engine.isInputEnabled(), Theme::ok },                                                       // TUNER
-        { engine.deviceManager.getCurrentAudioDevice() != nullptr, Theme::ok },                      // AUDIO SETUP
+        { engine.deviceManager.getCurrentAudioDevice() != nullptr, Theme::ok },                      // SETTINGS
     };
     for (int i = 0; i < tabButtons.size() && i < (int) std::size (lights); ++i)
     {
@@ -968,8 +977,8 @@ void MainComponent::toggleInput()
         return;
     }
     if (on && ! engine.isAudioOpen()) { st.say ("Waiting for microphone permission..."); return; }
-    if (on && engine.deviceManager.getCurrentAudioDevice() == nullptr) { st.say ("No audio device open - pick one in Audio Setup"); showTab ("AUDIO SETUP"); return; }
-    if (on && engine.activeInputNames().isEmpty()) { st.say ("No input channels are enabled - turn one on in Audio Setup"); showTab ("AUDIO SETUP"); return; }
+    if (on && engine.deviceManager.getCurrentAudioDevice() == nullptr) { st.say ("No audio device open - pick one in Settings"); showTab ("SETTINGS"); return; }
+    if (on && engine.activeInputNames().isEmpty()) { st.say ("No input channels are enabled - turn one on in Settings"); showTab ("SETTINGS"); return; }
     engine.setInputEnabled (on);
     refresh (R_TRANSPORT);
 }
@@ -1148,7 +1157,7 @@ void MainComponent::launchedNormally()
             juce::AlertWindow::showAsync (juce::MessageBoxOptions().withIconType (juce::MessageBoxIconType::WarningIcon)
                                               .withTitle ("Update didn't finish")
                                               .withMessage ("RiffForge " + pending + " couldn't be installed, so you're still on " + currentAppVersion()
-                                                            + ". You can try again from Audio Setup > Check Now, or download it from the releases page."
+                                                            + ". You can try again from Settings > Check Now, or download it from the releases page."
                                                             + (log.isNotEmpty() ? "\n\nInstaller log:\n" + log.trim().getLastCharacters (600) : juce::String()))
                                               .withButton ("Open Releases Page").withButton ("OK"),
                                           [] (int r) { if (r == 1) juce::URL (Update::releasesPage()).launchInDefaultBrowser(); });

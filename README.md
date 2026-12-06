@@ -67,7 +67,7 @@ Grab the latest build for your system from the **[Releases](../../releases)** pa
 ### Updates
 From version 1.4.0 on, RiffForge updates itself. When it starts, it checks GitHub for a newer release. If it finds one, it shows what's new and offers **Install Update**, **Later** or **Skip This Version**. Installing downloads the right file for your system and checks it against the SHA-256 checksum GitHub lists. RiffForge then closes (asking you to save first), swaps in the new version and opens again.
 
-Turn the launch check on or off under **AUDIO SETUP → App updates**, or in the update window itself. **CHECK NOW** checks at any time.
+Turn the launch check on or off under **SETTINGS → App updates**, or in the update window itself. **CHECK NOW** checks at any time.
 
 <img src="docs/screenshots/update.png" width="420" alt="Software Update window">
 
@@ -84,7 +84,7 @@ RiffForge has to be able to write to the folder it's installed in. On macOS, kee
 - **Sharing:** export a single riff file for a bandmate to add a part to, then import it back.
 - **Tap tempo window:** tap a pad with your mouse, trackpad or Space bar and RiffForge works out the BPM, ignoring a stray tap. Then use it or keep the current tempo.
 - **Built-in updater:** checks for new versions at launch (you can turn this off), verifies the download, and installs it with one click.
-- **Status lights** on the LAYERS, DRUMS, RIFF EFFECTS, PLUGINS, TUNER and AUDIO SETUP tabs show at a glance which ones are in use.
+- **Status lights** on the LAYERS, VIRTUAL DRUMMER, RIFF EFFECTS, PLUGINS, TUNER and SETTINGS tabs show at a glance which ones are in use.
 - **Chromatic tuner**, analog-style VU meters, fourteen themes (six of them animated), glass and frosted panels, and an adjustable glow, all drawn in code.
 
 ## Getting a build
@@ -115,7 +115,7 @@ JUCE can't ship Steinberg's ASIO SDK, so ASIO is off unless you point the build 
 ```bash
 cmake -S . -B build -DRIFFFORGE_ASIO_SDK="C:/path/to/asiosdk"
 ```
-Without it, choose **Windows Audio (Exclusive Mode)** in Audio Setup. That usually gets close to ASIO latency.
+Without it, choose **Windows Audio (Exclusive Mode)** in Settings. That usually gets close to ASIO latency.
 
 ### macOS note
 Builds you make yourself aren't code-signed. The first time, right-click the app and choose **Open**. For plugin scanning, JUCE handles both VST3 and AU.
@@ -151,18 +151,18 @@ The window follows the classic RiffWorks layout: three hardware-style sections, 
 - The tape across the top shows bars and beats with the playhead.
 - Tabs:
   - **LAYERS:** the recorded layers, with mute, solo, volume and pan.
-  - **DRUMS:** the drum machine faceplate and step grid.
+  - **VIRTUAL DRUMMER:** RiffForge's built-in drums, with styles and a step grid. Drum plugins you add go on **PLUGINS**.
   - **RIFF EFFECTS:** the amp rack, with presets and A/B tone slots.
   - **PLUGINS:** your VST3/AU chain.
   - **TUNER**
-  - **AUDIO SETUP**
+  - **SETTINGS:** audio device, guitar input, latency compensation and app updates
 - Each tab has a status light, lit when that part is in use and grey when it isn't:
   - LAYERS: the riff has recordings (red while recording)
-  - DRUMS: drums play in this riff
+  - VIRTUAL DRUMMER: the built-in drums play in this riff
   - RIFF EFFECTS: any built-in effect is on
   - PLUGINS: at least one plugin is active (not bypassed)
   - TUNER: the input is on
-  - AUDIO SETUP: an audio device is open
+  - SETTINGS: an audio device is open
 - SCROLL, DELETE ALL and UNSOLO ALL are on the right.
 
 **INPUT / MONITOR (bottom)**
@@ -172,16 +172,16 @@ The window follows the classic RiffWorks layout: three hardware-style sections, 
 - LEVELS shows the output meter.
 
 **Getting started**
-1. **Audio Setup:** pick your interface and a buffer of 64–256 samples, then turn **INPUT** on (use headphones).
+1. **Settings:** pick your interface and a buffer of 64–256 samples, then turn **INPUT** on (use headphones).
 2. Dial in a tone on **RIFF EFFECTS**, or add plugin amps on **PLUGINS**. Click **Scan for plugins...** once first.
-3. Pick a drum style on **DRUMS**.
+3. Pick a drum style on **VIRTUAL DRUMMER**.
 4. Choose a layer with **ARM** (or keys 1–8) and press the red record button.
 5. Drag riffs onto the song timeline and press the song play button.
 6. Use **MIX DOWN** to export.
 
 **Keyboard:** Space = play/stop · R = record · M = metronome · 1–9 = arm layer · Delete = delete the armed layer · Esc = stop · Ctrl/Cmd + S / Shift+S / O / N / E = save / save as / open / new / export
 
-**If takes sound late or early:** RiffForge already corrects for the latency your driver reports. If takes still sound a bit off against the drums, adjust **Extra offset** in Audio Setup (positive if late, negative if early).
+**If takes sound late or early:** RiffForge already corrects for the latency your driver reports. If takes still sound a bit off against the drums, adjust **Extra offset** in Settings (positive if late, negative if early).
 
 ## Project files
 `.riffforge` files are zip archives containing `project.json` plus each take as 24-bit stereo FLAC, so they're small and portable. Plugin settings are saved inside the project. If a project uses a plugin that isn't installed on the current computer, RiffForge tells you which one is missing and keeps going without it.
@@ -198,7 +198,7 @@ The tests are headless. They cover song and stem rendering, every drum style, od
 ```
 Source/Main.cpp           App + window
 Source/MainComponent.*    SONG / RIFFS / RIFF RECORDER / INPUT-MONITOR layout, file commands, export
-Source/Panels.*           Riff effects rack, Plugins, Drums, Tuner, Audio Setup
+Source/Panels.*           Riff effects rack, Plugins, Virtual Drummer, Tuner, Settings
 Source/Lanes.*            Layer lanes, waveforms, playhead
 Source/SongViews.*        Song timeline (drag & drop), riff bank grid, riff tape, chrome transport buttons
 Source/Engine.*           Audio device callback, plugin graph, transport, recorder, offline renderer
