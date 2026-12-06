@@ -32,6 +32,7 @@ if(RIFFFORGE_HAS_TEMPLATE_KW_WARNING)
 endif()
 
 if(SFIZZ_DIR)
+    set(_riffforge_sfizz_src ${SFIZZ_DIR})
     add_subdirectory(${SFIZZ_DIR} ${CMAKE_BINARY_DIR}/sfizz EXCLUDE_FROM_ALL)
 else()
     include(FetchContent)
@@ -42,8 +43,20 @@ else()
     FetchContent_GetProperties(sfizz)
     if(NOT sfizz_POPULATED)
         FetchContent_Populate(sfizz)
+        set(_riffforge_sfizz_src ${sfizz_SOURCE_DIR})
         add_subdirectory(${sfizz_SOURCE_DIR} ${sfizz_BINARY_DIR} EXCLUDE_FROM_ALL)
     endif()
 endif()
 
 set(CMAKE_CXX_FLAGS "${_riffforge_saved_cxx_flags}")
+
+# In a universal build sfizz was told "arm64" (above), so it doesn't give its AVX files -mavx;
+# their x86_64 half still needs it (the AVX code only runs on CPUs that have it).
+if(APPLE AND CMAKE_OSX_ARCHITECTURES MATCHES ";" AND _riffforge_sfizz_src)
+    set_source_files_properties(
+        ${_riffforge_sfizz_src}/src/sfizz/effects/impl/ResonantStringAVX.cpp
+        ${_riffforge_sfizz_src}/src/sfizz/effects/impl/ResonantArrayAVX.cpp
+        ${_riffforge_sfizz_src}/src/sfizz/simd/HelpersAVX.cpp
+        DIRECTORY ${_riffforge_sfizz_src}/src
+        PROPERTIES COMPILE_OPTIONS "-Xarch_x86_64;-mavx")
+endif()
