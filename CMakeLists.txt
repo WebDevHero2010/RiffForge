@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(RiffForge VERSION 1.3.0 LANGUAGES C CXX)
+project(RiffForge VERSION 1.4.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -49,7 +49,9 @@ target_sources(RiffForge PRIVATE
     Source/Lanes.cpp
     Source/SongViews.cpp
     Source/StartScreen.cpp
-    Source/TapTempoWindow.cpp)
+    Source/TapTempoWindow.cpp
+    Source/Updater.cpp
+    Source/UpdateWindow.cpp)
 
 target_compile_definitions(RiffForge PRIVATE
     DONT_SET_USING_JUCE_NAMESPACE=1
@@ -91,6 +93,7 @@ endif()
 target_link_libraries(RiffForge
     PRIVATE
         RiffForgeData
+        juce::juce_cryptography
         juce::juce_audio_utils
         juce::juce_audio_processors
         juce::juce_audio_formats
@@ -105,12 +108,12 @@ option(RIFFFORGE_TESTS "Build the headless engine test program" OFF)
 if(RIFFFORGE_TESTS)
     juce_add_console_app(RiffForgeTests PRODUCT_NAME "RiffForgeTests")
     juce_generate_juce_header(RiffForgeTests)
-    target_sources(RiffForgeTests PRIVATE Tests/Tests.cpp Source/Project.cpp Source/Drums.cpp Source/AmpRack.cpp Source/Engine.cpp)
+    target_sources(RiffForgeTests PRIVATE Tests/Tests.cpp Source/Project.cpp Source/Drums.cpp Source/AmpRack.cpp Source/Engine.cpp Source/Updater.cpp)
     riffforge_add_codecs(RiffForgeTests)
     target_include_directories(RiffForgeTests PRIVATE Source)
     target_compile_definitions(RiffForgeTests PRIVATE JUCE_USE_MP3AUDIOFORMAT=1 JUCE_USE_WINDOWS_MEDIA_FORMAT=1 JUCE_MODAL_LOOPS_PERMITTED=1 DONT_SET_USING_JUCE_NAMESPACE=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_PLUGINHOST_VST3=1 JUCE_PLUGINHOST_LV2=0
         JUCE_USE_FLAC=1 JUCE_USE_OGGVORBIS=1)
-    target_link_libraries(RiffForgeTests PRIVATE juce::juce_audio_utils juce::juce_audio_processors juce::juce_audio_formats juce::juce_dsp
+    target_link_libraries(RiffForgeTests PRIVATE juce::juce_cryptography juce::juce_audio_utils juce::juce_audio_processors juce::juce_audio_formats juce::juce_dsp
         PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
 
     # A tiny real VST3 so the tests can prove plugin hosting end to end

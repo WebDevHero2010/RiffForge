@@ -7,6 +7,7 @@
 #include "Panels.h"
 #include "Lanes.h"
 #include "SongViews.h"
+#include "UpdateWindow.h"
 
 // Guitar-shaped monitor button for the bottom strip.
 class MonitorButton : public juce::Button
@@ -33,6 +34,8 @@ public:
     void setGlowForTesting (bool on, int level) { setGlow (on, level, false); }
     void audioStarted (bool micGranted);
     void showStartWindow();
+    void launchedNormally();                       // after startup: post-update message + automatic update check
+    void checkForUpdates (bool manual);
     juce::StringArray recentProjects() const { return recent.getAllFilenames(); }
     static juce::Image appIcon();
     std::function<void (const juce::String&)> onTitleChanged;
@@ -138,7 +141,10 @@ private:
 
     Toast toast;
     juce::RecentlyOpenedFilesList recent;
-    juce::Component::SafePointer<juce::DialogWindow> startWindow, tapWindow;
+    juce::Component::SafePointer<juce::DialogWindow> startWindow, tapWindow, updateWindow;
+    void showUpdateWindow (const Update::Release* found);
+    void installUpdate (const juce::File& script, const juce::String& version);
+    std::unique_ptr<Update::Release> pendingUpdatePrompt;   // found at launch, shown once the start window closes
     void addRecent (const juce::File&);
     void saveRecent();
     std::unique_ptr<juce::FileChooser> chooser;

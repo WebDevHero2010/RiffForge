@@ -41,6 +41,15 @@ Every launch opens a start window: start a **New Project**, **Open** one, or pic
 ## Download
 Grab the latest build for your system from the **[Releases](../../releases)** page. On Linux, the **AppImage** is the easiest option: download it, make it executable (`chmod +x RiffForge-*.AppImage`, or right-click → Properties → *Allow executing*), and double-click it. The builds are unsigned, so on macOS right-click the app and choose **Open** the first time. On Windows, click **More info → Run anyway** if SmartScreen warns you.
 
+### Updates
+From version 1.4.0 on, RiffForge updates itself. When it starts, it checks GitHub for a newer release. If it finds one, it shows what's new and offers **Install Update**, **Later** or **Skip This Version**. Installing downloads the right file for your system and checks it against the SHA-256 checksum GitHub lists. RiffForge then closes (asking you to save first), swaps in the new version and opens again.
+
+Turn the launch check on or off under **AUDIO SETUP → App updates**, or in the update window itself. **CHECK NOW** checks at any time.
+
+<img src="docs/screenshots/update.png" width="420" alt="Software Update window">
+
+RiffForge has to be able to write to the folder it's installed in. On macOS, keep RiffForge.app in your Applications folder; when it runs from Downloads or a disk image, macOS gives it a read-only copy. If RiffForge can't replace itself, the update window says why and offers the download page instead. On Linux, updates work for the AppImage and the zip build, and use `curl` or `wget`.
+
 ## Features
 - **Riff workflow:** each riff loops over up to 16 layers. Add or delete layers, copy and paste them between riffs, one-bar count-in, undo, and notes per riff.
 - **Song timeline:** drag riffs from the riff bank onto the timeline, reorder blocks, set repeats, and play from any block.
@@ -51,6 +60,7 @@ Grab the latest build for your system from the **[Releases](../../releases)** pa
 - **Export:** WAV (24/16-bit), FLAC, MP3, Opus, OGG Vorbis and AAC/M4A (AAC on Windows and macOS), for full songs or single riffs, with optional per-layer stems.
 - **Sharing:** export a single riff file for a bandmate to add a part to, then import it back.
 - **Tap tempo window:** tap a pad with your mouse, trackpad or Space bar and RiffForge works out the BPM, ignoring a stray tap. Then use it or keep the current tempo.
+- **Built-in updater:** checks for new versions at launch (you can turn this off), verifies the download, and installs it with one click.
 - **Status lights** on the LAYERS, DRUMS, RIFF EFFECTS, PLUGINS, TUNER and AUDIO SETUP tabs show at a glance which ones are in use.
 - **Chromatic tuner**, analog-style VU meters, seven themes and an adjustable glow, all drawn in code.
 

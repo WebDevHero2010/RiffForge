@@ -119,4 +119,9 @@ private:
     juce::ToggleButton monitor { "Monitor input through the amp" };
     juce::Slider offset;
     juce::Label offsetLabel;
+    juce::Label updHead, updVersion;
+    juce::ToggleButton autoUpdate { "Check for updates when RiffForge starts" };
+    juce::TextButton checkNow { "CHECK NOW" };
+public:
+    std::function<void()> onCheckForUpdates;
 };

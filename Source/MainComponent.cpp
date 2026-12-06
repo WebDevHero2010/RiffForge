@@ -200,6 +200,7 @@ MainComponent::MainComponent (AudioEngine& e, juce::ApplicationProperties& props
     drumPanel = std::make_unique<DrumPanel> (st);
     tunerPanel = std::make_unique<TunerPanel> (st);
     setupPanel = std::make_unique<SetupPanel> (st);
+    setupPanel->onCheckForUpdates = [this] { checkForUpdates (true); };
     tabPanels = { &lanesView, drumPanel.get(), ampPanel.get(), pluginPanel.get(), tunerPanel.get(), setupPanel.get() };
     const juce::StringArray tabNames { "LAYERS", "DRUMS", "RIFF EFFECTS", "PLUGINS", "TUNER", "AUDIO SETUP" };
     for (int i = 0; i < tabNames.size(); ++i)
@@ -711,7 +712,7 @@ void MainComponent::updateTabLights()
         { rack.gate.on || rack.comp.on || rack.amp.on || rack.cab.on || rack.chorus.on || rack.delay.on || rack.reverb.on, Theme::ok },   // RIFF EFFECTS
         { plug, Theme::ok },                                                                          // PLUGINS
         { engine.isInputEnabled(), Theme::ok },                                                       // TUNER
-        { engine.isAudioOpen(), Theme::ok },                                                          // AUDIO SETUP
+        { engine.deviceManager.getCurrentAudioDevice() != nullptr, Theme::ok },                      // AUDIO SETUP
     };
     for (int i = 0; i < tabButtons.size() && i < (int) std::size (lights); ++i)
     {
@@ -750,6 +751,11 @@ void MainComponent::timerCallback()
     levels.push (l, 0); levels.push (r, 1);
     repaintGlowAreas();
     updateTabLights();
+    if (pendingUpdatePrompt != nullptr && startWindow == nullptr && tapWindow == nullptr && updateWindow == nullptr && ! exporting)
+    {
+        auto r = std::move (pendingUpdatePrompt);
+        showUpdateWindow (r.get());
+    }
 
     const auto pos = engine.getPosition();
     if (! pos.playing)
@@ -950,6 +956,112 @@ void MainComponent::applyTheme (Theme::Style s, bool save)
     resized();
     repaint();
     st.say ("Theme: " + Theme::nameOf (s));
+}
+
+// ================================================================ software update
+static juce::String currentAppVersion()
+{
+    if (Update::versionOverride.isNotEmpty()) return Update::versionOverride;
+    if (auto* app = juce::JUCEApplicationBase::getInstance()) return app->getApplicationVersion();
+    return {};
+}
+
+void MainComponent::launchedNormally()
+{
+    auto* us = st.props.getUserSettings();
+    // Did we just restart after installing an update?
+    const auto pending = us->getValue ("pendingUpdate");
+    if (pending.isNotEmpty())
+    {
+        us->removeValue ("pendingUpdate");
+        us->saveIfNeeded();
+        const auto log = Update::workDir().getChildFile ("update.log").loadFileAsString();
+        if (Update::compareVersions (currentAppVersion(), pending) >= 0)
+            toast.show ("Updated to RiffForge " + currentAppVersion() + ". Enjoy!");
+        else
+            juce::AlertWindow::showAsync (juce::MessageBoxOptions().withIconType (juce::MessageBoxIconType::WarningIcon)
+                                              .withTitle ("Update didn't finish")
+                                              .withMessage ("RiffForge " + pending + " couldn't be installed, so you're still on " + currentAppVersion()
+                                                            + ". You can try again from Audio Setup > Check Now, or download it from the releases page."
+                                                            + (log.isNotEmpty() ? "\n\nInstaller log:\n" + log.trim().getLastCharacters (600) : juce::String()))
+                                              .withButton ("Open Releases Page").withButton ("OK"),
+                                          [] (int r) { if (r == 1) juce::URL (Update::releasesPage()).launchInDefaultBrowser(); });
+    }
+    Update::workDir().deleteRecursively();
+
+    if (us->getBoolValue ("autoCheckUpdates", true))
+        juce::Timer::callAfterDelay (2500, [sp = juce::Component::SafePointer<MainComponent> (this)] { if (sp) sp->checkForUpdates (false); });
+}
+
+void MainComponent::checkForUpdates (bool manual)
+{
+    if (manual) { showUpdateWindow (nullptr); return; }
+    // Quiet launch check: only speak up if there's something newer that wasn't skipped.
+    juce::Component::SafePointer<MainComponent> sp (this);
+    const auto cur = currentAppVersion();
+    const auto skipped = st.props.getUserSettings()->getValue ("skippedUpdate");
+    juce::Thread::launch ([sp, cur, skipped]
+    {
+        Update::Release r; juce::String err;
+        if (! Update::checkLatest (r, err)) return;   // offline etc. - stay quiet
+        if (Update::compareVersions (r.version, cur) <= 0 || Update::compareVersions (r.version, skipped) == 0) return;
+        juce::MessageManager::callAsync ([sp, r]
+        {
+            if (! sp) return;
+            sp->pendingUpdatePrompt = std::make_unique<Update::Release> (r);   // shown by the timer when nothing else is open
+        });
+    });
+}
+
+void MainComponent::showUpdateWindow (const Update::Release* found)
+{
+    if (auto* w = updateWindow.getComponent()) { w->toFront (true); return; }
+    auto* panel = found != nullptr ? new UpdatePanel (*st.props.getUserSettings(), currentAppVersion(), *found)
+                                   : new UpdatePanel (*st.props.getUserSettings(), currentAppVersion());
+    panel->onClose = [this] { if (auto* w = updateWindow.getComponent()) w->exitModalState (0); };
+    panel->onAutoCheckChanged = [this] { setupPanel->rebuild(); };
+    panel->onReadyToInstall = [this] (const juce::File& script, const juce::String& version)
+    {
+        juce::MessageManager::callAsync ([sp = juce::Component::SafePointer<MainComponent> (this), script, version]
+        {
+            if (sp) sp->installUpdate (script, version);
+        });
+    };
+    juce::DialogWindow::LaunchOptions o;
+    o.content.setOwned (panel);
+    o.dialogTitle = "Software Update";
+    o.dialogBackgroundColour = Theme::modern() ? Theme::bg : juce::Colour (0xff23252e);
+    o.escapeKeyTriggersCloseButton = true;
+    o.useNativeTitleBar = true;
+    o.resizable = false;
+    o.componentToCentreAround = this;
+    updateWindow = o.launchAsync();
+    if (auto* w = updateWindow.getComponent()) w->setIcon (appIcon());
+    if (found == nullptr) panel->startCheck();
+    else if (Update::autoInstallForTesting) panel->installForTesting();
+}
+
+void MainComponent::installUpdate (const juce::File& script, const juce::String& version)
+{
+    // Quit first (asking to save), then hand over to the installer, which waits for us to exit.
+    requestQuit ([this, script, version]
+    {
+        juce::String err;
+        if (! Update::launchScript (Update::currentKind(), script, err))
+        {
+            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Couldn't update", err);
+            return;
+        }
+        auto* us = st.props.getUserSettings();
+        us->setValue ("pendingUpdate", version);
+        us->saveIfNeeded();
+        juce::JUCEApplication::quit();
+    });
+    // If they cancelled the quit, let them try again later.
+    juce::Timer::callAfterDelay (400, [sp = juce::Component::SafePointer<MainComponent> (this)]
+    {
+        if (sp) if (auto* w = sp->updateWindow.getComponent()) w->exitModalState (0);
+    });
 }
 
 void MainComponent::showTapTempo()

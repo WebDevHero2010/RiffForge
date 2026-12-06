@@ -28,8 +28,15 @@ public:
         window = std::make_unique<MainWindow> (*engine, props);
         const bool openedFile = openFromCommandLine (commandLine);
         const bool screenshotMode = commandLine.contains ("--screenshot=");
-        if (! openedFile && ! screenshotMode)
+        for (auto arg : juce::StringArray::fromTokens (commandLine, true))
+        {
+            if (arg.startsWith ("--pretend-version=")) Update::versionOverride = arg.fromFirstOccurrenceOf ("=", false, false);
+            if (arg == "--auto-install-update") Update::autoInstallForTesting = true;
+        }
+        if (! openedFile && ! screenshotMode && ! Update::autoInstallForTesting)
             juce::MessageManager::callAsync ([this] { if (window && window->main) window->main->showStartWindow(); });
+        if (! screenshotMode)
+            juce::MessageManager::callAsync ([this] { if (window && window->main) window->main->launchedNormally(); });
 
         // Ask for microphone access once (macOS), *then* open the audio device. Opening inputs
         // before the user has answered makes macOS raise a prompt for every device open.
@@ -111,6 +118,29 @@ public:
             juce::PNGImageFormat().writeImageToStream (img3, out3);
             out3.flush();
             tp.setLookAndFeel (nullptr);
+
+            // the Software Update window, with a made-up newer release
+            Update::Release fake;
+            fake.valid = true; fake.tag = "v9.9.0"; fake.version = "9.9.0"; fake.title = "RiffForge 9.9.0";
+            fake.notes = "## RiffForge 9.9.0\n\n### New\n- **Built-in updater.** RiffForge checks for new versions when it starts.\n"
+                         "- Download, verify and install with one click.\n\n### Fixed\n- The AUDIO SETUP light now only shows when a device is open.";
+            for (auto n : { "RiffForge-9.9.0-Windows.zip", "RiffForge-9.9.0-macOS.zip", "RiffForge-9.9.0-Linux.zip", "RiffForge-9.9.0-x86_64.AppImage" })
+                fake.assets.push_back ({ n, "https://example.invalid/" + juce::String (n), {}, 7000000 });
+            UpdatePanel up (*props.getUserSettings(), getApplicationVersion(), fake);
+            up.setLookAndFeel (&window->main->getLookAndFeel());
+            auto save = [&dir] (juce::Component& c, const char* name)
+            {
+                auto img = c.createComponentSnapshot (c.getLocalBounds());
+                auto f = dir.getChildFile (name);
+                f.deleteFile();
+                juce::FileOutputStream o (f);
+                juce::PNGImageFormat().writeImageToStream (img, o);
+                o.flush();
+            };
+            save (up, "update.png");
+            up.showProgressForTesting (0.42, "Downloading... 2.9 MB of 6.7 MB");
+            save (up, "update_progress.png");
+            up.setLookAndFeel (nullptr);
         }
         if (! window || tab >= names.size()) { quit(); return; }
         window->main->showTab (names[tab]);

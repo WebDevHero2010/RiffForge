@@ -4,12 +4,14 @@
 
 // Headless checks for the engine: rendering, drums, amp rack, save/load round trip.
 #include <JuceHeader.h>
+#include <filesystem>
 #include "Project.h"
 #include "Drums.h"
 #include "AmpRack.h"
 #include "Engine.h"
 #include "Encoders.h"
 #include "TapTempo.h"
+#include "Updater.h"
 
 static int failures = 0;
 #define CHECK(cond, msg) do { if (cond) std::cout << "PASS  " << msg << "\n"; else { std::cout << "FAIL  " << msg << "\n"; ++failures; } } while (0)
@@ -398,6 +400,206 @@ int main()
         CHECK (d2.numTracks() == 16 && d2.riffs[0].takes[15] == "last", "16-layer project saves and loads");
         juce::AudioBuffer<float> o16; renderOffline (d2, { d2.riffs[0].id }, 15, 48000, o16);
         CHECK (peakOf (o16) > 0.15f, "take on layer 16 renders");
+    }
+
+    // ---- software update
+    {
+        using namespace Update;
+        auto isExec = [] (const juce::File& f)
+        {
+            std::error_code ec;
+            const auto perms = std::filesystem::status (f.getFullPathName().toStdString(), ec).permissions();
+            return ! ec && (perms & std::filesystem::perms::owner_exec) != std::filesystem::perms::none;
+        };
+        CHECK (normaliseVersion ("v1.4.0") == "1.4.0" && normaliseVersion ("RiffForge 1.3") == "1.3" && normaliseVersion ("1.2.0.") == "1.2.0", "update: version tags normalise");
+        CHECK (compareVersions ("1.10.0", "1.9.9") > 0 && compareVersions ("v1.4", "1.4.0") == 0 && compareVersions ("1.3.0", "1.4.0") < 0
+               && compareVersions ("2.0", "1.99.99") > 0, "update: versions compare numerically");
+
+        const juce::String json = R"({"tag_name":"v1.4.0","name":"RiffForge 1.4.0","draft":false,"prerelease":false,
+            "html_url":"https://github.com/WebDevHero2010/RiffForge/releases/tag/v1.4.0","body":"## RiffForge 1.4.0\n### New\n- **Updater** with [notes](https://x.y)\n",
+            "assets":[{"name":"RiffForge-v1.4.0-Linux.zip","browser_download_url":"https://github.com/a/Linux.zip","size":100,"digest":"sha256:AB12"},
+                      {"name":"RiffForge-v1.4.0-macOS.zip","browser_download_url":"https://github.com/a/macOS.zip","size":200,"digest":null},
+                      {"name":"RiffForge-v1.4.0-Windows.zip","browser_download_url":"https://github.com/a/Windows.zip","size":300},
+                      {"name":"RiffForge-v1.4.0-x86_64.AppImage","browser_download_url":"https://github.com/a/x.AppImage","size":400},
+                      {"name":"evil.zip","browser_download_url":"http://insecure/evil.zip","size":1}]})";
+        auto rel = parseRelease (json);
+        CHECK (rel.valid && rel.version == "1.4.0" && rel.assets.size() == 4, "update: release JSON parses (plain-http asset dropped)");
+        CHECK (rel.assets[0].sha256 == "ab12" && rel.assets[1].sha256.isEmpty(), "update: SHA-256 digests read");
+        CHECK (pickAsset (rel, Kind::windowsZip)->size == 300 && pickAsset (rel, Kind::macZip)->size == 200
+               && pickAsset (rel, Kind::linuxZip)->size == 100 && pickAsset (rel, Kind::linuxAppImage)->size == 400, "update: right download picked for each system");
+        CHECK (! parseRelease (json.replace ("\"prerelease\":false", "\"prerelease\":true")).valid, "update: pre-releases are ignored");
+        const auto notes = plainNotes (rel.notes);
+        CHECK (notes.contains ("NEW") && notes.contains ("Updater with notes") && ! notes.contains ("**") && ! notes.contains ("https://x.y"), "update: release notes made readable");
+
+        // checksum verification
+        auto tmp = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("rf_update_test");
+        tmp.deleteRecursively(); tmp.createDirectory();
+        auto dl = tmp.getChildFile ("dl.bin");
+        dl.replaceWithText ("hello riffforge");
+        Asset good { "dl.bin", "https://x", sha256Of (dl), dl.getSize() };
+        juce::String err;
+        CHECK (verify (dl, good, err), "update: matching download verifies");
+        auto bad = good; bad.sha256 = juce::String::repeatedString ("0", 64);
+        CHECK (! verify (dl, bad, err) && err.contains ("checksum"), "update: tampered download is rejected");
+        auto shortA = good; shortA.size += 5;
+        CHECK (! verify (dl, shortA, err) && err.contains ("incomplete"), "update: incomplete download is rejected");
+        CHECK (sha256Of (dl).length() == 64 && sha256Of (dl) == juce::SHA256 (juce::String ("hello riffforge").toUTF8()).toHexString(), "update: SHA-256 of a file is correct");
+
+        // install plans
+        {
+            auto appDir = tmp.getChildFile ("apps"); appDir.createDirectory();
+            auto img = appDir.getChildFile ("RiffForge-1.3.0-x86_64.AppImage"); img.replaceWithText ("old");
+            auto p = planInstallFor (Kind::linuxAppImage, img, { "RiffForge-1.4.0-x86_64.AppImage", "https://x", {}, 1 }, "1.3.0");
+            CHECK (p.canInstall && p.newTarget.getFileName() == "RiffForge-1.4.0-x86_64.AppImage", "update: versioned AppImage gets the new name");
+            auto plain = appDir.getChildFile ("RiffForge.AppImage"); plain.replaceWithText ("old");
+            CHECK (planInstallFor (Kind::linuxAppImage, plain, { "RiffForge-1.4.0-x86_64.AppImage", "https://x", {}, 1 }, "1.3.0").newTarget == plain,
+                   "update: renamed AppImage keeps its name");
+            auto trans = planInstallFor (Kind::macZip, juce::File ("/private/var/folders/x/AppTranslocation/ABC/d/RiffForge.app"), {}, "1.3.0");
+            CHECK (! trans.canInstall && trans.reason.contains ("Applications"), "update: translocated mac app is told to move to Applications");
+        }
+
+        // End to end: stage a real download and run the real installer script against a fake install.
+        auto runScript = [] (Kind k, const juce::File& script) -> int
+        {
+            juce::ChildProcess p;
+            const bool ok = k == Kind::windowsZip ? p.start ("cmd.exe /d /c \"\"" + script.getFullPathName() + "\"\"", 0)
+                                                  : p.start (juce::StringArray { "/bin/sh", script.getFullPathName() }, 0);
+            if (! ok || ! p.waitForProcessToFinish (120000)) return -1;
+            return (int) p.getExitCode();
+        };
+        const juce::int64 deadPid = 3999999;   // not running: the script shouldn't wait
+        auto makeZip = [] (const juce::File& zipFile, std::vector<std::pair<juce::String, juce::String>> files)
+        {
+            juce::ZipFile::Builder b;
+            std::vector<juce::File> srcs;
+            auto src = zipFile.getSiblingFile ("zipsrc"); src.deleteRecursively(); src.createDirectory();
+            for (auto& [path, text] : files) { auto f = src.getChildFile (path); f.getParentDirectory().createDirectory(); f.replaceWithText (text); b.addFile (f, 9, path); }
+            zipFile.deleteFile();
+            juce::FileOutputStream out (zipFile);
+            b.writeToStream (out, nullptr);
+        };
+       #if JUCE_WINDOWS
+        {
+            auto inst = tmp.getChildFile ("Install Dir"); inst.createDirectory();
+            inst.getChildFile ("RiffForge.exe").replaceWithText ("old");
+            inst.getChildFile ("keep.txt").replaceWithText ("user file");
+            auto zip = tmp.getChildFile ("RiffForge-v9-Windows.zip");
+            makeZip (zip, { { "RiffForge.exe", "new" }, { "RiffForge.pdb", "symbols" } });
+            juce::File staged;
+            const bool st = stage (Kind::windowsZip, zip, tmp.getChildFile ("staged"), staged, err);
+            CHECK (st, "update (Windows): zip unpacked " + err);
+            auto plan = planInstallFor (Kind::windowsZip, inst.getChildFile ("RiffForge.exe"), {}, "1.3.0");
+            auto script = writeScript (Kind::windowsZip, makeScript (Kind::windowsZip, deadPid, staged, plan, false), tmp);
+            const int code = runScript (Kind::windowsZip, script);
+            CHECK (code == 0 && inst.getChildFile ("RiffForge.exe").loadFileAsString().trim() == "new" && inst.getChildFile ("RiffForge.pdb").existsAsFile()
+                   && inst.getChildFile ("keep.txt").existsAsFile(), "update (Windows): installer script replaced RiffForge.exe (exit " + juce::String (code) + ")");
+        }
+       #elif JUCE_MAC
+        {
+            auto apps = tmp.getChildFile ("Applications"); apps.createDirectory();
+            auto oldApp = apps.getChildFile ("RiffForge.app");
+            oldApp.getChildFile ("Contents/MacOS").createDirectory();
+            oldApp.getChildFile ("Contents/MacOS/RiffForge").replaceWithText ("old");
+            oldApp.getChildFile ("Contents/Resources").createDirectory();
+            oldApp.getChildFile ("Contents/Resources/stale.txt").replaceWithText ("x");
+            // build the "release" zip the way GitHub's would be unpacked: RiffForge.app at the top
+            auto rel2 = tmp.getChildFile ("release"); rel2.createDirectory();
+            auto newApp = rel2.getChildFile ("RiffForge.app");
+            newApp.getChildFile ("Contents/MacOS").createDirectory();
+            auto exe = newApp.getChildFile ("Contents/MacOS/RiffForge"); exe.replaceWithText ("new"); exe.setExecutePermission (true);
+            auto zip = tmp.getChildFile ("RiffForge-v9-macOS.zip");
+            juce::ChildProcess z; z.start (juce::StringArray { "/usr/bin/ditto", "-c", "-k", "--keepParent", newApp.getFullPathName(), zip.getFullPathName() }, 0); z.waitForProcessToFinish (60000);
+            juce::File staged;
+            const bool st = stage (Kind::macZip, zip, tmp.getChildFile ("staged"), staged, err);
+            CHECK (st, "update (macOS): zip unpacked with ditto " + err);
+            auto plan = planInstallFor (Kind::macZip, oldApp, {}, "1.3.0");
+            CHECK (plan.canInstall, "update (macOS): install plan OK " + plan.reason);
+            auto script = writeScript (Kind::macZip, makeScript (Kind::macZip, deadPid, staged, plan, false), tmp);
+            const int code = runScript (Kind::macZip, script);
+            auto installedExe = oldApp.getChildFile ("Contents/MacOS/RiffForge");
+            CHECK (code == 0 && installedExe.loadFileAsString().trim() == "new" && isExec (installedExe)
+                   && ! oldApp.getChildFile ("Contents/Resources/stale.txt").exists() && ! apps.getChildFile ("RiffForge.app.updating-old").exists(),
+                   "update (macOS): installer script swapped in the new RiffForge.app (exit " + juce::String (code) + ")");
+        }
+       #else
+        {
+            // AppImage: versioned name is replaced by the new versioned name
+            auto apps = tmp.getChildFile ("apps2"); apps.createDirectory();
+            auto img = apps.getChildFile ("RiffForge-1.3.0-x86_64.AppImage"); img.replaceWithText ("old");
+            auto dlImg = tmp.getChildFile ("RiffForge-1.4.0-x86_64.AppImage"); dlImg.replaceWithText ("new appimage");
+            juce::File staged;
+            CHECK (stage (Kind::linuxAppImage, dlImg, tmp.getChildFile ("staged"), staged, err), "update (Linux AppImage): staged");
+            auto plan = planInstallFor (Kind::linuxAppImage, img, { dlImg.getFileName(), "https://x", {}, 1 }, "1.3.0");
+            auto script = writeScript (Kind::linuxAppImage, makeScript (Kind::linuxAppImage, deadPid, staged, plan, false), tmp);
+            const int code = runScript (Kind::linuxAppImage, script);
+            auto now = apps.getChildFile ("RiffForge-1.4.0-x86_64.AppImage");
+            CHECK (code == 0 && now.loadFileAsString().trim() == "new appimage" && isExec (now) && ! img.exists(),
+                   "update (Linux AppImage): installer script replaced the AppImage (exit " + juce::String (code) + ")");
+
+            // plain Linux build from the zip
+            auto bin = apps.getChildFile ("RiffForge"); bin.replaceWithText ("old"); bin.setExecutePermission (true);
+            auto zip = tmp.getChildFile ("RiffForge-v9-Linux.zip");
+            makeZip (zip, { { "RiffForge", "new binary" } });
+            CHECK (stage (Kind::linuxZip, zip, tmp.getChildFile ("staged2"), staged, err) && isExec (staged), "update (Linux): zip unpacked, executable");
+            auto plan2 = planInstallFor (Kind::linuxZip, bin, {}, "1.3.0");
+            auto script2 = writeScript (Kind::linuxZip, makeScript (Kind::linuxZip, deadPid, staged, plan2, false), tmp);
+            const int code2 = runScript (Kind::linuxZip, script2);
+            CHECK (code2 == 0 && bin.loadFileAsString().trim() == "new binary" && isExec (bin),
+                   "update (Linux): installer script replaced the program (exit " + juce::String (code2) + ")");
+        }
+       #endif
+       #if ! JUCE_WINDOWS
+        {
+            // a stand-in "RiffForge" that keeps running for 2 s: the installer must wait for it
+            juce::ChildProcess sleeper;
+            sleeper.start (juce::StringArray { "/bin/sh", "-c", "echo $$; exec sleep 2 >/dev/null" }, juce::ChildProcess::wantStdOut);
+            juce::String pidLine;
+            for (int i = 0; i < 50 && pidLine.isEmpty(); ++i) { char buf[32] = {}; const int n = sleeper.readProcessOutput (buf, 31); if (n > 0) pidLine = juce::String (buf, (size_t) n).trim(); else juce::Thread::sleep (20); }
+            auto bin = tmp.getChildFile ("waitapp").getChildFile ("RiffForge");
+            bin.getParentDirectory().createDirectory(); bin.replaceWithText ("old");
+            auto newBin = tmp.getChildFile ("waitnew"); newBin.replaceWithText ("new");
+            auto plan = planInstallFor (Kind::linuxZip, bin, {}, "1.3.0");
+            auto script = writeScript (Kind::linuxZip, makeScript (Kind::linuxZip, pidLine.getLargeIntValue(), newBin, plan, false), tmp.getChildFile ("w"));
+            const auto t0 = juce::Time::getMillisecondCounter();
+            juce::ChildProcess inst;
+            inst.start (juce::StringArray { "/bin/sh", script.getFullPathName() }, 0);
+            juce::Thread::sleep (500);
+            const bool replacedEarly = bin.loadFileAsString().trim() == "new";
+            sleeper.waitForProcessToFinish (10000);
+            inst.waitForProcessToFinish (30000);
+            const int code = replacedEarly ? -2 : (int) inst.getExitCode();
+            const auto waited = juce::Time::getMillisecondCounter() - t0;
+            CHECK (pidLine.getLargeIntValue() > 0 && code == 0 && waited > 1200 && bin.loadFileAsString().trim() == "new",
+                   "update: installer waits for RiffForge to quit before replacing it (" + juce::String ((int) waited) + " ms, pid " + pidLine + ", code " + juce::String (code) + ")");
+        }
+       #endif
+        // the script waits while RiffForge is still running (our own PID never exits during the test)
+        {
+            auto k = currentKind() == Kind::linuxAppImage ? Kind::linuxZip : currentKind();
+            auto s2 = makeScript (k, currentProcessId(), tmp.getChildFile ("nothing"), {}, false);
+            CHECK (s2.contains (juce::String (currentProcessId())), "update: script waits for this RiffForge to quit");
+        }
+
+        // live check against GitHub (skipped when offline / rate-limited)
+        Release live; juce::String liveErr;
+        if (checkLatest (live, liveErr))
+        {
+            const bool all = pickAsset (live, Kind::windowsZip) && pickAsset (live, Kind::macZip) && pickAsset (live, Kind::linuxZip) && pickAsset (live, Kind::linuxAppImage);
+            CHECK (all && compareVersions (live.version, "1.3.0") >= 0, "update: GitHub's latest release (" + live.version + ") has a download for every system");
+            bool digests = true; for (auto& a : live.assets) digests = digests && a.sha256.length() == 64;
+            CHECK (digests, "update: GitHub lists a SHA-256 for every download");
+            // real download through the same code path the app uses, then the checksum check
+            const Asset* smallest = nullptr;
+            for (auto& a : live.assets) if (smallest == nullptr || a.size < smallest->size) smallest = &a;
+            auto dlFile = tmp.getChildFile ("live").getChildFile (smallest->name);
+            juce::int64 lastSeen = 0;
+            juce::String dlErr;
+            const bool got = download (smallest->url, dlFile, smallest->size, [&lastSeen] (juce::int64 d, juce::int64) { lastSeen = d; return true; }, dlErr);
+            CHECK (got && verify (dlFile, *smallest, dlErr) && lastSeen == smallest->size,
+                   "update: downloaded " + smallest->name + " (" + juce::String (smallest->size / 1048576.0, 1) + " MB) and its SHA-256 matches " + dlErr);
+        }
+        else std::cout << "SKIP  update: live GitHub check (" << liveErr << ")\n";
+        tmp.deleteRecursively();
     }
 
     std::cout << (failures ? "\nSOME TESTS FAILED\n" : "\nALL TESTS PASSED\n");

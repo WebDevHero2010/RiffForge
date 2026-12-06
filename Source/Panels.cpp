@@ -806,7 +806,16 @@ SetupPanel::SetupPanel (AppState& s) : st (s)
                                 "If takes still sound late against the drums, raise the extra offset; if early, lower it.\n\n")
                   + latencyTip(),
                   juce::dontSendNotification);
-    for (auto* c : std::initializer_list<juce::Component*> { &inHead, &latHead, &chanLabel, &channel, gain.get(), &monitor, &latInfo, &offset, &offsetLabel, &help })
+    styleHeading (updHead, "App updates");
+    updVersion.setText ("You have RiffForge " + (juce::JUCEApplicationBase::getInstance() != nullptr ? juce::JUCEApplicationBase::getInstance()->getApplicationVersion() : juce::String()),
+                        juce::dontSendNotification);
+    updVersion.setColour (juce::Label::textColourId, Theme::text);
+    autoUpdate.setTooltip ("When on, RiffForge looks for a newer version on GitHub each time it starts and offers to install it");
+    autoUpdate.onClick = [this] { st.props.getUserSettings()->setValue ("autoCheckUpdates", autoUpdate.getToggleState()); };
+    checkNow.setTooltip ("Look for a newer version of RiffForge now");
+    checkNow.onClick = [this] { if (onCheckForUpdates) onCheckForUpdates(); };
+    for (auto* c : std::initializer_list<juce::Component*> { &inHead, &latHead, &chanLabel, &channel, gain.get(), &monitor, &latInfo, &offset, &offsetLabel, &help,
+                                                             &updHead, &updVersion, &autoUpdate, &checkNow })
         addAndMakeVisible (c);
     st.engine.deviceManager.addChangeListener (this);
     rebuild();
@@ -833,6 +842,7 @@ void SetupPanel::rebuild()
     offset.setValue (st.project.latencyOffsetMs, juce::dontSendNotification);
     gain->setValue (st.engine.getInputGain());
     monitor.setToggleState (st.engine.getMonitor(), juce::dontSendNotification);
+    autoUpdate.setToggleState (st.props.getUserSettings()->getBoolValue ("autoCheckUpdates", true), juce::dontSendNotification);
 }
 
 void SetupPanel::paint (juce::Graphics& g)
@@ -856,6 +866,12 @@ void SetupPanel::resized()
     col1.removeFromTop (6);
     gain->setBounds (col1.removeFromTop (76).removeFromLeft (80));
     monitor.setBounds (col1.removeFromTop (28));
+    col1.removeFromTop (22);
+    updHead.setBounds (col1.removeFromTop (22));
+    updVersion.setBounds (col1.removeFromTop (24));
+    autoUpdate.setBounds (col1.removeFromTop (28));
+    col1.removeFromTop (6);
+    checkNow.setBounds (col1.removeFromTop (28).removeFromLeft (130));
     r.removeFromLeft (20);
     latHead.setBounds (r.removeFromTop (22));
     latInfo.setBounds (r.removeFromTop (40));
