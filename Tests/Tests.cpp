@@ -933,7 +933,8 @@ int main()
     // ---- animated backgrounds
     {
         const Ambient::Colours cols { juce::Colour (0xff0b1424), juce::Colour (0xff9fdcff), juce::Colour (0xffe6f4ff), juce::Colour (0xffc9b8ff) };
-        for (auto kind : { Ambient::Kind::snow, Ambient::Kind::fire, Ambient::Kind::rain, Ambient::Kind::storm, Ambient::Kind::petals, Ambient::Kind::leaves, Ambient::Kind::backdrop })
+        for (auto kind : { Ambient::Kind::snow, Ambient::Kind::fire, Ambient::Kind::rain, Ambient::Kind::storm, Ambient::Kind::petals, Ambient::Kind::leaves, Ambient::Kind::moon,
+                           Ambient::Kind::city, Ambient::Kind::meteors, Ambient::Kind::backdrop })
             for (bool frosted : { false, true })
             {
                 Ambient a;
@@ -952,7 +953,7 @@ int main()
                     varied = varied || c != first;
                     brightest = juce::jmax (brightest, c.getBrightness());
                 }
-                const char* names[] = { "", "glass backdrop", "snow", "fire", "rain", "storm", "petals", "leaves" };
+                const char* names[] = { "", "glass backdrop", "snow", "fire", "rain", "storm", "petals", "leaves", "earth from the moon", "neon city", "starry sky" };
                 const juce::String name = juce::String (names[(int) kind]) + (frosted ? " (frosted)" : "");
                 CHECK (varied && brightest > 0.25f, "background: " + name + " draws a scene (brightest " + juce::String (brightest, 2) + ")");
             }
@@ -963,6 +964,36 @@ int main()
         { juce::Graphics g (img); s.paint (g, false); }
         int lit = 0; for (int y = 0; y < 200; ++y) for (int x = 0; x < 300; ++x) lit += img.getPixelAt (x, y).getBrightness() > 0.5f;
         CHECK (lit > 20, "background: snow is still falling after 2 minutes (" + juce::String (lit) + " bright pixels)");
+        // the starry sky: meteors come on their own, and showers bring several at once
+        {
+            Ambient m; m.setKind (Ambient::Kind::meteors, cols); m.setSize (800, 500);
+            int most = 0;
+            for (int i = 0; i < 30 * 20; ++i) { m.step (1.0f / 30.0f); most = juce::jmax (most, m.numMeteors()); }
+            Ambient sh; sh.setKind (Ambient::Kind::meteors, cols); sh.setSize (800, 500);
+            sh.meteorShowerForTesting();
+            CHECK (most >= 1 && sh.numMeteors() >= 2, "background: meteors fall, and a shower brings several (" + juce::String (sh.numMeteors()) + ")");
+            // the scene changes from frame to frame
+            Ambient c; c.setKind (Ambient::Kind::city, cols); c.setSize (640, 400); c.warmUp (2.0f);
+            juce::Image f1 (juce::Image::RGB, 640, 400, true), f2 (juce::Image::RGB, 640, 400, true);
+            { juce::Graphics g (f1); c.paint (g, false); }
+            c.warmUp (0.5f);
+            { juce::Graphics g (f2); c.paint (g, false); }
+            int diff = 0; for (int y = 0; y < 400; y += 2) for (int x = 0; x < 640; x += 2) diff += f1.getPixelAt (x, y) != f2.getPixelAt (x, y);
+            CHECK (diff > 100, "background: the neon city moves (" + juce::String (diff) + " pixels changed)");
+        }
+        // developer aid: RF_AMBIENT_SHOTS=<folder> saves full-size frames of the sky scenes
+        if (auto dir = juce::SystemStats::getEnvironmentVariable ("RF_AMBIENT_SHOTS", {}); dir.isNotEmpty())
+            for (auto kind : { Ambient::Kind::moon, Ambient::Kind::city, Ambient::Kind::meteors })
+                for (bool frosted : { false, true })
+                {
+                    Ambient a; a.setKind (kind, cols); a.setSize (1600, 1000); a.warmUp (6.0f);
+                    if (kind == Ambient::Kind::meteors) a.meteorShowerForTesting();
+                    juce::Image img (juce::Image::RGB, 1600, 1000, true);
+                    { juce::Graphics g (img); a.paint (g, frosted); }
+                    if (! frosted) { auto st = a.stripForTesting(); auto pc = st.getPixelAt (800, st.getHeight() - 60); std::cout << "STRIP " << st.getWidth() << "x" << st.getHeight() << " " << pc.toDisplayString (true) << "\n"; }
+                    auto f = juce::File (dir).getChildFile ("sky" + juce::String ((int) kind) + (frosted ? "f" : "") + ".png");
+                    f.deleteFile(); juce::FileOutputStream o (f); juce::PNGImageFormat().writeImageToStream (img, o);
+                }
         // blur keeps the image's overall brightness
         juce::Image b (juce::Image::RGB, 40, 40, true);
         { juce::Graphics g (b); g.fillAll (juce::Colours::black); g.setColour (juce::Colours::white); g.fillRect (10, 10, 20, 20); }

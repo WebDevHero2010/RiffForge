@@ -14,14 +14,16 @@ namespace Theme
     // One layout, many looks. THE OG THEME is the hardware-rack skin; every other theme is a
     // flat palette (see apply()). modern() means "draw flat" and is true for all of them.
     enum class Style { og = 1, modernDark = 2, dracula = 3, neonTide = 4, neonArcade = 5, night = 6, light = 7, cherryBlossom = 8, snow = 9, fire = 10,
-                       gardenOfWords = 11, godOfThunder = 12, fiveCm = 13, september = 14 };
+                       gardenOfWords = 11, godOfThunder = 12, fiveCm = 13, september = 14, stayAtYourHouse = 15, edgerunner = 16,
+                       starryNight = 17 };
     inline Style style = Style::og;
     inline int version = 0;                    // bumps on every theme change (invalidates caches)
     inline bool modern() { return style != Style::og; }
     inline bool isLight = false;
     // Snow and Fire animate the window background.
     inline bool animated() { return style == Style::snow || style == Style::fire || style == Style::gardenOfWords
-                                    || style == Style::godOfThunder || style == Style::fiveCm || style == Style::september; }
+                                    || style == Style::godOfThunder || style == Style::fiveCm || style == Style::september
+                                    || style == Style::stayAtYourHouse || style == Style::edgerunner || style == Style::starryNight; }
 
     // Panel style for the flat themes: solid, see-through glass, or frosted (blurred) glass.
     enum class PanelStyle { solid = 0, glass = 1, frosted = 2 };
@@ -51,6 +53,9 @@ namespace Theme
             case Style::godOfThunder:  return "God of Thunder!";
             case Style::fiveCm:        return "5cm per Second";
             case Style::september:     return "Wake me Up When September Ends";
+            case Style::stayAtYourHouse: return "I really want to stay at your house";
+            case Style::edgerunner:    return "The Edgerunner";
+            case Style::starryNight:   return "Starry Night";
             case Style::og:
             default:                return "THE OG THEME";
         }
@@ -58,7 +63,8 @@ namespace Theme
     inline const std::vector<Style>& allStyles()
     {
         static const std::vector<Style> v { Style::og, Style::modernDark, Style::dracula, Style::neonTide, Style::neonArcade, Style::night, Style::cherryBlossom, Style::snow, Style::fire,
-                                                     Style::gardenOfWords, Style::godOfThunder, Style::fiveCm, Style::september, Style::light };
+                                                     Style::gardenOfWords, Style::godOfThunder, Style::fiveCm, Style::september,
+                                                     Style::stayAtYourHouse, Style::edgerunner, Style::starryNight, Style::light };
         return v;
     }
 
@@ -142,6 +148,18 @@ namespace Theme
                 return { 0xff19110b, 0xff221711, 0xff2d1f17, 0xff3c2a1e, 0xff58402c, 0xfffff3e6, 0xffc4a88f, 0xffe8833a, 0xfff2c14e,
                          0xffff5a4d, 0xffa8d672, 0xfff0b27a, false,
                          { 0xffe8833a, 0xfff2c14e, 0xffc8401c, 0xffa8d672, 0xffd9902c, 0xff8fb8d9, 0xffe2a37a, 0xfffff3e6 } };
+            case Style::stayAtYourHouse: // 18099c e1c4eb 952dab b16fc6 726074: the Earth seen from the Moon
+                return { 0xff0a0624, 0xff110b33, 0xff191045, 0xff241757, 0xff18099c, 0xfff6ecf9, 0xffad9db3, 0xffb16fc6, 0xffe1c4eb,
+                         0xffff5c8a, 0xff7ee0b8, 0xffe1c4eb, false,
+                         { 0xffb16fc6, 0xff8fa2ff, 0xffe1c4eb, 0xffd06ae6, 0xff9ee3d2, 0xffffd59e, 0xff6f7cff, 0xfff6ecf9 } };
+            case Style::edgerunner:      // 102a38 e9ce24 4abdb5 258ea7: night city, neon yellow and teal
+                return { 0xff07141c, 0xff0c1f2a, 0xff102a38, 0xff16384a, 0xff258ea7, 0xffeaf7f6, 0xff8fb0b6, 0xffe9ce24, 0xff4abdb5,
+                         0xffff3b5c, 0xff5ee6a0, 0xff4abdb5, false,
+                         { 0xffe9ce24, 0xff4abdb5, 0xffff4f8b, 0xff3fb5d6, 0xffb98cff, 0xffff9f3d, 0xff7ee0a0, 0xffeaf7f6 } };
+            case Style::starryNight:     // colorhunt 0b132b 1c2541 3a506b 5bc0be under a black, starry sky
+                return { 0xff04070f, 0xff0b132b, 0xff141d38, 0xff1c2541, 0xff3a506b, 0xffeef4f8, 0xff8ea3b8, 0xff5bc0be, 0xffcfe8ef,
+                         0xffff5d73, 0xff3ddc97, 0xff5bc0be, false,
+                         { 0xff5bc0be, 0xffcfe8ef, 0xffffd166, 0xffef476f, 0xff9b8cff, 0xffff9f1c, 0xff3ddc97, 0xff7fa7d9 } };
             case Style::light:
                 return { 0xfff3f4f7, 0xffffffff, 0xffeef0f4, 0xffe1e4ea, 0xffc9ced8, 0xff1f2430, 0xff6b7280, 0xff2563eb, 0xffd97706,
                          0xffdc2626, 0xff16a34a, 0xff2563eb, true,

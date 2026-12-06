@@ -1144,6 +1144,9 @@ void MainComponent::refreshAmbient()
                     : Theme::style == Theme::Style::godOfThunder ? Ambient::Kind::storm
                     : Theme::style == Theme::Style::fiveCm ? Ambient::Kind::petals
                     : Theme::style == Theme::Style::september ? Ambient::Kind::leaves
+                    : Theme::style == Theme::Style::stayAtYourHouse ? Ambient::Kind::moon
+                    : Theme::style == Theme::Style::edgerunner ? Ambient::Kind::city
+                    : Theme::style == Theme::Style::starryNight ? Ambient::Kind::meteors
                     : Theme::glassy() ? Ambient::Kind::backdrop : Ambient::Kind::none;
     ambient.setKind (kind, c);
     ambient.setSize (getWidth(), getHeight());

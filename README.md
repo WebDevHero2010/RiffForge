@@ -38,13 +38,16 @@ Pick a look from the **THEME** menu under the logo. The layout stays the same an
 | **God of Thunder!** ✨ | Animated: a storm, with branching lightning that lights up the clouds |
 | **5cm per Second** ✨ | Animated: cherry petals tumble slowly through a lavender twilight |
 | **Wake me Up When September Ends** ✨ | Animated: maple and other leaves swing down through an autumn dusk |
+| **I really want to stay at your house** ✨ | Animated: the Earth turns slowly above the Moon's cratered horizon, in deep blue, lilac and purple |
+| **The Edgerunner** ✨ | Animated: a rainy neon city at night, with flying cars, flickering windows and buzzing signs, in teal and yellow |
+| **Starry Night** ✨ | Animated: a black, starry sky over dark hills and pines, with the odd meteor and now and then a meteor shower ([palette](https://colorhunt.co/palette/0b132b1c25413a506b5bc0be)) |
 | **Cherry Blossom** | Navy dusk with cream text and blossom-pink accents ([palette](https://colorhunt.co/palette/f4f0ebd5b0b03b3b5e1a1d46)) |
 | **Light** | Clean white panels with blue accents |
 
 ![Eight of the themes](docs/screenshots/themes.png)
 
 ### Animated themes and glass panels
-Six themes animate the window background: **Snow**, **Fire**, **Garden of Words** (rain), **God of Thunder!** (lightning), **5cm per Second** (cherry petals) and **Wake me Up When September Ends** (autumn leaves). The **PANELS** button next to the theme menu sets how the panels look:
+Nine themes animate the window background: **Snow**, **Fire**, **Garden of Words** (rain), **God of Thunder!** (lightning), **5cm per Second** (cherry petals), **Wake me Up When September Ends** (autumn leaves), **I really want to stay at your house** (the Earth from the Moon), **The Edgerunner** (a neon city) and **Starry Night** (stars and meteors). The **PANELS** button next to the theme menu sets how the panels look:
 - **Solid:** the classic look.
 - **Glass:** see-through panels.
 - **Frosted:** see-through with a soft blur (Gaussian-style), like frosted glass.
@@ -55,6 +58,7 @@ The animation pauses while RiffForge is minimised. It runs in the screen-drawing
 
 ![Snow and Fire with glass and frosted panels](docs/screenshots/animated-themes.png)
 ![Garden of Words, God of Thunder!, 5cm per Second and Wake me Up When September Ends](docs/screenshots/animated-themes-2.png)
+![I really want to stay at your house, The Edgerunner and Starry Night](docs/screenshots/animated-themes-3.png)
 
 ### Glow
 The **GLOW** switch next to the theme menu adds a soft light to the riff bank, the VU meters, the input and output LED meters, the input key and the monitor button. The meters glow brighter as the signal gets louder. The box beside the switch sets the intensity from **1** (faint) to **10** (brightest): drag it, scroll it or click its arrows. Glow works with every theme and is remembered.
@@ -93,7 +97,7 @@ RiffForge has to be able to write to the folder it's installed in. On macOS, kee
 - **Tap tempo window:** tap a pad with your mouse, trackpad or Space bar and RiffForge works out the BPM, ignoring a stray tap. Then use it or keep the current tempo.
 - **Built-in updater:** checks for new versions at launch (you can turn this off), verifies the download, and installs it with one click.
 - **Status lights** on the LAYERS, VIRTUAL DRUMMER, RIFF EFFECTS, PLUGINS, TUNER and SETTINGS tabs show at a glance which ones are in use.
-- **Chromatic tuner**, analog-style VU meters, fourteen themes (six of them animated), glass and frosted panels, and an adjustable glow, all drawn in code.
+- **Chromatic tuner**, analog-style VU meters, seventeen themes (nine of them animated), glass and frosted panels, and an adjustable glow, all drawn in code.
 
 ## Getting a build
 

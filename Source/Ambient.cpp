@@ -12,6 +12,8 @@ void Ambient::setKind (Kind k, const Colours& c)
     kind = k;
     col = c;
     parts.clear(); ripples.clear(); clouds.clear(); bokeh.clear();
+    stars.clear(); meteors.clear(); cars.clear(); lights.clear(); earthBlobs.clear(); haze.clear();
+    strip = {};
     boltActive = false; nextStrike = 1.2f;
     backdropCache = {};
     if (petalPath.isEmpty())
@@ -68,6 +70,9 @@ void Ambient::setSize (int w, int h)
             }
             break;
         }
+        case Kind::moon: case Kind::city: case Kind::meteors:
+            if (changed || stars.empty()) buildSky();
+            break;
         case Kind::none: case Kind::backdrop: break;
     }
     if (kind == Kind::storm && clouds.empty())
@@ -245,7 +250,7 @@ void Ambient::step (float dt)
                     if (p.age > p.life) spawnFlame (p, false);
                 }
                 break;
-            case Kind::rain: case Kind::storm:
+            case Kind::rain: case Kind::storm: case Kind::city:
                 p.y += p.vy * dt; p.x += p.vx * dt;
                 if (p.y > p.life)
                 {
@@ -266,7 +271,7 @@ void Ambient::step (float dt)
                 { if (kind == Kind::petals) spawnPetal (p, false); else spawnLeaf (p, false); }
                 break;
             }
-            case Kind::none: case Kind::backdrop: break;
+            case Kind::moon: case Kind::meteors: case Kind::none: case Kind::backdrop: break;
         }
     }
     for (auto& r : ripples) r.age += dt;
@@ -290,6 +295,64 @@ void Ambient::step (float dt)
         if (b.x > w + b.size) b.x = -b.size;
         if (b.y < -b.size) b.y = h + b.size;
         if (b.y > h + b.size) b.y = -b.size;
+    }
+    if (kind == Kind::moon)
+    {
+        earthRot += dt * kTwoPi / 90.0f;            // one turn every 90 s
+        cloudRot += dt * kTwoPi / 70.0f;
+        starDrift += dt * 0.6f;
+        if (! satellite.ember)
+        {
+            satellite.age -= dt;
+            if (satellite.age <= 0.0f)
+            {
+                const bool right = rng.nextBool();
+                satellite.x = right ? -10.0f : w + 10.0f;
+                satellite.y = h * (0.06f + rng.nextFloat() * 0.3f);
+                satellite.vx = (right ? 1.0f : -1.0f) * (28.0f + rng.nextFloat() * 22.0f);
+                satellite.vy = (rng.nextFloat() - 0.5f) * 8.0f;
+                satellite.ember = true;          // (ember = "passing now")
+            }
+        }
+        else
+        {
+            satellite.x += satellite.vx * dt; satellite.y += satellite.vy * dt;
+            if (satellite.x < -20.0f || satellite.x > w + 20.0f) { satellite.ember = false; satellite.age = 14.0f + rng.nextFloat() * 16.0f; }
+        }
+    }
+    if (kind == Kind::meteors)
+    {
+        for (auto& m : meteors) { m.age += dt; m.x += m.vx * dt; m.y += m.vy * dt; }
+        meteors.erase (std::remove_if (meteors.begin(), meteors.end(), [] (const Meteor& m) { return m.age > m.life; }), meteors.end());
+        nextMeteor -= dt;
+        if (nextMeteor <= 0.0f) { spawnMeteor (false); nextMeteor = 2.5f + rng.nextFloat() * 4.5f; }
+        nextShower -= dt;
+        if (nextShower <= 0.0f)
+        {
+            showerLeft = 5 + rng.nextInt (7);
+            showerAngle = (rng.nextBool() ? 1.0f : -1.0f) * (0.45f + rng.nextFloat() * 0.5f);
+            showerClock = 0.0f;
+            nextShower = 14.0f + rng.nextFloat() * 14.0f;
+        }
+        if (showerLeft > 0)
+        {
+            showerClock -= dt;
+            if (showerClock <= 0.0f) { spawnMeteor (true); --showerLeft; showerClock = 0.1f + rng.nextFloat() * 0.35f; }
+        }
+    }
+    if (kind == Kind::city)
+    {
+        for (auto& c : cars)
+        {
+            c.x += c.vx * dt;
+            if ((c.vx > 0 && c.x > w + 60.0f) || (c.vx < 0 && c.x < -60.0f)) spawnCar (c, false);
+        }
+        for (auto& l : lights)
+            if (l.type == 0)
+            {
+                l.timer -= dt;
+                if (l.timer <= 0.0f) { l.on = ! l.on; l.timer = l.on ? 2.0f + rng.nextFloat() * 9.0f : 0.5f + rng.nextFloat() * 5.0f; }
+            }
     }
     if (kind == Kind::storm)
     {
@@ -400,18 +463,91 @@ void Ambient::renderSoft (bool frosted)
         case Kind::storm:  top = col.bg.interpolatedWith (col.accent2, 0.04f + flash * 0.22f); bottom = col.bg.darker (0.45f).interpolatedWith (col.accent, flash * 0.12f); break;
         case Kind::petals: top = col.bg.darker (0.25f); bottom = col.bg.interpolatedWith (col.accent, 0.18f); break;
         case Kind::leaves: top = col.bg.darker (0.3f);  bottom = juce::Colour (0xff3a1d0e); break;
+        case Kind::moon:   top = juce::Colour (0xff030111); bottom = juce::Colour (0xff1a0d4a); break;
+        case Kind::city:   top = juce::Colour (0xff040b11); bottom = juce::Colour (0xff12404f); break;
+        case Kind::meteors: top = juce::Colour (0xff000105); bottom = juce::Colour (0xff0b132b); break;
         case Kind::none: case Kind::backdrop: break;
     }
-    for (int y = 0; y < loH; ++y)
-    {
-        const auto c = top.interpolatedWith (bottom, (float) y / (float) juce::jmax (1, loH - 1));
-        const float r = c.getFloatRed(), g = c.getFloatGreen(), b = c.getFloatBlue();
-        float* row = acc.data() + (size_t) (y * loW) * 3;
-        for (int x = 0; x < loW; ++x) { row[x * 3] = r; row[x * 3 + 1] = g; row[x * 3 + 2] = b; }
-    }
-
     const float s = loScale;
     auto rgb = [] (juce::Colour c, float a) { return std::array<float, 3> { c.getFloatRed() * a, c.getFloatGreen() * a, c.getFloatBlue() * a }; };
+    // The sky scenes' gradient and big soft glows don't move: work them out once per size.
+    const bool sky = kind == Kind::moon || kind == Kind::city || kind == Kind::meteors;
+    if (sky && skyBase.size() == acc.size() && skyBaseFrosted == frosted)
+        std::copy (skyBase.begin(), skyBase.end(), acc.begin());
+    else
+    {
+        for (int y = 0; y < loH; ++y)
+        {
+            const auto c = top.interpolatedWith (bottom, (float) y / (float) juce::jmax (1, loH - 1));
+            const float r = c.getFloatRed(), g = c.getFloatGreen(), b = c.getFloatBlue();
+            float* row = acc.data() + (size_t) (y * loW) * 3;
+            for (int x = 0; x < loW; ++x) { row[x * 3] = r; row[x * 3 + 1] = g; row[x * 3 + 2] = b; }
+        }
+        if (sky)
+        {
+            if (kind == Kind::moon)
+            {
+                for (auto& b : haze)
+                {
+                    const auto c = rgb (juce::Colour (b.tint == 0 ? 0xff952dab : 0xff18099c), 0.07f * b.amp);
+                    splat (b.x * s, b.y * s, b.size * s, c[0], c[1], c[2]);
+                }
+                const auto halo = rgb (juce::Colour (0xffb16fc6), 0.22f);
+                splat (earthC.x * s, earthC.y * s, earthR * 1.45f * s, halo[0], halo[1], halo[2]);
+                const auto shine = rgb (juce::Colour (0xffe1c4eb), 0.07f);       // earthshine over the horizon
+                splat (earthC.x * s, (float) loH * 0.8f, (float) loW * 0.4f, shine[0], shine[1], shine[2]);
+                if (frosted)
+                {
+                    const auto ocean = rgb (juce::Colour (0xff3a2be0), 0.75f);
+                    splat (earthC.x * s, earthC.y * s, earthR * s, ocean[0], ocean[1], ocean[2]);
+                    for (auto& st : stars) if (st.size > 1.8f) splat (st.x * s, st.y * s, 1.2f, 0.25f * st.bright, 0.25f * st.bright, 0.3f * st.bright);
+                }
+            }
+            else if (kind == Kind::meteors)
+            {
+                for (auto& b : haze)
+                {
+                    const auto c = rgb (juce::Colour (0xff3a506b), (frosted ? 0.14f : 0.06f) * b.amp);
+                    splat (b.x * s, b.y * s, b.size * s, c[0], c[1], c[2]);
+                }
+                const auto glow = rgb (juce::Colour (0xff1c2541), 0.5f);         // last light low on the horizon
+                splat ((float) loW * 0.3f, (float) loH * 1.05f, (float) loW * 0.5f, glow[0], glow[1], glow[2]);
+                if (frosted)
+                    for (auto& st : stars) if (st.size > 1.6f) splat (st.x * s, st.y * s, 1.8f, 0.7f * st.bright, 0.7f * st.bright, 0.8f * st.bright);
+            }
+            else
+            {
+                static const juce::uint32 tints[] = { 0xff258ea7, 0xff4abdb5, 0xffe9ce24 };
+                for (auto& b : haze)
+                {
+                    const auto c = rgb (juce::Colour (tints[b.tint % 3]), (b.tint == 2 ? 0.05f : 0.10f) * b.amp);
+                    splat (b.x * s, b.y * s, b.size * s, c[0], c[1], c[2]);
+                }
+            }
+            if (frosted && strip.isValid())
+            {   // frosted: the foreground goes into the soft layer too, and gets blurred with it
+                const int y0 = (int) (stripY * s), sh = juce::jmax (1, loH - y0);
+                const auto small = strip.rescaled (loW, sh, juce::Graphics::mediumResamplingQuality);
+                const juce::Image::BitmapData bd (small, juce::Image::BitmapData::readOnly);
+                for (int y = 0; y < sh && y + y0 < loH; ++y)
+                {
+                    float* row = acc.data() + (size_t) ((y + y0) * loW) * 3;
+                    for (int x = 0; x < loW; ++x)
+                    {
+                        const auto c = bd.getPixelColour (x, y);
+                        const float a = c.getFloatAlpha();
+                        if (a <= 0.0f) continue;
+                        float* px = row + x * 3;
+                        px[0] = px[0] * (1.0f - a) + c.getFloatRed() * a;
+                        px[1] = px[1] * (1.0f - a) + c.getFloatGreen() * a;
+                        px[2] = px[2] * (1.0f - a) + c.getFloatBlue() * a;
+                    }
+                }
+            }
+            skyBase = acc;
+            skyBaseFrosted = frosted;
+        }
+    }
     switch (kind)
     {
         case Kind::snow:
@@ -518,6 +654,31 @@ void Ambient::renderSoft (bool frosted)
                 }
             break;
         }
+        case Kind::moon: break;
+        case Kind::meteors:
+        {
+            for (auto& m : meteors)
+            {
+                const float t = m.age / m.life;
+                const float env = juce::jmin (1.0f, t / 0.12f) * (1.0f - t * t) * m.bright;
+                const auto dir = juce::Point<float> (m.vx, m.vy) / std::hypot (m.vx, m.vy);
+                const juce::Point<float> head (m.x * s, m.y * s);
+                const auto c = rgb (juce::Colour (0xff5bc0be), (frosted ? 0.5f : 0.22f) * env);
+                lineSplat (head, head - dir * m.len * s * juce::jmin (1.0f, t * 3.0f), frosted ? 2.4f : 1.6f, c[0], c[1], c[2]);
+            }
+            break;
+        }
+        case Kind::city:
+        {
+            static const juce::uint32 tints[] = { 0xff258ea7, 0xff4abdb5, 0xffe9ce24 };
+            if (frosted)
+            {
+                for (auto& l : lights)
+                    if (l.type == 2) { const auto c = rgb (juce::Colour (tints[(l.tint + 1) % 3]), 0.35f); splat (l.r.getCentreX() * s, l.r.getCentreY() * s, l.r.getHeight() * 0.4f * s + 1.0f, c[0], c[1], c[2]); }
+                for (auto& c : cars) { const auto cc = rgb (juce::Colour (0xfffdf6d0), 0.25f); splat (c.x * s, c.y * s, c.size * s + 1.0f, cc[0], cc[1], cc[2]); }
+            }
+            break;
+        }
         case Kind::none: case Kind::backdrop: break;
     }
 
@@ -603,7 +764,7 @@ void Ambient::drawSharp (juce::Graphics& g)
             }
             break;
         }
-        case Kind::none: case Kind::backdrop: break;
+        case Kind::moon: case Kind::city: case Kind::meteors: case Kind::none: case Kind::backdrop: break;
     }
 }
 
@@ -639,6 +800,8 @@ void Ambient::paint (juce::Graphics& g, bool frosted)
         g.drawImageAt (backdropCache, 0, 0);
         return;
     }
+
+    if (kind == Kind::moon || kind == Kind::city || kind == Kind::meteors) { paintSky (g, frosted); return; }
 
     renderSoft (frosted);
     g.saveState();

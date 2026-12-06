@@ -7,7 +7,8 @@
 
 // =====================================================================================
 // The window background behind the panels: one of the animated scenes (snow, fire, rain,
-// a lightning storm, cherry petals, autumn leaves) or, for the still themes with glass
+// a lightning storm, cherry petals, autumn leaves, the Earth seen from the Moon, a neon city,
+// a starry sky with meteors) or, for the still themes with glass
 // panels, a soft backdrop of the theme's colours.
 //
 // Soft light (backgrounds, glows, mist, ripples) is added into a small float buffer and
@@ -18,7 +19,7 @@
 class Ambient
 {
 public:
-    enum class Kind { none, backdrop, snow, fire, rain, storm, petals, leaves };
+    enum class Kind { none, backdrop, snow, fire, rain, storm, petals, leaves, moon, city, meteors };
 
     struct Colours { juce::Colour bg, accent, accent2, extra; };
 
@@ -34,6 +35,10 @@ public:
     void warmUp (float seconds) { for (float t = 0; t < seconds; t += 1.0f / 30.0f) step (1.0f / 30.0f); }
     // Test aid: start a lightning strike now.
     void strikeForTesting() { nextStrike = 0.0f; step (1.0f / 30.0f); step (1.0f / 30.0f); }
+    // Test aid: start a meteor shower now.
+    void meteorShowerForTesting() { nextShower = 0.0f; for (int i = 0; i < 18; ++i) step (1.0f / 30.0f); }
+    int numMeteors() const { return (int) meteors.size(); }
+    juce::Image stripForTesting() const { return strip; }
 
     static void boxBlur (juce::Image&, int radius, int passes);
 
@@ -64,6 +69,39 @@ private:
     void makeBolt();
     float boltBrightness() const;
 
+    // the sky scenes (moon, city, meteors)
+    struct Star { float x = 0, y = 0, size = 1, phase = 0, freq = 1, bright = 1; int tint = 0; };
+    struct Meteor { float x = 0, y = 0, vx = 0, vy = 0, age = 0, life = 1, len = 100, bright = 1; };
+    struct Car { float x = 0, y = 0, vx = 0, size = 3, depth = 0; int tint = 0; };
+    struct Light { juce::Rectangle<float> r; float phase = 0, freq = 1, timer = 0; int tint = 0, type = 0; bool on = true; };
+    struct Blob { float lon = 0, lat = 0, size = 0.2f, stretch = 1; int tint = 0; bool cloud = false; };
+    void buildSky();
+    void buildMoonScene();
+    void buildCityScene();
+    void buildHills();
+    void makeStars (int count, float maxY, float sizeBias);
+    void spawnMeteor (bool inShower);
+    void spawnCar (Car&, bool anywhere);
+    void paintSky (juce::Graphics&, bool frosted);
+    void drawStars (juce::Graphics&);
+    void drawMeteors (juce::Graphics&);
+    void drawEarth (juce::Graphics&);
+    void drawCityLife (juce::Graphics&);
+
+    std::vector<Star> stars;
+    std::vector<Meteor> meteors;
+    std::vector<Car> cars;
+    std::vector<Light> lights;
+    std::vector<Blob> earthBlobs;
+    std::vector<P> haze;                  // big soft blobs: nebula, milky way, city glow
+    juce::Image strip;                    // the still foreground (ground, skyline, hills)
+    float stripY = 0;
+    juce::Point<float> earthC;
+    float earthR = 100, earthRot = 0, cloudRot = 0, starDrift = 0;
+    float nextMeteor = 3.0f, nextShower = 12.0f, showerClock = 0, showerAngle = 0.6f;
+    int showerLeft = 0;
+    P satellite;
+
     Kind kind = Kind::none;
     Colours col;
     int width = 0, height = 0;
@@ -80,6 +118,7 @@ private:
     bool backdropFrosted = false;
     int loW = 0, loH = 0;
     float loScale = 1.0f;
-    std::vector<float> acc;
+    std::vector<float> acc, skyBase;
+    bool skyBaseFrosted = false;
     juce::Path petalPath, maplePath, ovalLeafPath;
 };
