@@ -21,6 +21,7 @@ struct RiffSnap
 struct Snapshot
 {
     double sr = 48000;
+    const SampleKit* drumKit = nullptr;   // Virtual Drummer kit (null = classic synth); lives for the app's lifetime
     bool metronome = true;
     std::vector<float> gainL, gainR;
     float drumGain = 0.8f;

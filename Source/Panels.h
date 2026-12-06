@@ -72,9 +72,10 @@ private:
     };
     juce::Rectangle<int> faceplate() const;
     juce::Rectangle<int> screen() const;
+    juce::String kitLine() const;
     AppState& st;
     LedToggle enabled;
-    juce::ComboBox style, unit;
+    juce::ComboBox style, unit, kit;
     std::unique_ptr<Knob> swing, volume;
     juce::TextButton crash { "CRASH ON 1" }, fill { "FILL LAST BAR" }, reset { "RESET PATTERN" }, copyAll { "COPY TO ALL RIFFS" };
     Grid grid { st };

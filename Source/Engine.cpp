@@ -24,6 +24,7 @@ std::shared_ptr<Snapshot> buildSnapshot (const Project& p, double sr, const std:
 {
     auto s = std::make_shared<Snapshot>();
     s->sr = sr; s->metronome = p.metronome;
+    s->drumKit = Kits::get (p.drumKit);
     bool anySolo = false;
     for (auto& t : p.tracks) anySolo |= t.solo;
     const int nt = p.numTracks();
@@ -130,7 +131,7 @@ void SongRenderer::renderSegmentChunk (const Snapshot& s, Transport& t, const Ri
     }
 
     // drum + click events falling inside [pos, pos + n)
-    struct Ev { int off; int lane; float vel; };
+    struct Ev { int off; int lane; float vel; float barPos = 0; };
     Ev ev[512]; int ne = 0;
     const int steps = r.beatsPerBar * 4;
     const double stepDur = s.sr * 60.0 / r.bpm / 4.0;
@@ -156,7 +157,7 @@ void SongRenderer::renderSegmentChunk (const Snapshot& s, Transport& t, const Ri
                     else if (lane != Lane::kick) v = 0;
                 }
                 if (lane == Lane::crash && bar == 0 && i == 0 && d.crashOnStart && t.prevRiff != t.curRiff) v = 2;
-                if (v) ev[ne++] = { (int) (e - t.pos), lane, v == 2 ? 1.0f : 0.7f };
+                if (v) ev[ne++] = { (int) (e - t.pos), lane, v == 2 ? 1.0f : 0.7f, (float) i / (float) steps };
             }
         }
     }
@@ -171,12 +172,13 @@ void SongRenderer::renderSegmentChunk (const Snapshot& s, Transport& t, const Ri
         }
     }
     std::sort (ev, ev + ne, [] (const Ev& a, const Ev& b) { return a.off < b.off; });
+    drums.setKit (s.drumKit);
     int cursor = 0;
     for (int e = 0; e < ne; ++e)
     {
         if (ev[e].off > cursor) { drums.render (L + cursor, R + cursor, ev[e].off - cursor, s.drumGain, clickGain); cursor = ev[e].off; }
         if (ev[e].lane < 0) drums.click (ev[e].vel > 0.5f);
-        else drums.trigger (ev[e].lane, ev[e].vel);
+        else drums.trigger (ev[e].lane, ev[e].vel, ev[e].barPos);
     }
     drums.render (L + cursor, R + cursor, n - cursor, s.drumGain, clickGain);
 }

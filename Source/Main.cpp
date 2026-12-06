@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "MainComponent.h"
+#include "SampleKit.h"
 #include "MicAccess.h"
 #include "StartScreen.h"
 #include "TapTempoWindow.h"
@@ -28,6 +29,7 @@ public:
         window = std::make_unique<MainWindow> (*engine, props);
         const bool openedFile = openFromCommandLine (commandLine);
         const bool screenshotMode = commandLine.contains ("--screenshot=");
+        Kits::preloadInBackground();   // decode the Virtual Drummer kits while the window opens
         for (auto arg : juce::StringArray::fromTokens (commandLine, true))
         {
             if (arg.startsWith ("--pretend-version=")) Update::versionOverride = arg.fromFirstOccurrenceOf ("=", false, false);

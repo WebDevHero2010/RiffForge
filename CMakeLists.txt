@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(RiffForge VERSION 1.7.2 LANGUAGES C CXX)
+project(RiffForge VERSION 1.8.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -38,6 +38,12 @@ juce_generate_juce_header(RiffForge)
 
 juce_add_binary_data(RiffForgeData SOURCES Resources/icon.png)
 
+# Virtual Drummer kits (AVL Drumkits by Glen MacArthur, CC BY-SA 3.0 - see Resources/Kits/AVL-Drumkits)
+file(GLOB RIFFFORGE_KIT_FILES CONFIGURE_DEPENDS
+     "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Kits/AVL-Drumkits/*.sfz"
+     "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Kits/AVL-Drumkits/Samples/*.flac")
+juce_add_binary_data(RiffForgeKits HEADER_NAME KitData.h NAMESPACE KitData SOURCES ${RIFFFORGE_KIT_FILES})
+
 target_sources(RiffForge PRIVATE
     Source/Main.cpp
     Source/Project.cpp
@@ -52,7 +58,8 @@ target_sources(RiffForge PRIVATE
     Source/TapTempoWindow.cpp
     Source/Updater.cpp
     Source/UpdateWindow.cpp
-    Source/Ambient.cpp)
+    Source/Ambient.cpp
+    Source/SampleKit.cpp)
 
 target_compile_definitions(RiffForge PRIVATE
     DONT_SET_USING_JUCE_NAMESPACE=1
@@ -94,6 +101,7 @@ endif()
 target_link_libraries(RiffForge
     PRIVATE
         RiffForgeData
+        RiffForgeKits
         juce::juce_cryptography
         juce::juce_audio_utils
         juce::juce_audio_processors
@@ -109,12 +117,12 @@ option(RIFFFORGE_TESTS "Build the headless engine test program" OFF)
 if(RIFFFORGE_TESTS)
     juce_add_console_app(RiffForgeTests PRODUCT_NAME "RiffForgeTests")
     juce_generate_juce_header(RiffForgeTests)
-    target_sources(RiffForgeTests PRIVATE Tests/Tests.cpp Source/Project.cpp Source/Drums.cpp Source/AmpRack.cpp Source/Engine.cpp Source/Updater.cpp Source/Ambient.cpp)
+    target_sources(RiffForgeTests PRIVATE Tests/Tests.cpp Source/Project.cpp Source/Drums.cpp Source/AmpRack.cpp Source/Engine.cpp Source/Updater.cpp Source/Ambient.cpp Source/SampleKit.cpp)
     riffforge_add_codecs(RiffForgeTests)
     target_include_directories(RiffForgeTests PRIVATE Source)
     target_compile_definitions(RiffForgeTests PRIVATE JUCE_USE_MP3AUDIOFORMAT=1 JUCE_USE_WINDOWS_MEDIA_FORMAT=1 JUCE_MODAL_LOOPS_PERMITTED=1 DONT_SET_USING_JUCE_NAMESPACE=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_PLUGINHOST_VST3=1 JUCE_PLUGINHOST_LV2=0
         JUCE_USE_FLAC=1 JUCE_USE_OGGVORBIS=1)
-    target_link_libraries(RiffForgeTests PRIVATE juce::juce_cryptography juce::juce_audio_utils juce::juce_audio_processors juce::juce_audio_formats juce::juce_dsp
+    target_link_libraries(RiffForgeTests PRIVATE RiffForgeKits juce::juce_cryptography juce::juce_audio_utils juce::juce_audio_processors juce::juce_audio_formats juce::juce_dsp
         PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
 
     # A tiny real VST3 so the tests can prove plugin hosting end to end

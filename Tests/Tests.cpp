@@ -108,6 +108,137 @@ int main()
         CHECK (std::abs (b.getNumSamples() / 48000.0 - (4 * 3 * 0.5 + 2)) < 0.01, "3/4 riff length");
     }
 
+    // ---- Virtual Drummer kits
+    {
+        auto loud = [] (const juce::String& kitName, const juce::String& style, float& peak)
+        {
+            Project q = Project::createDemo();
+            q.drumKit = kitName;
+            auto& r = q.riffs[0];
+            r.bars = 4; r.bpm = 120; r.beatsPerBar = 4;
+            r.drums.style = style; setPatternFromStyle (r.drums, style, 16);
+            r.drums.crashOnStart = true; r.drums.fill = true;
+            juce::AudioBuffer<float> b;
+            renderOffline (q, { r.id }, -2, 48000, b);
+            peak = b.getMagnitude (0, b.getNumSamples());
+            double sum = 0;
+            for (int ch = 0; ch < b.getNumChannels(); ++ch) for (int i = 0; i < b.getNumSamples(); ++i) sum += (double) b.getSample (ch, i) * b.getSample (ch, i);
+            return (float) juce::Decibels::gainToDecibels (std::sqrt (sum / (b.getNumSamples() * b.getNumChannels())));
+        };
+        for (auto style : { "Rock", "Funk", "Metal", "Ballad" })
+        {
+            float pc = 0, pb = 0, pr = 0;
+            const float c = loud ("Classic", style, pc), bp = loud ("Black Pearl", style, pb), rz = loud ("Red Zeppelin", style, pr);
+            CHECK (std::abs (bp - c) < 2.0f && std::abs (rz - c) < 2.0f && pb < 0.95f && pr < 0.95f,
+                   juce::String ("kits: ") + style + " level matches the classic kit (classic " + juce::String (c, 1) + " dB, Black Pearl " + juce::String (bp, 1)
+                   + ", Red Zeppelin " + juce::String (rz, 1) + "; peaks " + juce::String (pb, 2) + "/" + juce::String (pr, 2) + ")");
+        }
+
+        for (auto name : { "Black Pearl", "Red Zeppelin" })
+        {
+            const auto* kit = Kits::get (name);
+            CHECK (kit != nullptr && kit->regions.size() >= 60, juce::String ("kits: ") + name + " loads (" + juce::String (kit ? (int) kit->regions.size() : 0) + " samples mapped)");
+            if (kit == nullptr) continue;
+            // every lane sounds, and harder hits use a different (louder) sample
+            DrumSynth d; d.prepare (48000); d.setKit (kit);
+            bool allSound = true, layered = true; juce::String quiet;
+            for (int lane = 0; lane < Lane::count; ++lane)
+            {
+                float pk[2] = {};
+                for (int v = 0; v < 2; ++v)
+                {
+                    d.reset();
+                    std::vector<float> L (24000, 0.0f), R (24000, 0.0f);
+                    d.trigger (lane, v == 0 ? 0.3f : 1.0f);
+                    d.render (L.data(), R.data(), 24000, 1.0f, 0.0f);
+                    for (int i = 0; i < 24000; ++i) pk[v] = juce::jmax (pk[v], std::abs (L[(size_t) i]), std::abs (R[(size_t) i]));
+                }
+                if (pk[1] < 0.02f) { allSound = false; quiet << laneLabel (lane) << " "; }
+                if (pk[1] <= pk[0] * 1.2f) layered = false;
+            }
+            CHECK (allSound, juce::String ("kits: every drum in ") + name + " plays " + quiet);
+            CHECK (layered, juce::String ("kits: ") + name + " hits harder at higher velocity");
+            // closed hi-hat chokes a ringing open hi-hat
+            auto tail = [&d] (bool choke)
+            {
+                d.reset();
+                std::vector<float> L (48000, 0.0f), R (48000, 0.0f);
+                d.trigger (Lane::ohh, 1.0f);
+                d.render (L.data(), R.data(), 4800, 1.0f, 0.0f);
+                if (choke) d.trigger (Lane::chh, 0.05f);
+                d.render (L.data() + 4800, R.data() + 4800, 48000 - 4800, 1.0f, 0.0f);
+                double e = 0; for (int i = 24000; i < 48000; ++i) e += (double) L[(size_t) i] * L[(size_t) i];
+                return e;
+            };
+            const double open = tail (false), choked = tail (true);
+            CHECK (choked < open * 0.05, juce::String ("kits: closing the hi-hat cuts off the open hi-hat in ") + name);
+        }
+
+        // Listening demo (only when asked): each groove on each kit, as one MP3.
+        if (auto demoDir = juce::SystemStats::getEnvironmentVariable ("RF_KIT_DEMO", {}); demoDir.isNotEmpty())
+        {
+            juce::AudioBuffer<float> all (2, 0);
+            for (auto style : { "Rock", "Funk", "Half-Time", "Ballad", "Metal" })
+                for (auto kitName : { "Classic", "Black Pearl", "Red Zeppelin" })
+                {
+                    Project q = Project::createDemo();
+                    q.drumKit = kitName;
+                    auto& r = q.riffs[0];
+                    r.bars = 4; r.bpm = juce::String (style) == "Ballad" ? 76 : juce::String (style) == "Metal" ? 150 : 104; r.beatsPerBar = 4;
+                    r.drums.style = style; setPatternFromStyle (r.drums, style, 16);
+                    const auto& st = drumStyles(); for (auto& x : st) if (juce::String (x.name) == style) { r.drums.swing = x.swing; r.drums.unit = x.unit; }
+                    r.drums.crashOnStart = true; r.drums.fill = true;
+                    juce::AudioBuffer<float> b;
+                    renderOffline (q, { r.id }, -2, 44100, b);
+                    b.setSize (2, b.getNumSamples() - 44100, true);      // trim most of the tail
+                    const int at = all.getNumSamples();
+                    all.setSize (2, at + b.getNumSamples() + 22050, true);
+                    for (int ch = 0; ch < 2; ++ch) all.copyFrom (ch, at, b, ch, 0, b.getNumSamples());
+                }
+            juce::String e;
+            Export::write (all, 44100, juce::File (demoDir).getChildFile ("RiffForge-drum-kits-demo.mp3"), Export::Format::mp3, e);
+            std::cout << "DEMO written " << all.getNumSamples() / 44100.0 << " s " << e << "\n";
+        }
+
+        // songs made before the sampled kits keep the classic drums; new songs get Black Pearl
+        {
+            Project fresh = Project::createDefault();
+            CHECK (fresh.drumKit == "Black Pearl", "kits: new songs start with the Black Pearl kit");
+            auto f = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("rf_kit.riffforge");
+            juce::String err;
+            fresh.drumKit = "Red Zeppelin"; saveProjectFile (fresh, f, err);
+            Project back; loadProjectFile (back, f, err);
+            CHECK (back.drumKit == "Red Zeppelin", "kits: the chosen kit is saved with the song");
+            // a 1.7 file: save, then strip the field the way older versions wrote it
+            Project v17 = Project::createDemo();
+            auto f17 = f.getSiblingFile ("rf_kit17.riffforge");
+            saveProjectFile (v17, f17, err);
+            {
+                juce::ZipFile z (f17);
+                std::unique_ptr<juce::InputStream> in (z.createStreamForEntry (z.getIndexOfFileName ("project.json")));
+                auto json = juce::JSON::parse (in->readEntireStreamAsString());
+                if (auto* o = json.getDynamicObject()) o->removeProperty ("drumKit");
+                juce::ZipFile::Builder zb;
+                auto tmpJson = f.getSiblingFile ("project.json"); tmpJson.replaceWithText (juce::JSON::toString (json));
+                zb.addFile (tmpJson, 9, "project.json");
+                f17.deleteFile(); juce::FileOutputStream out (f17); zb.writeToStream (out, nullptr);
+            }
+            Project old; loadProjectFile (old, f17, err);
+            CHECK (old.drumKit == "Classic", "kits: older songs keep the classic drums");
+        }
+
+        // the kit reader: note names, paths with spaces, choke groups
+        {
+            const juce::String sfz = "<group> key=c4 group=1\n<region> sample=My Samples/a b.wav lovel=1 hivel=64\n"
+                                     "<region> hivel=127 lovel=65 sample=x.wav\n<group> lokey=40 hikey=41 off_by=1 pan=-50 // comment\n<region> sample=y.wav\n";
+            juce::StringArray seen;
+            auto kit = SampleKit::fromSfz (sfz, [&seen] (const juce::String& path) { seen.add (path); auto k = std::make_unique<KitSample>(); k->data.assign (10, 1); return k; });
+            CHECK (kit->regions.size() == 3 && kit->regions[0].lokey == 60 && kit->regions[0].hivel == 64 && kit->regions[1].lovel == 65
+                   && kit->regions[2].lokey == 40 && kit->regions[2].hikey == 41 && kit->regions[2].offBy == 1 && std::abs (kit->regions[2].pan + 0.5f) < 1e-6f
+                   && seen.contains ("My Samples/a b.wav"), "kits: SFZ maps are read correctly");
+        }
+    }
+
     // each riff has its own tempo and time signature
     {
         Project q = Project::createDemo();

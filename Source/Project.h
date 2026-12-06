@@ -59,6 +59,7 @@ struct PluginSlotState
 struct Project
 {
     juce::String name = "Untitled Song";
+    juce::String drumKit = "Black Pearl"; // Virtual Drummer kit for the whole song (see Kits::names)
     int bpm = 120, beatsPerBar = 4;       // defaults for new riffs (and for files saved before riffs had their own)
     bool metronome = true, countIn = true;
     int latencyOffsetMs = 0;            // added on top of the driver-reported latency

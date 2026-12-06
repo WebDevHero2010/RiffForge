@@ -11,7 +11,7 @@
   <a href="https://github.com/WebDevHero2010/RiffForge/releases/latest"><img src="https://img.shields.io/github/v/release/WebDevHero2010/RiffForge?label=Download" alt="Latest release"></a>
 </p>
 
-Plug in your guitar, play through a modeled amp or your own VST3/AU plugins, record riffs over a drum machine, drag them onto a song timeline, and export the mix.
+Plug in your guitar, play through a modeled amp or your own VST3/AU plugins, record riffs over a virtual drummer playing real sampled drum kits, drag them onto a song timeline, and export the mix.
 
 RiffForge is a love letter to the classic riff-based recording workflow of RiffWorks, rebuilt from scratch as a modern native app with [JUCE](https://juce.com).
 
@@ -86,7 +86,7 @@ RiffForge has to be able to write to the folder it's installed in. On macOS, kee
 - **Song timeline:** drag riffs from the riff bank onto the timeline, reorder blocks, set repeats, and play from any block.
 - **Your plugins:** hosts VST3 (and Audio Units on macOS) after the built-in rack. Plugin settings are saved inside the project.
 - **Built-in amp rack:** gate, compressor, 4 amp models with 4x oversampling, 3 cabinets, chorus, tempo-synced delay and reverb. 7 factory presets, your own presets, and A/B tone slots.
-- **Drum machine:** 11 synthesized styles, a step editor, swing, crash on beat one, a fill on the last bar, and a metronome.
+- **Virtual Drummer:** two real, sampled acoustic kits (**Black Pearl** and **Red Zeppelin**, from Glen MacArthur's AVL Drumkits) with five velocity layers per drum, plus the original synthesized **Classic** kit. Includes 11 styles, a step editor, swing, crash on beat one, a fill on the last bar, and a metronome. Hits vary slightly the way a real drummer's do, and the closed hi-hat cuts off a ringing open one.
 - **Low latency:** ASIO (optional), WASAPI exclusive mode, CoreAudio and ALSA/JACK. Takes are automatically shifted to make up for driver and plugin latency.
 - **Export:** WAV (24/16-bit), FLAC, MP3, Opus, OGG Vorbis and AAC/M4A (AAC on Windows and macOS), for full songs or single riffs, with optional per-layer stems.
 - **Sharing:** export a single riff file for a bandmate to add a part to, then import it back.
@@ -159,7 +159,7 @@ The window follows the classic RiffWorks layout: three hardware-style sections, 
 - The tape across the top shows bars and beats with the playhead.
 - Tabs:
   - **LAYERS:** the recorded layers, with mute, solo, volume and pan.
-  - **VIRTUAL DRUMMER:** RiffForge's built-in drums, with styles and a step grid. Drum plugins you add go on **PLUGINS**.
+  - **VIRTUAL DRUMMER:** RiffForge's built-in drums. Pick a **KIT** (Black Pearl, Red Zeppelin or Classic) for the whole song, then a style and the step grid for each riff. Drum plugins you add go on **PLUGINS**. New songs start with Black Pearl; songs made before 1.8.0 keep the Classic kit until you change it.
   - **RIFF EFFECTS:** the amp rack, with presets and A/B tone slots.
   - **PLUGINS:** your VST3/AU chain.
   - **TUNER**
@@ -211,7 +211,8 @@ Source/Lanes.*            Layer lanes, waveforms, playhead
 Source/SongViews.*        Song timeline (drag & drop), riff bank grid, riff tape, chrome transport buttons
 Source/Engine.*           Audio device callback, plugin graph, transport, recorder, offline renderer
 Source/AmpRack.*          Built-in amp/effects processor and presets
-Source/Drums.*            Drum styles and synthesized kit
+Source/Drums.*            Drum styles, sampled-kit voices and the classic synthesized kit
+Source/SampleKit.*        Reads the built-in SFZ drum kits
 Source/Project.*          Data model and .riffforge file format
 Source/Widgets.h          Hardware skin: brushed panels, screws, chrome knobs, keycaps, LCDs, VU + LED meters
 Tests/                    Headless engine tests + a tiny VST3 used to test hosting
@@ -223,6 +224,8 @@ RiffForge is free software, released under the **GNU Affero General Public Licen
 RiffForge is built on [JUCE](https://juce.com), which is used under its AGPLv3 open-source option. The repository downloads JUCE at build time and doesn't bundle it.
 
 **Bundled libraries:** [shine](https://github.com/toots/shine) MP3 encoder (LGPL-2.0), [libopus](https://github.com/xiph/opus) and [libopusenc](https://github.com/xiph/libopusenc) (BSD). All are downloaded at build time. AAC/M4A uses the encoder built into Windows (Media Foundation) and macOS (AudioToolbox).
+
+**Drum samples:** The Black Pearl and Red Zeppelin kits are the [AVL Drumkits](http://www.bandshed.net/avldrumkits/) by **Glen MacArthur**, licensed [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). They're bundled unmodified (a subset of the kit pieces) in [Resources/Kits/AVL-Drumkits](Resources/Kits/AVL-Drumkits), which also holds the licence. The samples stay under their own licence, not RiffForge's. Music you make with them is yours, and needs no credit.
 
 **Trademarks:** RiffForge is an independent project. It isn't affiliated with, endorsed by, or connected to Sonoma Wire Works. RiffWorks, InstantDrummer and RiffWorld are trademarks of their respective owners and are mentioned here only to describe this project's inspiration. VST is a trademark of Steinberg Media Technologies GmbH. Audio Units is a trademark of Apple Inc.
 

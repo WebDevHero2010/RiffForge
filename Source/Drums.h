@@ -5,6 +5,7 @@
 #pragma once
 #include "Project.h"
 #include "DSP.h"
+#include "SampleKit.h"
 
 struct DrumStyle { const char* name; float swing; int unit; const char* lanes[Lane::count]; };
 const std::vector<DrumStyle>& drumStyles();
@@ -15,13 +16,18 @@ void resizePattern (DrumPart&, int steps);
 DrumPart defaultDrums (int beatsPerBar);
 double swingOffset (int step, double stepDur, float swing, int unit);
 
-// Synthesized drum kit + metronome. Audio-thread safe (no allocation after prepare).
+// The Virtual Drummer's voice: a sampled kit (when one is set) or the classic synthesized kit,
+// plus the metronome click. Audio-thread safe (no allocation after prepare).
 class DrumSynth
 {
 public:
     void prepare (double sampleRate);
     void reset();
-    void trigger (int lane, float velocity);
+    // Kits live for the whole app run, so a plain pointer is safe; null = classic synth.
+    void setKit (const SampleKit* k) { kit = k; }
+    const SampleKit* getKit() const { return kit; }
+    // barPos: where in the bar the hit falls (0..1); fills use it to move round the toms.
+    void trigger (int lane, float velocity, float barPos = 0.0f);
     void click (bool downbeat);
     // Adds into L/R
     void render (float* L, float* R, int n, float gain, float clickGain);
@@ -38,6 +44,19 @@ private:
         bool square = false, triangle = false, useToneFilter = false;
     };
     Voice& allocate();
+    void triggerSample (int lane, float velocity, float barPos);
+    void renderSamples (float* L, float* R, int n, float gain);
+    struct SampleVoice
+    {
+        const KitRegion* region = nullptr;   // null = free
+        double pos = 0, step = 1;
+        float gl = 0, gr = 0, fade = 1, fadeStep = 0;
+        juce::uint32 age = 0;
+    };
+    std::array<SampleVoice, 64> sampleVoices;
+    const SampleKit* kit = nullptr;
+    juce::uint32 rnd = 0x9e3779b9u, hits = 0;
+    float rand01() { rnd ^= rnd << 13; rnd ^= rnd >> 17; rnd ^= rnd << 5; return (float) (rnd & 0xffffff) / 16777216.0f; }
     double sr = 48000;
     std::array<Voice, 48> voices;
     rf::Noise noise;

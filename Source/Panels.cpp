@@ -490,7 +490,19 @@ DrumPanel::DrumPanel (AppState& s) : st (s)
 {
     swing = std::make_unique<Knob> ("Swing", 0.0, 1.0, 0.05, 0.0, [] (double v) { return juce::String ((int) std::lround (v * 100)) + "%"; }, Knob::black);
     volume = std::make_unique<Knob> ("Volume", 0.0, 1.2, 0.01, 0.8, [] (double v) { return juce::String (20 * std::log10 (juce::jmax (v, 0.001)), 1) + " dB"; }, Knob::black);
-    for (auto* c : std::initializer_list<juce::Component*> { &enabled, &style, &unit, swing.get(), volume.get(), &crash, &fill, &reset, &copyAll, &grid }) addAndMakeVisible (c);
+    for (auto* c : std::initializer_list<juce::Component*> { &enabled, &style, &unit, &kit, swing.get(), volume.get(), &crash, &fill, &reset, &copyAll, &grid }) addAndMakeVisible (c);
+    kit.getProperties().set ("lcd", true);
+    for (int i = 0; i < Kits::names().size(); ++i) kit.addItem (Kits::names()[i], i + 1);
+    kit.setTooltip ("The drum kit the Virtual Drummer plays, for the whole song");
+    kit.onChange = [this]
+    {
+        const auto name = kit.getText();
+        if (name.isEmpty() || name == st.project.drumKit) return;
+        st.project.drumKit = name;
+        kit.setTooltip (Kits::describe (name));
+        st.changed (R_DRUMS);
+        repaint();
+    };
     style.getProperties().set ("lcd", true);
     unit.getProperties().set ("lcd", true);
     for (auto* b : { &crash, &fill }) { b->getProperties().set ("led", true); b->setClickingTogglesState (true); }
@@ -541,6 +553,8 @@ void DrumPanel::rebuild()
 {
     auto& d = st.riff().drums;
     enabled.setToggleState (d.enabled, juce::dontSendNotification);
+    kit.setSelectedId (juce::jmax (0, Kits::names().indexOf (st.project.drumKit)) + 1, juce::dontSendNotification);
+    kit.setTooltip (Kits::describe (st.project.drumKit));
     style.clear (juce::dontSendNotification);
     for (size_t i = 0; i < drumStyles().size(); ++i) style.addItem (drumStyles()[i].name, (int) i + 1);
     if (d.style == "Custom") style.addItem ("Custom", 999);
@@ -560,9 +574,21 @@ void DrumPanel::setPlayStep (int s) { if (s != grid.playStep) { grid.playStep = 
 juce::Rectangle<int> DrumPanel::faceplate() const { return getLocalBounds().withTrimmedLeft (150).reduced (12, 10).withHeight (118); }
 juce::Rectangle<int> DrumPanel::screen() const { return faceplate().withTrimmedLeft (180).withWidth (300).reduced (0, 18).translated (0, 4); }
 
+juce::String DrumPanel::kitLine() const
+{
+    const auto& k = st.project.drumKit;
+    if (k == Kits::classic) return "Kit: Classic (synthesized)";
+    return "Kit: " + k + juce::String (juce::CharPointer_UTF8 ("  \xc2\xb7  ")) + "AVL Drumkits by Glen MacArthur";
+}
+
 void DrumPanel::paint (juce::Graphics& g)
 {
     paintPresetColumn (g, colTex, getLocalBounds().removeFromLeft (150), "DRUM PRESETS");
+    {
+        g.setColour (Theme::modern() ? Theme::muted : juce::Colour (0xff2e2a24));
+        g.setFont (juce::FontOptions (10.5f, juce::Font::bold).withKerningFactor (0.15f));
+        g.drawText ("KIT", kit.getBounds().translated (0, -16).withHeight (14), juce::Justification::centredLeft);
+    }
     auto f = faceplate().toFloat();
     const bool md = Theme::modern();
     if (md)
@@ -582,7 +608,9 @@ void DrumPanel::paint (juce::Graphics& g)
         g.drawText (d.enabled ? d.style : juce::String ("Drums off"), in.removeFromTop (in.getHeight() * 0.55f), juce::Justification::bottomLeft);
         g.setColour (Theme::muted); g.setFont (juce::FontOptions (12.0f));
         g.drawText ("Riff \"" + st.riff().name + "\"   " + juce::String (st.riff().bars) + " bars   " + juce::String (st.riff().bpm) + " BPM   "
-                    + juce::String (st.riff().beatsPerBar) + "/4", in, juce::Justification::topLeft);
+                    + juce::String (st.riff().beatsPerBar) + "/4", in.removeFromTop (16), juce::Justification::topLeft);
+        g.setFont (juce::FontOptions (10.5f));
+        g.drawFittedText (kitLine(), in.toNearestInt(), juce::Justification::topLeft, 1, 0.9f);
         auto gb = grid.getBounds().toFloat().expanded (6, 6);
         g.setColour (Theme::screen); g.fillRoundedRectangle (gb, 8);
         return;
@@ -604,7 +632,8 @@ void DrumPanel::paint (juce::Graphics& g)
         g.addTransform (juce::AffineTransform::rotation (-juce::MathConstants<float>::halfPi, strip.getCentreX(), strip.getCentreY()));
         g.setColour (juce::Colour (0xfff4efe2));
         g.setFont (juce::FontOptions (11.0f, juce::Font::bold).withKerningFactor (0.2f));
-        g.drawText ("DRUM MACHINE", juce::Rectangle<float> (strip.getCentreX() - f.getHeight() / 2, strip.getCentreY() - 9, f.getHeight(), 18), juce::Justification::centred);
+        g.setFont (juce::FontOptions (10.0f, juce::Font::bold).withKerningFactor (0.12f));
+        g.drawText ("VIRTUAL DRUMMER", juce::Rectangle<float> (strip.getCentreX() - f.getHeight() / 2, strip.getCentreY() - 9, f.getHeight(), 18), juce::Justification::centred);
     }
     // cream label plates
     auto plate = [&] (juce::Rectangle<int> r, const juce::String& t)
@@ -631,8 +660,11 @@ void DrumPanel::paint (juce::Graphics& g)
     g.drawText (d.enabled ? d.style : juce::String ("Drums off"), in.removeFromTop (in.getHeight() * 0.5f).reduced (8, 0), juce::Justification::bottomLeft);
     g.setFont (juce::FontOptions (11.5f));
     g.setColour (juce::Colour (0xff444444));
+    auto info = in.reduced (8, 0);
     g.drawText ("Riff \"" + st.riff().name + "\"   " + juce::String (st.riff().bars) + " bars   " + juce::String (st.riff().bpm) + " BPM   "
-                + juce::String (st.riff().beatsPerBar) + "/4", in.reduced (8, 0), juce::Justification::topLeft);
+                + juce::String (st.riff().beatsPerBar) + "/4", info.removeFromTop (15), juce::Justification::topLeft);
+    g.setFont (juce::FontOptions (10.0f));
+    g.drawFittedText (kitLine(), info.toNearestInt(), juce::Justification::topLeft, 1, 0.9f);
     // power label
     g.setColour (juce::Colour (0xfff4efe2)); g.setFont (juce::FontOptions (10.0f, juce::Font::bold));
     g.drawText ("ON", enabled.getBounds().translated (0, -14), juce::Justification::centred);
@@ -646,6 +678,8 @@ void DrumPanel::resized()
     auto r = getLocalBounds();
     auto col = r.removeFromLeft (150).reduced (12, 0);
     col.removeFromTop (40);
+    col.removeFromTop (16);                                   // "KIT" label
+    kit.setBounds (col.removeFromTop (24)); col.removeFromTop (16);
     reset.setBounds (col.removeFromTop (24)); col.removeFromTop (8);
     copyAll.setBounds (col.removeFromTop (24)); col.removeFromTop (16);
     crash.setBounds (col.removeFromTop (24)); col.removeFromTop (8);

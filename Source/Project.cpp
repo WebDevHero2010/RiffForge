@@ -147,6 +147,7 @@ static juce::var projectToVar (const Project& p, const juce::StringArray* only)
     auto* o = new juce::DynamicObject();
     o->setProperty ("format", "riffforge"); o->setProperty ("version", 2);
     o->setProperty ("name", p.name); o->setProperty ("bpm", p.bpm); o->setProperty ("beatsPerBar", p.beatsPerBar);
+    o->setProperty ("drumKit", p.drumKit);
     o->setProperty ("metronome", p.metronome); o->setProperty ("countIn", p.countIn); o->setProperty ("latencyOffsetMs", p.latencyOffsetMs);
     juce::Array<juce::var> tracks;
     for (auto& t : p.tracks)
@@ -204,6 +205,8 @@ static void projectFromVar (Project& p, const juce::var& v)
     p.bpm = juce::jlimit (40, 300, (int) v.getProperty ("bpm", 120));
     p.beatsPerBar = juce::jlimit (2, 7, (int) v.getProperty ("beatsPerBar", 4));
     p.metronome = v.getProperty ("metronome", true);
+    // Songs saved before the sampled kits keep the drums they were made with.
+    p.drumKit = v.getProperty ("drumKit", "Classic").toString();
     p.countIn = v.getProperty ("countIn", true);
     p.latencyOffsetMs = (int) v.getProperty ("latencyOffsetMs", 0);
     if (auto* a = v["tracks"].getArray(); a && ! a->isEmpty())
