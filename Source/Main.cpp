@@ -56,6 +56,12 @@ public:
         // Developer aid: --screenshot=<folder> saves a PNG of every tab, then quits.
         for (auto arg : juce::StringArray::fromTokens (commandLine, true))
         {
+            if (arg.startsWith ("--panels=") && window && window->main)
+            {   // --panels=<0 solid|1 glass|2 frosted>[:<see-through %>]
+                auto v = arg.fromFirstOccurrenceOf ("=", false, false);
+                window->main->setPanelsForTesting ((Theme::PanelStyle) juce::jlimit (0, 2, v.upToFirstOccurrenceOf (":", false, false).getIntValue()),
+                                                   v.containsChar (':') ? v.fromFirstOccurrenceOf (":", false, false).getIntValue() : 55);
+            }
             if (arg.startsWith ("--glow=") && window && window->main)
             {
                 const int n = arg.fromFirstOccurrenceOf ("=", false, false).getIntValue();
@@ -66,6 +72,26 @@ public:
                 const int id = arg.fromFirstOccurrenceOf ("=", false, false).getIntValue();
                 for (auto s : Theme::allStyles()) if ((int) s == id) window->main->setThemeForTesting (s);
                 if (arg == "--theme=modern") window->main->setThemeForTesting (Theme::Style::modernDark);
+            }
+            if (arg == "--perf" && window && window->main)
+            {   // developer aid: average time to draw one full frame of the main window
+                juce::Timer::callAfterDelay (1500, [this]
+                {
+                    auto& m = *window->main;
+                    m.stepAnimationForTesting (3.0f);
+                    double total = 0, worst = 0;
+                    const int frames = 60;
+                    for (int i = 0; i < frames; ++i)
+                    {
+                        m.stepAnimationForTesting (1.0f / 30.0f);
+                        const double t0 = juce::Time::getMillisecondCounterHiRes();
+                        auto img = m.createComponentSnapshot (m.getLocalBounds());
+                        const double ms = juce::Time::getMillisecondCounterHiRes() - t0;
+                        total += ms; worst = juce::jmax (worst, ms);
+                    }
+                    std::cout << "PERF frame avg " << juce::String (total / frames, 1) << " ms, worst " << juce::String (worst, 1) << " ms" << std::endl;
+                    quit();
+                });
             }
             if (arg.startsWith ("--screenshot="))
             {
@@ -138,12 +164,22 @@ public:
                 o.flush();
             };
             save (up, "update.png");
+            {
+                auto pp = MainComponent::panelPickerForTesting();
+                pp->setLookAndFeel (&window->main->getLookAndFeel());
+                juce::Image im (juce::Image::ARGB, pp->getWidth(), pp->getHeight(), true);
+                { juce::Graphics pg (im); pg.fillAll (Theme::bg); pp->paintEntireComponent (pg, false); }
+                auto f4 = dir.getChildFile ("panels.png"); f4.deleteFile();
+                juce::FileOutputStream o4 (f4); juce::PNGImageFormat().writeImageToStream (im, o4); o4.flush();
+                pp->setLookAndFeel (nullptr);
+            }
             up.showProgressForTesting (0.42, "Downloading... 2.9 MB of 6.7 MB");
             save (up, "update_progress.png");
             up.setLookAndFeel (nullptr);
         }
         if (! window || tab >= names.size()) { quit(); return; }
         window->main->showTab (names[tab]);
+        window->main->stepAnimationForTesting (tab == 0 ? 6.0f : 0.5f);
         juce::Timer::callAfterDelay (500, [this, dir, tab]
         {
             auto img = window->main->createComponentSnapshot (window->main->getLocalBounds());

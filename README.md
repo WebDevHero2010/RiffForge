@@ -27,10 +27,24 @@ Pick a look from the **THEME** menu under the logo. The layout stays the same an
 | **Neon Tide** | Deep navy with teal and aqua |
 | **Neon Arcade** | Indigo with orange and yellow |
 | **Night** | Midnight blue to plum with rose accents |
+| **Snow** ✨ | Animated: snow falls behind the panels on a winter-night palette |
+| **Fire** ✨ | Animated: flames and embers rise behind the panels in black, orange and gold |
 | **Cherry Blossom** | Navy dusk with cream text and blossom-pink accents ([palette](https://colorhunt.co/palette/f4f0ebd5b0b03b3b5e1a1d46)) |
 | **Light** | Clean white panels with blue accents |
 
-![All eight themes](docs/screenshots/themes.png)
+![Eight of the themes](docs/screenshots/themes.png)
+
+### Animated themes and glass panels
+**Snow** and **Fire** animate the window background. The **PANELS** button next to the theme menu sets how the panels look:
+- **Solid:** the classic look.
+- **Glass:** see-through panels.
+- **Frosted:** see-through with a soft blur (Gaussian-style), like frosted glass.
+
+The **SEE-THROUGH** slider sets how much shows through (10–80 %). Glass works with every theme except THE OG THEME, which is modelled on real hardware. On the still themes, the theme's own colours glow softly through the glass. Choosing Snow or Fire turns on frosted panels if your panels are solid, so you can see the animation.
+
+The animation pauses while RiffForge is minimised. It runs in the screen-drawing code, separate from the audio engine. On an older computer, if recording ever stutters, switch to a still theme to save processing power.
+
+![Snow and Fire with glass and frosted panels](docs/screenshots/animated-themes.png)
 
 ### Glow
 The **GLOW** switch next to the theme menu adds a soft light to the riff bank, the VU meters, the input and output LED meters, the input key and the monitor button. The meters glow brighter as the signal gets louder. The box beside the switch sets the intensity from **1** (faint) to **10** (brightest): drag it, scroll it or click its arrows. Glow works with every theme and is remembered.
@@ -66,7 +80,7 @@ RiffForge has to be able to write to the folder it's installed in. On macOS, kee
 - **Tap tempo window:** tap a pad with your mouse, trackpad or Space bar and RiffForge works out the BPM, ignoring a stray tap. Then use it or keep the current tempo.
 - **Built-in updater:** checks for new versions at launch (you can turn this off), verifies the download, and installs it with one click.
 - **Status lights** on the LAYERS, DRUMS, RIFF EFFECTS, PLUGINS, TUNER and AUDIO SETUP tabs show at a glance which ones are in use.
-- **Chromatic tuner**, analog-style VU meters, eight themes and an adjustable glow, all drawn in code.
+- **Chromatic tuner**, analog-style VU meters, ten themes (two of them animated), glass and frosted panels, and an adjustable glow, all drawn in code.
 
 ## Getting a build
 

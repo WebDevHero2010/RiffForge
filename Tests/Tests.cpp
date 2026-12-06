@@ -12,6 +12,7 @@
 #include "Encoders.h"
 #include "TapTempo.h"
 #include "Updater.h"
+#include "Ambient.h"
 
 static int failures = 0;
 #define CHECK(cond, msg) do { if (cond) std::cout << "PASS  " << msg << "\n"; else { std::cout << "FAIL  " << msg << "\n"; ++failures; } } while (0)
@@ -400,6 +401,47 @@ int main()
         CHECK (d2.numTracks() == 16 && d2.riffs[0].takes[15] == "last", "16-layer project saves and loads");
         juce::AudioBuffer<float> o16; renderOffline (d2, { d2.riffs[0].id }, 15, 48000, o16);
         CHECK (peakOf (o16) > 0.15f, "take on layer 16 renders");
+    }
+
+    // ---- animated backgrounds
+    {
+        const Ambient::Colours cols { juce::Colour (0xff0b1424), juce::Colour (0xff9fdcff), juce::Colour (0xffe6f4ff), juce::Colour (0xffc9b8ff) };
+        for (auto kind : { Ambient::Kind::snow, Ambient::Kind::fire, Ambient::Kind::backdrop })
+            for (bool frosted : { false, true })
+            {
+                Ambient a;
+                a.setKind (kind, cols);
+                a.setSize (640, 400);
+                a.warmUp (5.0f);
+                juce::Image img (juce::Image::RGB, 640, 400, true);
+                { juce::Graphics g (img); a.paint (g, frosted); }
+                // the scene should not be one flat colour, and something bright should be in it
+                juce::Colour first = img.getPixelAt (0, 0);
+                bool varied = false; float brightest = 0;
+                for (int y = 0; y < 400; y += 4) for (int x = 0; x < 640; x += 4)
+                {
+                    auto c = img.getPixelAt (x, y);
+                    varied = varied || c != first;
+                    brightest = juce::jmax (brightest, c.getBrightness());
+                }
+                const juce::String name = (kind == Ambient::Kind::snow ? "snow" : kind == Ambient::Kind::fire ? "fire" : "glass backdrop") + juce::String (frosted ? " (frosted)" : "");
+                CHECK (varied && brightest > 0.25f, "background: " + name + " draws a scene (brightest " + juce::String (brightest, 2) + ")");
+            }
+        // particles keep moving and stay in the window after a long run
+        Ambient s; s.setKind (Ambient::Kind::snow, cols); s.setSize (300, 200);
+        for (int i = 0; i < 30 * 120; ++i) s.step (1.0f / 30.0f);
+        juce::Image img (juce::Image::RGB, 300, 200, true);
+        { juce::Graphics g (img); s.paint (g, false); }
+        int lit = 0; for (int y = 0; y < 200; ++y) for (int x = 0; x < 300; ++x) lit += img.getPixelAt (x, y).getBrightness() > 0.5f;
+        CHECK (lit > 20, "background: snow is still falling after 2 minutes (" + juce::String (lit) + " bright pixels)");
+        // blur keeps the image's overall brightness
+        juce::Image b (juce::Image::RGB, 40, 40, true);
+        { juce::Graphics g (b); g.fillAll (juce::Colours::black); g.setColour (juce::Colours::white); g.fillRect (10, 10, 20, 20); }
+        double before = 0, after = 0;
+        for (int y = 0; y < 40; ++y) for (int x = 0; x < 40; ++x) before += b.getPixelAt (x, y).getBrightness();
+        Ambient::boxBlur (b, 3, 2);
+        for (int y = 0; y < 40; ++y) for (int x = 0; x < 40; ++x) after += b.getPixelAt (x, y).getBrightness();
+        CHECK (std::abs (after - before) / before < 0.08 && b.getPixelAt (9, 20).getBrightness() > 0.2f, "background: frosted blur softens edges and keeps brightness");
     }
 
     // ---- software update

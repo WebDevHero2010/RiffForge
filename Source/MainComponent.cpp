@@ -71,11 +71,83 @@ static void ledKey (juce::TextButton& b, juce::Colour c = Theme::rec)
     b.getProperties().set ("ledColour", (juce::int64) c.getARGB());
 }
 
+// ================================================================ panel style picker (call-out)
+namespace
+{
+class PanelPicker : public juce::Component
+{
+public:
+    std::function<void (Theme::PanelStyle, int)> onChange;
+    PanelPicker()
+    {
+        const char* names[] = { "SOLID", "GLASS", "FROSTED" };
+        for (int i = 0; i < 3; ++i)
+        {
+            auto* b = buttons.add (new juce::TextButton (names[i]));
+            b->setRadioGroupId (91);
+            b->setClickingTogglesState (true);
+            b->setToggleState ((int) Theme::panelStyle == i, juce::dontSendNotification);
+            b->onClick = [this] { changed(); };
+            addAndMakeVisible (b);
+        }
+        buttons[0]->setTooltip ("Solid panels");
+        buttons[1]->setTooltip ("See-through glass panels");
+        buttons[2]->setTooltip ("Frosted glass: the background shows through, blurred");
+        amount.setSliderStyle (juce::Slider::LinearHorizontal);
+        amount.setRange (10, 80, 1);
+        amount.setValue (Theme::seeThrough, juce::dontSendNotification);
+        amount.setTextBoxStyle (juce::Slider::TextBoxRight, false, 52, 22);
+        amount.setTextValueSuffix (" %");
+        amount.onValueChange = [this] { changed(); };
+        label.setText ("SEE-THROUGH", juce::dontSendNotification);
+        label.setFont (juce::FontOptions (11.0f, juce::Font::bold));
+        label.setColour (juce::Label::textColourId, Theme::muted);
+        addAndMakeVisible (amount);
+        addAndMakeVisible (label);
+        hint.setFont (juce::FontOptions (11.5f));
+        hint.setColour (juce::Label::textColourId, Theme::muted);
+        hint.setJustificationType (juce::Justification::topLeft);
+        addAndMakeVisible (hint);
+        update();
+        setSize (300, 150);
+    }
+    void resized() override
+    {
+        auto r = getLocalBounds().reduced (12, 10);
+        auto row = r.removeFromTop (28);
+        const int w = (row.getWidth() - 12) / 3;
+        for (auto* b : buttons) { b->setBounds (row.removeFromLeft (w)); row.removeFromLeft (6); }
+        r.removeFromTop (10);
+        label.setBounds (r.removeFromTop (16));
+        amount.setBounds (r.removeFromTop (26));
+        r.removeFromTop (4);
+        hint.setBounds (r);
+    }
+private:
+    int selected() const { for (int i = 0; i < buttons.size(); ++i) if (buttons[i]->getToggleState()) return i; return 0; }
+    void changed() { update(); if (onChange) onChange ((Theme::PanelStyle) selected(), (int) amount.getValue()); }
+    void update()
+    {
+        const bool solid = selected() == 0;
+        amount.setEnabled (! solid);
+        label.setAlpha (solid ? 0.4f : 1.0f);
+        hint.setText (solid ? "Panels are solid." : Theme::animated() ? "The animation shows through the panels."
+                                                                     : "The theme's colours glow softly through the panels.",
+                      juce::dontSendNotification);
+    }
+    juce::OwnedArray<juce::TextButton> buttons;
+    juce::Slider amount;
+    juce::Label label, hint;
+};
+}
+
 // ================================================================ construction
 MainComponent::MainComponent (AudioEngine& e, juce::ApplicationProperties& props) : engine (e), st (e, props)
 {
     {
         const int saved = props.getUserSettings()->getIntValue ("theme", (int) Theme::Style::og);
+        Theme::panelStyle = (Theme::PanelStyle) juce::jlimit (0, 2, props.getUserSettings()->getIntValue ("panelStyle", 0));
+        Theme::seeThrough = juce::jlimit (10, 80, props.getUserSettings()->getIntValue ("seeThrough", 55));
         auto style = Theme::Style::og;
         for (auto s : Theme::allStyles()) if ((int) s == saved) style = s;
         Theme::apply (style);
@@ -273,6 +345,9 @@ MainComponent::MainComponent (AudioEngine& e, juce::ApplicationProperties& props
     themeSel.setTooltip ("Theme - same layout, different look");
     themeSel.onChange = [this] { applyTheme ((Theme::Style) themeSel.getSelectedId()); };
     addAndMakeVisible (themeSel);
+    bPanels.setTooltip ("Panel style: solid, glass or frosted glass");
+    bPanels.onClick = [this] { showPanelPicker(); };
+    addAndMakeVisible (bPanels);
     glowToggle.setTooltip ("Glow: light up the riff bank, meters, monitor and input");
     glowToggle.onClick = [this] { setGlow (glowToggle.getToggleState(), Theme::glowLevel); };
     glowLevel.setTooltip ("Glow intensity, 1 (faint) to 10 (brightest) - drag, scroll or click the arrows");
@@ -286,6 +361,13 @@ MainComponent::MainComponent (AudioEngine& e, juce::ApplicationProperties& props
     for (auto* c : std::initializer_list<juce::Component*> { &bInput, &inChannel, &inMeter, &bMonitor, clickKnob.get(), inGainKnob.get(), &levels })
         addAndMakeVisible (c);
 
+    // The animated background repaints the window every frame; cache the bigger panels as
+    // images so they are only redrawn when they change themselves.
+    for (auto* c : std::initializer_list<juce::Component*> { &timeline, &grid, &lanes, &progress, &notes, drumPanel.get(), ampPanel.get(),
+                                                             pluginPanel.get(), tunerPanel.get(), setupPanel.get(), masterKnob.get(), clickKnob.get(),
+                                                             inGainKnob.get(), &gridScroll, &laneScroll })
+        c->setBufferedToImage (true);
+    refreshAmbient();
     addChildComponent (toast);
     setWantsKeyboardFocus (true);
     applyRefresh (R_ALL);
@@ -395,6 +477,7 @@ void MainComponent::updateTitle()
 void MainComponent::resized()
 {
     engravings.clear();
+    ambient.setSize (getWidth(), getHeight());
     auto r = getLocalBounds().reduced (6);
     const int labelW = 24;
 
@@ -410,17 +493,21 @@ void MainComponent::resized()
         auto a = songArea;
         songLabel = a.removeFromLeft (labelW);
         a.reduce (10, 10);
-        brandBox = a.removeFromRight (276);
+        brandBox = a.removeFromRight (344);
         {
             auto row = brandBox.removeFromBottom (24).reduced (8, 0);
             auto lvl = row.removeFromRight (52);
             row.removeFromRight (4);
             auto tog = row.removeFromRight (30);
             row.removeFromRight (10);
+            auto pan = row.removeFromRight (88);
+            row.removeFromRight (8);
             themeSel.setBounds (row);
+            bPanels.setBounds (pan);
             glowToggle.setBounds (tog);
             glowLevel.setBounds (lvl);
             engraving (row.translated (0, -16).withHeight (14), "THEME", 10.0f, true);
+            engraving (pan.translated (0, -16).withHeight (14), "PANELS", 10.0f, true);
             engraving (tog.getUnion (lvl).translated (0, -16).withHeight (14), "GLOW", 10.0f, true);
         }
         brandBox.removeFromBottom (14);
@@ -567,6 +654,7 @@ void MainComponent::paint (juce::Graphics& g)
 {
     // leather frame
     g.fillAll (Theme::leather);
+    if (Theme::modern()) ambient.paint (g, Theme::panelStyle == Theme::PanelStyle::frosted);
     if (! Theme::modern())
     {
         juce::Random rnd (5);
@@ -608,14 +696,14 @@ void MainComponent::paint (juce::Graphics& g)
     Skin::bezel (g, contentBox.toFloat(), 8, Theme::panel);
     for (auto box : { leftPanelA, leftPanelB })
     {
-        g.setColour (juce::Colours::black.withAlpha (0.35f)); g.fillRoundedRectangle (box.toFloat().translated (0, 1.5f), 8);
+        if (! Theme::glassy()) { g.setColour (juce::Colours::black.withAlpha (0.35f)); g.fillRoundedRectangle (box.toFloat().translated (0, 1.5f), 8); }
         g.setGradientFill (juce::ColourGradient (Theme::sidePanelHi, 0, (float) box.getY(), Theme::sidePanelLo, 0, (float) box.getBottom(), false));
         g.fillRoundedRectangle (box.toFloat(), Theme::modern() ? 10.0f : 8.0f);
         g.setColour (Theme::sidePanelLine); g.drawRoundedRectangle (box.toFloat().reduced (0.5f), Theme::modern() ? 10.0f : 8.0f, 1);
     }
     {
         auto nb = notesBox.toFloat();
-        g.setColour (juce::Colours::black.withAlpha (0.35f)); g.fillRoundedRectangle (nb.translated (0, 1.5f), 8);
+        if (! Theme::glassy()) { g.setColour (juce::Colours::black.withAlpha (0.35f)); g.fillRoundedRectangle (nb.translated (0, 1.5f), 8); }
         g.setColour (Theme::modern() ? Theme::panel : juce::Colour (0xff1a1d2e)); g.fillRoundedRectangle (nb, Theme::modern() ? 10.0f : 8.0f);
         if (Theme::modern()) { g.setColour (Theme::line); g.drawRoundedRectangle (nb.reduced (0.5f), 10, 1); }
         Skin::engrave (g, "RIFF NOTES", notesBox.reduced (12, 6).withHeight (14), juce::Justification::centredLeft, 12.0f, Theme::text);
@@ -749,6 +837,17 @@ void MainComponent::timerCallback()
     levels.push (l, 0); levels.push (r, 1);
     repaintGlowAreas();
     updateTabLights();
+    {
+        const double now = juce::Time::getMillisecondCounterHiRes();
+        const float dt = lastFrameMs > 0 ? (float) ((now - lastFrameMs) / 1000.0) : 1.0f / 30.0f;
+        lastFrameMs = now;
+        auto* peer = getPeer();
+        if (ambient.isAnimated() && isShowing() && ! (peer != nullptr && peer->isMinimised()))
+        {
+            ambient.step (dt);
+            repaint();
+        }
+    }
     if (pendingUpdatePrompt != nullptr && startWindow == nullptr && tapWindow == nullptr && updateWindow == nullptr && ! exporting)
     {
         auto r = std::move (pendingUpdatePrompt);
@@ -941,7 +1040,14 @@ void MainComponent::setMeter (int n)
 
 void MainComponent::applyTheme (Theme::Style s, bool save)
 {
+    // Snow and Fire need see-through panels to show; switch them on the first time.
+    if (save && (s == Theme::Style::snow || s == Theme::Style::fire) && Theme::panelStyle == Theme::PanelStyle::solid)
+    {
+        Theme::panelStyle = Theme::PanelStyle::frosted;
+        st.props.getUserSettings()->setValue ("panelStyle", (int) Theme::panelStyle);
+    }
     Theme::apply (s);
+    refreshAmbient();
     look.refresh();
     if (save) { st.props.getUserSettings()->setValue ("theme", (int) s); st.props.saveIfNeeded(); }
     riffName.setColour (juce::TextEditor::textColourId, Theme::lcdText);
@@ -954,6 +1060,49 @@ void MainComponent::applyTheme (Theme::Style s, bool save)
     resized();
     repaint();
     st.say ("Theme: " + Theme::nameOf (s));
+}
+
+// ================================================================ animated background + glass
+void MainComponent::refreshAmbient()
+{
+    Ambient::Colours c { Theme::bg.withAlpha (1.0f), Theme::accent, Theme::accent2, Theme::trackColour (2) };
+    const auto kind = ! Theme::modern() ? Ambient::Kind::none
+                    : Theme::style == Theme::Style::snow ? Ambient::Kind::snow
+                    : Theme::style == Theme::Style::fire ? Ambient::Kind::fire
+                    : Theme::glassy() ? Ambient::Kind::backdrop : Ambient::Kind::none;
+    ambient.setKind (kind, c);
+    ambient.setSize (getWidth(), getHeight());
+    const char* names[] = { "SOLID", "GLASS", "FROSTED" };
+    bPanels.setButtonText (Theme::modern() ? names[(int) Theme::panelStyle] : "SOLID");
+    bPanels.setEnabled (Theme::modern());
+    bPanels.setTooltip (Theme::modern() ? "Panel style: solid, glass or frosted glass"
+                                        : "THE OG THEME is modelled on real hardware, so its panels stay solid. Glass works with every other theme.");
+}
+
+void MainComponent::setPanelStyle (Theme::PanelStyle p, int amount, bool save)
+{
+    Theme::panelStyle = p;
+    Theme::seeThrough = juce::jlimit (10, 80, amount);
+    if (save)
+    {
+        st.props.getUserSettings()->setValue ("panelStyle", (int) p);
+        st.props.getUserSettings()->setValue ("seeThrough", Theme::seeThrough);
+    }
+    Theme::apply (Theme::style);
+    look.refresh();
+    refreshAmbient();
+    sendLookAndFeelChange();
+    applyRefresh (R_ALL);
+    repaint();
+}
+
+std::unique_ptr<juce::Component> MainComponent::panelPickerForTesting() { return std::make_unique<PanelPicker>(); }
+
+void MainComponent::showPanelPicker()
+{
+    auto picker = std::make_unique<PanelPicker>();
+    picker->onChange = [this] (Theme::PanelStyle p, int amount) { setPanelStyle (p, amount); };
+    juce::CallOutBox::launchAsynchronously (std::move (picker), bPanels.getScreenBounds(), nullptr);
 }
 
 // ================================================================ software update

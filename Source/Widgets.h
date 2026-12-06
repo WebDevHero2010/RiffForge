@@ -13,11 +13,19 @@ namespace Theme
 {
     // One layout, many looks. THE OG THEME is the hardware-rack skin; every other theme is a
     // flat palette (see apply()). modern() means "draw flat" and is true for all of them.
-    enum class Style { og = 1, modernDark = 2, dracula = 3, neonTide = 4, neonArcade = 5, night = 6, light = 7, cherryBlossom = 8 };
+    enum class Style { og = 1, modernDark = 2, dracula = 3, neonTide = 4, neonArcade = 5, night = 6, light = 7, cherryBlossom = 8, snow = 9, fire = 10 };
     inline Style style = Style::og;
     inline int version = 0;                    // bumps on every theme change (invalidates caches)
     inline bool modern() { return style != Style::og; }
     inline bool isLight = false;
+    // Snow and Fire animate the window background.
+    inline bool animated() { return style == Style::snow || style == Style::fire; }
+
+    // Panel style for the flat themes: solid, see-through glass, or frosted (blurred) glass.
+    enum class PanelStyle { solid = 0, glass = 1, frosted = 2 };
+    inline PanelStyle panelStyle = PanelStyle::solid;
+    inline int seeThrough = 55;                               // percent, 10-80
+    inline bool glassy() { return modern() && panelStyle != PanelStyle::solid; }
 
     // Glow: an optional halo around the riff bank, meters, monitor and input (1-10).
     inline bool glowOn = true;
@@ -35,13 +43,15 @@ namespace Theme
             case Style::night:      return "Night";
             case Style::light:      return "Light";
             case Style::cherryBlossom: return "Cherry Blossom";
+            case Style::snow:       return "Snow";
+            case Style::fire:       return "Fire";
             case Style::og:
             default:                return "THE OG THEME";
         }
     }
     inline const std::vector<Style>& allStyles()
     {
-        static const std::vector<Style> v { Style::og, Style::modernDark, Style::dracula, Style::neonTide, Style::neonArcade, Style::night, Style::cherryBlossom, Style::light };
+        static const std::vector<Style> v { Style::og, Style::modernDark, Style::dracula, Style::neonTide, Style::neonArcade, Style::night, Style::cherryBlossom, Style::snow, Style::fire, Style::light };
         return v;
     }
 
@@ -101,6 +111,14 @@ namespace Theme
                 return { 0xff141738, 0xff1a1d46, 0xff252957, 0xff2c3060, 0xff3b3b5e, 0xfff4f0eb, 0xffb7adbd, 0xffd5b0b0, 0xfff4f0eb,
                          0xffff6f86, 0xff8fd8b0, 0xffd5b0b0, false,
                          { 0xffeaa6bb, 0xff9fb6ea, 0xfff4f0eb, 0xffd5b0b0, 0xffb8a2dd, 0xff8fd1c1, 0xfff2c48d, 0xffc7a3d6 } };
+            case Style::snow:            // winter night: deep blue, ice and white
+                return { 0xff0b1424, 0xff13213a, 0xff1b2c4a, 0xff253a5c, 0xff35507a, 0xffeef6ff, 0xff9fb3cc, 0xff9fdcff, 0xffe6f4ff,
+                         0xffff6b81, 0xff7ee0b8, 0xffcfeaff, false,
+                         { 0xff9fdcff, 0xffc9b8ff, 0xff8fe3d0, 0xffffc6d9, 0xfff4e3a1, 0xff7fb4ff, 0xffe6f4ff, 0xffa8c5e0 } };
+            case Style::fire:            // embers: near-black, flame orange and gold
+                return { 0xff0f0705, 0xff1a0d09, 0xff26130c, 0xff3a1d12, 0xff5a2c18, 0xfffff1e0, 0xffc9a48c, 0xffff7a1a, 0xffffc24a,
+                         0xffff3b30, 0xff9be15d, 0xffffb36b, false,
+                         { 0xffff7a1a, 0xffffc24a, 0xffff5a4d, 0xffffe08a, 0xffe85d9c, 0xffb8e05d, 0xff5dc8e0, 0xfffff1e0 } };
             case Style::light:
                 return { 0xfff3f4f7, 0xffffffff, 0xffeef0f4, 0xffe1e4ea, 0xffc9ced8, 0xff1f2430, 0xff6b7280, 0xff2563eb, 0xffd97706,
                          0xffdc2626, 0xff16a34a, 0xff2563eb, true,
@@ -165,6 +183,19 @@ namespace Theme
         toggleKnob = isLight ? C (0xffffffff) : C (0xff777777);
         meterBg = isLight ? C (0xff2a2f3a) : bg.darker (0.4f);
         vuFace = isLight ? C (0xffffffff) : bg.darker (0.35f);
+
+        // Glass: the surfaces let the background through. Sections are the outer layer, the
+        // panels and screens inside them a second, lighter layer, so the two together still
+        // read as one pane. Buttons, fields, meters and knobs stay solid for readability.
+        if (panelStyle != PanelStyle::solid)
+        {
+            const float o = 1.0f - juce::jlimit (10, 80, seeThrough) / 100.0f;
+            const float inner = o * 0.45f;
+            for (auto* c : { &bronzeHi, &bronzeLo, &beigeHi, &beigeLo }) *c = c->withAlpha (o);
+            for (auto* c : { &panel, &panel2, &screen, &sidePanelHi, &sidePanelLo, &notesBg, &ampHi, &ampLo, &labelStrip, &cellEmpty, &rulerBg })
+                *c = c->withAlpha (inner);
+            trackBg = trackBg.withAlpha (inner * 0.6f);
+        }
     }
 }
 
@@ -365,7 +396,7 @@ public:
         setColour (juce::ComboBox::textColourId, text);
         setColour (juce::ComboBox::arrowColourId, muted);
         setColour (juce::PopupMenu::backgroundColourId, juce::Colour (0xff23252e));
-        setColour (juce::PopupMenu::backgroundColourId, modern() ? panel : juce::Colour (0xff23252e));
+        setColour (juce::PopupMenu::backgroundColourId, modern() ? panel.withAlpha (1.0f) : juce::Colour (0xff23252e));
         setColour (juce::PopupMenu::highlightedBackgroundColourId, modern() ? accent.withAlpha (isLight ? 0.18f : 0.25f) : lcd);
         setColour (juce::PopupMenu::textColourId, text);
         setColour (juce::PopupMenu::highlightedTextColourId, modern() ? text : lcdText);
@@ -387,18 +418,18 @@ public:
         setColour (juce::ToggleButton::textColourId, text);
         setColour (juce::ToggleButton::tickColourId, lcd);
         setColour (juce::ToggleButton::tickDisabledColourId, line2);
-        setColour (juce::ListBox::backgroundColourId, panel);
+        setColour (juce::ListBox::backgroundColourId, panel.withAlpha (1.0f));
         setColour (juce::ScrollBar::thumbColourId, juce::Colour (0xff6d6a66));
-        setColour (juce::AlertWindow::backgroundColourId, modern() ? panel : juce::Colour (0xff23252e));
+        setColour (juce::AlertWindow::backgroundColourId, modern() ? panel.withAlpha (1.0f) : juce::Colour (0xff23252e));
         setColour (juce::AlertWindow::textColourId, text);
         setColour (juce::AlertWindow::outlineColourId, steelLo);
-        setColour (juce::TableHeaderComponent::backgroundColourId, panel2);
+        setColour (juce::TableHeaderComponent::backgroundColourId, panel2.withAlpha (1.0f));
         setColour (juce::TableHeaderComponent::textColourId, text);
-        setColour (juce::TableListBox::backgroundColourId, panel);
+        setColour (juce::TableListBox::backgroundColourId, panel.withAlpha (1.0f));
         setColour (juce::DirectoryContentsDisplayComponent::highlightColourId, accent.withAlpha (0.3f));
         auto& cs = getCurrentColourScheme();
         cs.setUIColour (ColourScheme::UIColour::windowBackground, juce::Colour (0xff23252e));
-        cs.setUIColour (ColourScheme::UIColour::widgetBackground, panel2);
+        cs.setUIColour (ColourScheme::UIColour::widgetBackground, panel2.withAlpha (1.0f));
         cs.setUIColour (ColourScheme::UIColour::menuBackground, juce::Colour (0xff23252e));
         cs.setUIColour (ColourScheme::UIColour::outline, line2);
         cs.setUIColour (ColourScheme::UIColour::defaultText, text);

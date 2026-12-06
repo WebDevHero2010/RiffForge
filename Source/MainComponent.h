@@ -8,6 +8,7 @@
 #include "Lanes.h"
 #include "SongViews.h"
 #include "UpdateWindow.h"
+#include "Ambient.h"
 
 // Guitar-shaped monitor button for the bottom strip.
 class MonitorButton : public juce::Button
@@ -32,6 +33,9 @@ public:
     void showTab (const juce::String& name);
     void setThemeForTesting (Theme::Style s) { applyTheme (s, false); }
     void setGlowForTesting (bool on, int level) { setGlow (on, level, false); }
+    void setPanelsForTesting (Theme::PanelStyle p, int amount) { setPanelStyle (p, amount, false); }
+    static std::unique_ptr<juce::Component> panelPickerForTesting();
+    void stepAnimationForTesting (float seconds) { ambient.warmUp (seconds); repaint(); }
     void audioStarted (bool micGranted);
     void showStartWindow();
     void launchedNormally();                       // after startup: post-update message + automatic update check
@@ -125,6 +129,12 @@ private:
     std::unique_ptr<Knob> clickKnob, inGainKnob;
     LedMeter levels { 2, 18 };
     juce::ComboBox themeSel;
+    juce::TextButton bPanels;
+    Ambient ambient;
+    double lastFrameMs = 0;
+    void refreshAmbient();
+    void setPanelStyle (Theme::PanelStyle, int seeThrough, bool save = true);
+    void showPanelPicker();
     LedToggle glowToggle;
     LcdNumber glowLevel { 1, 10, 1 };
     void setGlow (bool on, int level, bool save = true);
