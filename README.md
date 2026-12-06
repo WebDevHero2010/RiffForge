@@ -1,5 +1,7 @@
 <img src="docs/icon.png" width="96" align="left" alt="RiffForge icon">
 
+
+
 # RiffForge
 
 **A free, open-source, riff-based guitar recorder for Windows, macOS and Linux.**
