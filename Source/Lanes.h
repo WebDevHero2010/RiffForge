@@ -9,7 +9,7 @@
 class LanesComponent : public juce::Component
 {
 public:
-    static constexpr int headW = 330, rowH = 50;
+    static constexpr int headW = 420, rowH = 50;
     explicit LanesComponent (AppState&);
     void rebuild();
     void setPlayhead (double progress, bool recording);   // progress < 0 hides it

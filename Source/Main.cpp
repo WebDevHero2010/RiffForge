@@ -182,6 +182,7 @@ public:
         window->main->stepAnimationForTesting (tab == 0 ? 6.0f : 0.5f);
         juce::Timer::callAfterDelay (500, [this, dir, tab]
         {
+            window->main->strikeForTesting();
             auto img = window->main->createComponentSnapshot (window->main->getLocalBounds());
             auto f = dir.getChildFile ("tab" + juce::String (tab) + ".png");
             f.deleteFile();

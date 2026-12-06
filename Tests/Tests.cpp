@@ -103,10 +103,46 @@ int main()
     // 3/4 time
     {
         Project q = Project::createDemo();
-        q.beatsPerBar = 3;
-        for (auto& r : q.riffs) resizePattern (r.drums, 12);
+        for (auto& r : q.riffs) { r.beatsPerBar = 3; resizePattern (r.drums, 12); }
         juce::AudioBuffer<float> b; renderOffline (q, { q.riffs[0].id }, -1, 48000, b);
         CHECK (std::abs (b.getNumSamples() / 48000.0 - (4 * 3 * 0.5 + 2)) < 0.01, "3/4 riff length");
+    }
+
+    // each riff has its own tempo and time signature
+    {
+        Project q = Project::createDemo();
+        auto& verse = q.riffs[0]; auto& chorus = q.riffs[1];
+        verse.bpm = 120; verse.beatsPerBar = 4; verse.bars = 4;        // 4 bars of 4/4 at 120 = 8 s
+        chorus.bpm = 150; chorus.beatsPerBar = 3; chorus.bars = 2;     // 2 bars of 3/4 at 150 = 2.4 s
+        for (auto* r : { &verse, &chorus })
+        {
+            resizePattern (r->drums, r->beatsPerBar * 4);
+            for (auto& lane : r->drums.pattern) std::fill (lane.begin(), lane.end(), (uint8_t) 0);
+            r->drums.pattern[Lane::kick][0] = 2;                     // one kick at the top of every bar
+            r->drums.crashOnStart = false; r->drums.fill = false; r->drums.swing = 0;
+        }
+        CHECK (std::abs (q.riffSeconds (verse) - 8.0) < 1e-9 && std::abs (q.riffSeconds (chorus) - 2.4) < 1e-9, "riff lengths use each riff's own tempo and metre");
+        juce::AudioBuffer<float> b;
+        renderOffline (q, { verse.id, chorus.id }, -2, 48000, b);
+        CHECK (std::abs (b.getNumSamples() / 48000.0 - (8.0 + 2.4 + 2.0)) < 0.01, "song of mixed tempos has the right length (" + juce::String (b.getNumSamples() / 48000.0, 2) + " s)");
+        auto hitAt = [&b] (double sec)
+        {
+            const int i0 = (int) (sec * 48000), i1 = i0 + (int) (0.03 * 48000), j0 = i0 - (int) (0.05 * 48000), j1 = i0 - (int) (0.004 * 48000);
+            float after = 0, before = 0;
+            for (int i = i0; i < i1 && i < b.getNumSamples(); ++i) after = juce::jmax (after, std::abs (b.getSample (0, i)));
+            for (int i = juce::jmax (0, j0); i < j1; ++i) before = juce::jmax (before, std::abs (b.getSample (0, i)));
+            return after > 0.05f && after > before * 3.0f;
+        };
+        bool all = true; juce::String missed;
+        for (double tsec : { 0.0, 2.0, 4.0, 6.0, 8.0, 9.2 }) if (tsec > 0 && ! hitAt (tsec)) { all = false; missed << tsec << " "; }
+        CHECK (all, "drum hits land on each riff's own bar lines (4/4 @120 then 3/4 @150) " + missed);
+        CHECK (! hitAt (8.0 + 1.5) && ! hitAt (10.0), "no hits where a 4/4 or 120 BPM bar would have been");
+
+        auto f = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("rf_tempo.riffforge");
+        juce::String err; saveProjectFile (q, f, err);
+        Project r2; loadProjectFile (r2, f, err);
+        CHECK (r2.riffs[0].bpm == 120 && r2.riffs[0].beatsPerBar == 4 && r2.riffs[1].bpm == 150 && r2.riffs[1].beatsPerBar == 3
+               && r2.riffs[1].drums.steps() == 12, "each riff's tempo and time signature save and load");
     }
 
     // amp rack: every preset processes a guitar-ish signal without blowing up
@@ -179,6 +215,7 @@ int main()
         Project l;
         CHECK (loadProjectFile (l, lf, err), "load Electron-version file " + err);
         CHECK (l.name == "Old Song" && l.bpm == 100 && l.riffs.size() == 1 && l.rack.amp.model == "lead", "legacy fields");
+        CHECK (l.riffs[0].bpm == 100 && l.riffs[0].beatsPerBar == 4, "older files: riffs take the song's tempo and time signature");
         CHECK (l.takes.count ("t1") && l.takes["t1"].audio->getNumSamples() == 3 && l.takes["t1"].audio->getSample (0, 1) > 0.99f, "legacy take decoded");
     }
 
@@ -406,13 +443,14 @@ int main()
     // ---- animated backgrounds
     {
         const Ambient::Colours cols { juce::Colour (0xff0b1424), juce::Colour (0xff9fdcff), juce::Colour (0xffe6f4ff), juce::Colour (0xffc9b8ff) };
-        for (auto kind : { Ambient::Kind::snow, Ambient::Kind::fire, Ambient::Kind::backdrop })
+        for (auto kind : { Ambient::Kind::snow, Ambient::Kind::fire, Ambient::Kind::rain, Ambient::Kind::storm, Ambient::Kind::petals, Ambient::Kind::leaves, Ambient::Kind::backdrop })
             for (bool frosted : { false, true })
             {
                 Ambient a;
                 a.setKind (kind, cols);
                 a.setSize (640, 400);
                 a.warmUp (5.0f);
+                if (kind == Ambient::Kind::storm) a.strikeForTesting();
                 juce::Image img (juce::Image::RGB, 640, 400, true);
                 { juce::Graphics g (img); a.paint (g, frosted); }
                 // the scene should not be one flat colour, and something bright should be in it
@@ -424,7 +462,8 @@ int main()
                     varied = varied || c != first;
                     brightest = juce::jmax (brightest, c.getBrightness());
                 }
-                const juce::String name = (kind == Ambient::Kind::snow ? "snow" : kind == Ambient::Kind::fire ? "fire" : "glass backdrop") + juce::String (frosted ? " (frosted)" : "");
+                const char* names[] = { "", "glass backdrop", "snow", "fire", "rain", "storm", "petals", "leaves" };
+                const juce::String name = juce::String (names[(int) kind]) + (frosted ? " (frosted)" : "");
                 CHECK (varied && brightest > 0.25f, "background: " + name + " draws a scene (brightest " + juce::String (brightest, 2) + ")");
             }
         // particles keep moving and stay in the window after a long run

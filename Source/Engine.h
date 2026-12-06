@@ -13,6 +13,7 @@ struct RiffSnap
     juce::String id;
     int length = 0;   // samples
     int bars = 4;
+    int bpm = 120, beatsPerBar = 4;
     DrumPart drums;
     std::vector<std::shared_ptr<const juce::AudioBuffer<float>>> takes;
 };
@@ -20,7 +21,6 @@ struct RiffSnap
 struct Snapshot
 {
     double sr = 48000;
-    int bpm = 120, beatsPerBar = 4;
     bool metronome = true;
     std::vector<float> gainL, gainR;
     float drumGain = 0.8f;
@@ -185,6 +185,7 @@ private:
     std::atomic<bool> recActive { false }, recDone { false };
     juce::int64 recPos = 0, recTarget = 0;
     int recTrack = -1;
+    int rackTempo = 0;   // audio thread: tempo last given to the rack (for synced delay)
     juce::String recRiffId;
     juce::int64 recOffset = 0, recLength = 0;
 

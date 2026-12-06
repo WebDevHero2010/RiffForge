@@ -504,7 +504,7 @@ DrumPanel::DrumPanel (AppState& s) : st (s)
         auto& d = st.riff().drums;
         const auto& stl = drumStyles()[(size_t) style.getSelectedId() - 1];
         d.style = stl.name; d.swing = stl.swing; d.unit = stl.unit;
-        setPatternFromStyle (d, d.style, st.project.beatsPerBar * 4);
+        setPatternFromStyle (d, d.style, st.riff().beatsPerBar * 4);
         st.changed (R_DRUMS | R_EDITOR);
     };
     swing->onChange = [this] (double v) { st.riff().drums.swing = (float) v; st.changed (0); };
@@ -516,13 +516,13 @@ DrumPanel::DrumPanel (AppState& s) : st (s)
     {
         auto& d = st.riff().drums;
         if (d.style == "Custom") d.style = "Rock";
-        setPatternFromStyle (d, d.style, st.project.beatsPerBar * 4);
+        setPatternFromStyle (d, d.style, st.riff().beatsPerBar * 4);
         st.changed (R_DRUMS | R_EDITOR);
     };
     copyAll.onClick = [this]
     {
         const auto d = st.riff().drums;
-        for (auto& r : st.project.riffs) r.drums = d;
+        for (auto& r : st.project.riffs) { r.drums = d; resizePattern (r.drums, r.beatsPerBar * 4); }   // each riff keeps its own metre
         st.changed (R_EDITOR);
         st.say ("Drum part copied to all riffs");
     };
@@ -581,8 +581,8 @@ void DrumPanel::paint (juce::Graphics& g)
         g.setColour (Theme::accent); g.setFont (juce::FontOptions (20.0f, juce::Font::bold));
         g.drawText (d.enabled ? d.style : juce::String ("Drums off"), in.removeFromTop (in.getHeight() * 0.55f), juce::Justification::bottomLeft);
         g.setColour (Theme::muted); g.setFont (juce::FontOptions (12.0f));
-        g.drawText ("Riff \"" + st.riff().name + "\"   " + juce::String (st.riff().bars) + " bars   " + juce::String (st.project.bpm) + " BPM   "
-                    + juce::String (st.project.beatsPerBar) + "/4", in, juce::Justification::topLeft);
+        g.drawText ("Riff \"" + st.riff().name + "\"   " + juce::String (st.riff().bars) + " bars   " + juce::String (st.riff().bpm) + " BPM   "
+                    + juce::String (st.riff().beatsPerBar) + "/4", in, juce::Justification::topLeft);
         auto gb = grid.getBounds().toFloat().expanded (6, 6);
         g.setColour (Theme::screen); g.fillRoundedRectangle (gb, 8);
         return;
@@ -631,8 +631,8 @@ void DrumPanel::paint (juce::Graphics& g)
     g.drawText (d.enabled ? d.style : juce::String ("Drums off"), in.removeFromTop (in.getHeight() * 0.5f).reduced (8, 0), juce::Justification::bottomLeft);
     g.setFont (juce::FontOptions (11.5f));
     g.setColour (juce::Colour (0xff444444));
-    g.drawText ("Riff \"" + st.riff().name + "\"   " + juce::String (st.riff().bars) + " bars   " + juce::String (st.project.bpm) + " BPM   "
-                + juce::String (st.project.beatsPerBar) + "/4", in.reduced (8, 0), juce::Justification::topLeft);
+    g.drawText ("Riff \"" + st.riff().name + "\"   " + juce::String (st.riff().bars) + " bars   " + juce::String (st.riff().bpm) + " BPM   "
+                + juce::String (st.riff().beatsPerBar) + "/4", in.reduced (8, 0), juce::Justification::topLeft);
     // power label
     g.setColour (juce::Colour (0xfff4efe2)); g.setFont (juce::FontOptions (10.0f, juce::Font::bold));
     g.drawText ("ON", enabled.getBounds().translated (0, -14), juce::Justification::centred);

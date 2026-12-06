@@ -432,7 +432,7 @@ void RiffProgress::paint (juce::Graphics& g)
     else g.setGradientFill (juce::ColourGradient (juce::Colour (0xfffdfcf8), 0, tape.getY(), juce::Colour (0xffcfccc4), 0, tape.getBottom(), false));
     g.fillRect (tape);
     const auto& rf = st.riff();
-    const int bpb = st.project.beatsPerBar, beats = rf.bars * bpb;
+    const int bpb = rf.beatsPerBar, beats = rf.bars * bpb;
     if (prog >= 0)
     {
         g.setColour ((rec ? Theme::rec : Theme::ok).withAlpha (0.35f));

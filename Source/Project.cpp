@@ -42,7 +42,7 @@ double Project::songSeconds() const
 
 Riff Project::makeRiff (const juce::String& n) const
 {
-    Riff r; r.id = newId(); r.name = n; r.bars = 4; r.drums = defaultDrums (beatsPerBar);
+    Riff r; r.id = newId(); r.name = n; r.bars = 4; r.bpm = bpm; r.beatsPerBar = beatsPerBar; r.drums = defaultDrums (beatsPerBar);
     r.takes.resize (tracks.size());
     return r;
 }
@@ -166,6 +166,7 @@ static juce::var projectToVar (const Project& p, const juce::StringArray* only)
         if (only && ! only->contains (r.id)) continue;
         auto* ro = new juce::DynamicObject();
         ro->setProperty ("id", r.id); ro->setProperty ("name", r.name); ro->setProperty ("bars", r.bars); ro->setProperty ("notes", r.notes);
+        ro->setProperty ("bpm", r.bpm); ro->setProperty ("beatsPerBar", r.beatsPerBar);
         ro->setProperty ("drums", drumsToVar (r.drums));
         juce::Array<juce::var> takes;
         for (auto& t : r.takes) takes.add (t.isEmpty() ? juce::var() : juce::var (t));
@@ -225,7 +226,9 @@ static void projectFromVar (Project& p, const juce::var& v)
             r.id = rv.getProperty ("id", newId()).toString(); r.name = rv.getProperty ("name", "Riff").toString();
             r.bars = juce::jlimit (1, 64, (int) rv.getProperty ("bars", 4));
             r.notes = rv.getProperty ("notes", "").toString();
-            r.drums = drumsFromVar (rv["drums"], p.beatsPerBar * 4);
+            r.bpm = juce::jlimit (40, 300, (int) rv.getProperty ("bpm", p.bpm));                    // older files: the song's tempo
+            r.beatsPerBar = juce::jlimit (2, 7, (int) rv.getProperty ("beatsPerBar", p.beatsPerBar));
+            r.drums = drumsFromVar (rv["drums"], r.beatsPerBar * 4);
             r.takes.resize (p.tracks.size());
             if (auto* t = rv["takes"].getArray())
                 for (int i = 0; i < (int) p.tracks.size() && i < t->size(); ++i)

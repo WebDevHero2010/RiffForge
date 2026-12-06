@@ -26,6 +26,7 @@ struct Riff
 {
     juce::String id, name;
     int bars = 4;
+    int bpm = 120, beatsPerBar = 4;   // each riff has its own tempo and time signature
     juce::String notes;
     DrumPart drums;
     std::vector<juce::String> takes;   // one slot per layer (take id, empty = no take)
@@ -58,7 +59,7 @@ struct PluginSlotState
 struct Project
 {
     juce::String name = "Untitled Song";
-    int bpm = 120, beatsPerBar = 4;
+    int bpm = 120, beatsPerBar = 4;       // defaults for new riffs (and for files saved before riffs had their own)
     bool metronome = true, countIn = true;
     int latencyOffsetMs = 0;            // added on top of the driver-reported latency
     std::vector<Track> tracks;            // the layers (shared by every riff)
@@ -72,7 +73,7 @@ struct Project
 
     Riff* findRiff (const juce::String& id);
     const Riff* findRiff (const juce::String& id) const;
-    double riffSeconds (const Riff& r) const { return r.bars * beatsPerBar * 60.0 / bpm; }
+    double riffSeconds (const Riff& r) const { return r.bars * r.beatsPerBar * 60.0 / r.bpm; }
     double songSeconds() const;
     std::vector<juce::String> songSegments() const;   // riff ids, repeats expanded
     Riff makeRiff (const juce::String& name) const;

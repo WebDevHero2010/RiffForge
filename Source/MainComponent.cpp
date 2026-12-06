@@ -420,8 +420,8 @@ void MainComponent::applyRefresh (int f)
         rStop.setToggleState (! playing, juce::dontSendNotification);
         rRec.setToggleState (rec, juce::dontSendNotification);
         tMetro.setToggleState (p.metronome, juce::dontSendNotification);
-        tempo.setValue (p.bpm);
-        signature.setValue (p.beatsPerBar);
+        tempo.setValue (st.riff().bpm);
+        signature.setValue (st.riff().beatsPerBar);
         leadIn.setSelectedId (p.countIn ? 2 : 1, juce::dontSendNotification);
         bInput.setToggleState (engine.isInputEnabled(), juce::dontSendNotification);
         bMonitor.setToggleState (engine.getMonitor(), juce::dontSendNotification);
@@ -978,12 +978,18 @@ void MainComponent::selectRiff (const juce::String& id)
 {
     st.selRiff = id;
     if (engine.isPlaying() && engine.mode() == PlayMode::loop && ! engine.isRecording()) engine.setLoopRiff (id);
-    refresh (R_RIFFS | R_EDITOR | R_DRUMS);
+    refresh (R_RIFFS | R_EDITOR | R_DRUMS | R_TRANSPORT);   // R_TRANSPORT: this riff's tempo + time signature
 }
 
 void MainComponent::createRiff()
 {
     auto r = st.project.makeRiff ("Riff " + juce::String (st.project.riffs.size() + 1));
+    // start from the selected riff's tempo, time signature and length
+    if (auto* cur = st.project.findRiff (st.selRiff))
+    {
+        r.bpm = cur->bpm; r.beatsPerBar = cur->beatsPerBar; r.bars = cur->bars;
+        r.drums = defaultDrums (r.beatsPerBar);
+    }
     st.project.riffs.push_back (r);
     st.changed (R_RIFFS | R_SONG);
     selectRiff (r.id);
@@ -1023,25 +1029,34 @@ void MainComponent::deleteRiff()
 void MainComponent::setBpm (int v)
 {
     v = juce::jlimit (40, 300, v);
-    if (v == st.project.bpm) return;
-    const bool hadTakes = std::any_of (st.project.riffs.begin(), st.project.riffs.end(), [] (auto& r) { return r.numTakes() > 0; });
-    st.project.bpm = v;
-    st.changed (R_TRANSPORT | R_EDITOR | R_SONG | R_DRUMS);
-    if (hadTakes) st.say ("Heads up: recorded takes don't stretch when the tempo changes");
+    auto& r = st.riff();
+    if (v == r.bpm) return;
+    r.bpm = v;
+    st.project.bpm = v;   // new riffs start from the last tempo used
+    st.changed (R_TRANSPORT | R_EDITOR | R_SONG | R_DRUMS | R_RIFFS);
+    // Only this riff changes; warn only if it already has recordings that won't follow.
+    if (r.numTakes() > 0) st.say ("Heads up: " + r.name + "'s recorded takes don't stretch to the new tempo");
 }
 
 void MainComponent::setMeter (int n)
 {
-    if (n < 2 || n == st.project.beatsPerBar) return;
-    st.project.beatsPerBar = n;
-    for (auto& r : st.project.riffs) resizePattern (r.drums, n * 4);
-    st.changed (R_EDITOR | R_SONG | R_DRUMS | R_TRANSPORT);
+    auto& r = st.riff();
+    if (n < 2 || n == r.beatsPerBar) return;
+    r.beatsPerBar = n;
+    st.project.beatsPerBar = n;   // new riffs start from the last time signature used
+    resizePattern (r.drums, n * 4);
+    st.changed (R_EDITOR | R_SONG | R_DRUMS | R_TRANSPORT | R_RIFFS);
+    if (r.numTakes() > 0) st.say ("Heads up: " + r.name + " is now a different length; its recorded takes don't stretch");
 }
 
 void MainComponent::applyTheme (Theme::Style s, bool save)
 {
     // Snow and Fire need see-through panels to show; switch them on the first time.
-    if (save && (s == Theme::Style::snow || s == Theme::Style::fire) && Theme::panelStyle == Theme::PanelStyle::solid)
+    const auto before = Theme::style;
+    Theme::style = s;
+    const bool wantsGlass = Theme::animated();
+    Theme::style = before;
+    if (save && wantsGlass && Theme::panelStyle == Theme::PanelStyle::solid)
     {
         Theme::panelStyle = Theme::PanelStyle::frosted;
         st.props.getUserSettings()->setValue ("panelStyle", (int) Theme::panelStyle);
@@ -1069,6 +1084,10 @@ void MainComponent::refreshAmbient()
     const auto kind = ! Theme::modern() ? Ambient::Kind::none
                     : Theme::style == Theme::Style::snow ? Ambient::Kind::snow
                     : Theme::style == Theme::Style::fire ? Ambient::Kind::fire
+                    : Theme::style == Theme::Style::gardenOfWords ? Ambient::Kind::rain
+                    : Theme::style == Theme::Style::godOfThunder ? Ambient::Kind::storm
+                    : Theme::style == Theme::Style::fiveCm ? Ambient::Kind::petals
+                    : Theme::style == Theme::Style::september ? Ambient::Kind::leaves
                     : Theme::glassy() ? Ambient::Kind::backdrop : Ambient::Kind::none;
     ambient.setKind (kind, c);
     ambient.setSize (getWidth(), getHeight());
@@ -1214,7 +1233,7 @@ void MainComponent::installUpdate (const juce::File& script, const juce::String&
 void MainComponent::showTapTempo()
 {
     if (auto* w = tapWindow.getComponent()) { w->toFront (true); return; }
-    auto* panel = new TapTempoPanel (st.project.bpm);
+    auto* panel = new TapTempoPanel (st.riff().bpm);
     auto close = [this] { if (auto* w = tapWindow.getComponent()) w->exitModalState (0); };
     panel->onKeep = [close] { close(); };
     panel->onUse = [this, close] (int bpmValue)
@@ -1223,9 +1242,9 @@ void MainComponent::showTapTempo()
         juce::MessageManager::callAsync ([sp = juce::Component::SafePointer<MainComponent> (this), bpmValue]
         {
             if (! sp) return;
-            const int before = sp->st.project.bpm;
+            const int before = sp->st.riff().bpm;
             sp->setBpm (bpmValue);
-            if (sp->st.project.bpm != before) sp->st.say ("Tempo set to " + juce::String (bpmValue) + " BPM (was " + juce::String (before) + ")");
+            if (sp->st.riff().bpm != before) sp->st.say ("Tempo set to " + juce::String (bpmValue) + " BPM (was " + juce::String (before) + ")");
             sp->grabKeyboardFocus();
         });
     };
@@ -1456,7 +1475,6 @@ void MainComponent::showImport (std::shared_ptr<Project> src)
                 st.project.takes[nid] = it->second;
                 t = nid;
             }
-            resizePattern (r.drums, st.project.beatsPerBar * 4);
             if (st.project.findRiff (r.id) == nullptr && std::any_of (st.project.riffs.begin(), st.project.riffs.end(), [&] (auto& x) { return x.name == r.name; }))
                 r.name += " (" + src->name + ")";
             st.project.riffs.push_back (r);
@@ -1466,9 +1484,7 @@ void MainComponent::showImport (std::shared_ptr<Project> src)
         dialogContent.reset();
         if (n == 0) return;
         st.changed (R_RIFFS | R_SONG);
-        st.say (src->bpm != st.project.bpm
-                    ? "Imported " + juce::String (n) + " riff(s). They were recorded at " + juce::String (src->bpm) + " BPM; this song is " + juce::String (st.project.bpm) + "."
-                    : "Imported " + juce::String (n) + " riff(s)");
+        st.say ("Imported " + juce::String (n) + " riff(s), each with its own tempo and time signature");
     }), true);
 }
 

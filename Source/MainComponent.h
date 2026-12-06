@@ -36,6 +36,7 @@ public:
     void setPanelsForTesting (Theme::PanelStyle p, int amount) { setPanelStyle (p, amount, false); }
     static std::unique_ptr<juce::Component> panelPickerForTesting();
     void stepAnimationForTesting (float seconds) { ambient.warmUp (seconds); repaint(); }
+    void strikeForTesting() { ambient.strikeForTesting(); }
     void audioStarted (bool micGranted);
     void showStartWindow();
     void launchedNormally();                       // after startup: post-update message + automatic update check

@@ -23,7 +23,7 @@ static std::shared_ptr<const juce::AudioBuffer<float>> resampleTake (const Take&
 std::shared_ptr<Snapshot> buildSnapshot (const Project& p, double sr, const std::vector<juce::String>& segs, int only, ResampleCache* cache)
 {
     auto s = std::make_shared<Snapshot>();
-    s->sr = sr; s->bpm = p.bpm; s->beatsPerBar = p.beatsPerBar; s->metronome = p.metronome;
+    s->sr = sr; s->metronome = p.metronome;
     bool anySolo = false;
     for (auto& t : p.tracks) anySolo |= t.solo;
     const int nt = p.numTracks();
@@ -43,7 +43,7 @@ std::shared_ptr<Snapshot> buildSnapshot (const Project& p, double sr, const std:
     for (auto& r : p.riffs)
     {
         RiffSnap rs;
-        rs.id = r.id; rs.bars = r.bars; rs.drums = r.drums;
+        rs.id = r.id; rs.bars = r.bars; rs.bpm = r.bpm; rs.beatsPerBar = r.beatsPerBar; rs.drums = r.drums;
         rs.length = (int) std::llround (p.riffSeconds (r) * sr);
         rs.takes.resize ((size_t) nt);
         for (int i = 0; i < nt && i < (int) r.takes.size(); ++i)
@@ -73,11 +73,12 @@ std::shared_ptr<Snapshot> buildSnapshot (const Project& p, double sr, const std:
 void SongRenderer::render (const Snapshot& s, Transport& t, float* L, float* R, int n, int muteTrack, bool clicks)
 {
     int done = 0;
-    const double beatDur = s.sr * 60.0 / s.bpm;
     while (done < n)
     {
-        if (t.preroll > 0)   // count-in: clicks only
+        if (t.preroll > 0)   // count-in: clicks only, in the tempo and metre of the riff being recorded
         {
+            const auto& cr = s.riffs[(size_t) juce::jlimit (0, juce::jmax (0, (int) s.riffs.size() - 1), t.loopRiff)];
+            const double beatDur = s.sr * 60.0 / cr.bpm;
             const int chunk = (int) std::min<juce::int64> (n - done, t.preroll);
             const juce::int64 el = t.prerollTotal - t.preroll;
             int cursor = 0;
@@ -89,7 +90,7 @@ void SongRenderer::render (const Snapshot& s, Transport& t, float* L, float* R, 
                 const int off = (int) (bt - el);
                 drums.render (L + done + cursor, R + done + cursor, off - cursor, s.drumGain, clickGain);
                 cursor = off;
-                drums.click (b % s.beatsPerBar == 0);
+                drums.click (b % cr.beatsPerBar == 0);
             }
             drums.render (L + done + cursor, R + done + cursor, chunk - cursor, s.drumGain, clickGain);
             t.preroll -= chunk; done += chunk;
@@ -131,8 +132,8 @@ void SongRenderer::renderSegmentChunk (const Snapshot& s, Transport& t, const Ri
     // drum + click events falling inside [pos, pos + n)
     struct Ev { int off; int lane; float vel; };
     Ev ev[512]; int ne = 0;
-    const int steps = s.beatsPerBar * 4;
-    const double stepDur = s.sr * 60.0 / s.bpm / 4.0;
+    const int steps = r.beatsPerBar * 4;
+    const double stepDur = s.sr * 60.0 / r.bpm / 4.0;
     const auto& d = r.drums;
     if (d.enabled && s.drumGain > 0 && d.steps() == steps)
     {
@@ -161,12 +162,12 @@ void SongRenderer::renderSegmentChunk (const Snapshot& s, Transport& t, const Ri
     }
     if (clicks && s.metronome)
     {
-        const double beatDur = s.sr * 60.0 / s.bpm;
+        const double beatDur = s.sr * 60.0 / r.bpm;
         for (juce::int64 b = (juce::int64) std::ceil (t.pos / beatDur);; ++b)
         {
             const juce::int64 bt = std::llround (b * beatDur);
             if (bt >= t.pos + n || ne >= 510) break;
-            if (bt >= t.pos) ev[ne++] = { (int) (bt - t.pos), -1, (b % s.beatsPerBar == 0) ? 1.0f : 0.0f };
+            if (bt >= t.pos) ev[ne++] = { (int) (bt - t.pos), -1, (b % r.beatsPerBar == 0) ? 1.0f : 0.0f };
         }
     }
     std::sort (ev, ev + ne, [] (const Ev& a, const Ev& b) { return a.off < b.off; });
@@ -278,7 +279,7 @@ void AudioEngine::setProject (Project* p)
     project = p;
     resampleCache.clear();
     rackProc->setSettings (p->rack);
-    rackProc->setTempo (p->bpm);
+    rackProc->setTempo (p->riffs.empty() ? p->bpm : p->riffs.front().bpm);
     projectChanged();
 }
 
@@ -303,7 +304,6 @@ void AudioEngine::projectChanged()
         transport.loopRiff = juce::jmax (0, ns->indexOf (loopRiffId));
     }
     if (old) graveyard.push_back (old);
-    rackProc->setTempo (project->bpm);
 }
 
 // ---------------------------------------------------------------- transport
@@ -362,7 +362,8 @@ bool AudioEngine::record (int track, const juce::String& riffId, juce::String& e
     const int idx = s->indexOf (riffId);
     if (idx < 0) { error = "Riff not found"; return false; }
     const juce::int64 length = s->riffs[(size_t) idx].length;
-    const juce::int64 preroll = project->countIn ? std::llround (s->sr * 60.0 / s->bpm * s->beatsPerBar) : 0;
+    const auto& rr = s->riffs[(size_t) idx];
+    const juce::int64 preroll = project->countIn ? std::llround (s->sr * 60.0 / rr.bpm * rr.beatsPerBar) : 0;
     const juce::int64 lat = std::max<juce::int64> (0, roundTripLatency() + (juce::int64) std::llround (project->latencyOffsetMs * s->sr / 1000.0));
     recBuffer.setSize (2, (int) (preroll + lat + length + maxBlock + 16), false, true, false);
     recBuffer.clear();
@@ -391,9 +392,10 @@ AudioEngine::Position AudioEngine::getPosition()
     { const juce::SpinLock::ScopedLockType sl (snapLock); s = snap; }
     { const juce::SpinLock::ScopedLockType tl (transportLock); t = transport; p.playing = playing.load(); }
     if (! p.playing || ! s) return p;
-    const double beatDur = s->sr * 60.0 / s->bpm;
     if (t.preroll > 0)
     {
+        const auto& cr = s->riffs[(size_t) juce::jlimit (0, juce::jmax (0, (int) s->riffs.size() - 1), t.loopRiff)];
+        const double beatDur = s->sr * 60.0 / cr.bpm;
         p.countIn = true;
         p.countBeat = (int) ((t.prerollTotal - t.preroll) / beatDur) + 1;
         return p;
@@ -404,10 +406,11 @@ AudioEngine::Position AudioEngine::getPosition()
         p.riffId = r.id; p.segIndex = t.segIndex;
         p.progress = r.length > 0 ? (double) t.pos / r.length : 0;
         p.seconds = t.pos / s->sr;
+        const double beatDur = s->sr * 60.0 / r.bpm;
         const double beats = t.pos / beatDur;
-        p.bar = (int) (beats / s->beatsPerBar) + 1;
-        p.beat = (int) std::fmod (beats, (double) s->beatsPerBar) + 1;
-        p.step = (int) (t.pos / (beatDur / 4.0)) % (s->beatsPerBar * 4);
+        p.bar = (int) (beats / r.beatsPerBar) + 1;
+        p.beat = (int) std::fmod (beats, (double) r.beatsPerBar) + 1;
+        p.step = (int) (t.pos / (beatDur / 4.0)) % (r.beatsPerBar * 4);
     }
     return p;
 }
@@ -558,6 +561,10 @@ void AudioEngine::processChunk (const float* const* in, int numIn, float* const*
             {
                 renderer.clickGain = clickLevel.load();
                 renderer.render (*s, transport, L, R, n, recActive.load() ? recTrack : -1, true);
+                // tempo-synced effects follow the riff that's playing
+                const int cur = transport.curRiff >= 0 ? transport.curRiff : transport.prevRiff;
+                if (cur >= 0 && cur < (int) s->riffs.size() && s->riffs[(size_t) cur].bpm != rackTempo)
+                { rackTempo = s->riffs[(size_t) cur].bpm; rackProc->setTempo (rackTempo); }
                 if (transport.ended && transport.mode != PlayMode::recordOnce) { playing.store (false); transportEnded.store (true); }
             }
         }

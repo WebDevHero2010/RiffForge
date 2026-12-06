@@ -29,22 +29,27 @@ Pick a look from the **THEME** menu under the logo. The layout stays the same an
 | **Night** | Midnight blue to plum with rose accents |
 | **Snow** ✨ | Animated: snow falls behind the panels on a winter-night palette |
 | **Fire** ✨ | Animated: flames and embers rise behind the panels in black, orange and gold |
+| **Garden of Words** ✨ | Animated: rain falls over a misty jade garden, rippling the pond |
+| **God of Thunder!** ✨ | Animated: a storm, with branching lightning that lights up the clouds |
+| **5cm per Second** ✨ | Animated: cherry petals tumble slowly through a lavender twilight |
+| **Wake me Up When September Ends** ✨ | Animated: maple and other leaves swing down through an autumn dusk |
 | **Cherry Blossom** | Navy dusk with cream text and blossom-pink accents ([palette](https://colorhunt.co/palette/f4f0ebd5b0b03b3b5e1a1d46)) |
 | **Light** | Clean white panels with blue accents |
 
 ![Eight of the themes](docs/screenshots/themes.png)
 
 ### Animated themes and glass panels
-**Snow** and **Fire** animate the window background. The **PANELS** button next to the theme menu sets how the panels look:
+Six themes animate the window background: **Snow**, **Fire**, **Garden of Words** (rain), **God of Thunder!** (lightning), **5cm per Second** (cherry petals) and **Wake me Up When September Ends** (autumn leaves). The **PANELS** button next to the theme menu sets how the panels look:
 - **Solid:** the classic look.
 - **Glass:** see-through panels.
 - **Frosted:** see-through with a soft blur (Gaussian-style), like frosted glass.
 
-The **SEE-THROUGH** slider sets how much shows through (10–80 %). Glass works with every theme except THE OG THEME, which is modelled on real hardware. On the still themes, the theme's own colours glow softly through the glass. Choosing Snow or Fire turns on frosted panels if your panels are solid, so you can see the animation.
+The **SEE-THROUGH** slider sets how much shows through (10–80 %). Glass works with every theme except THE OG THEME, which is modelled on real hardware. On the still themes, the theme's own colours glow softly through the glass. Choosing an animated theme turns on frosted panels if your panels are solid, so you can see the animation.
 
 The animation pauses while RiffForge is minimised. It runs in the screen-drawing code, separate from the audio engine. On an older computer, if recording ever stutters, switch to a still theme to save processing power.
 
 ![Snow and Fire with glass and frosted panels](docs/screenshots/animated-themes.png)
+![Garden of Words, God of Thunder!, 5cm per Second and Wake me Up When September Ends](docs/screenshots/animated-themes-2.png)
 
 ### Glow
 The **GLOW** switch next to the theme menu adds a soft light to the riff bank, the VU meters, the input and output LED meters, the input key and the monitor button. The meters glow brighter as the signal gets louder. The box beside the switch sets the intensity from **1** (faint) to **10** (brightest): drag it, scroll it or click its arrows. Glow works with every theme and is remembered.
@@ -80,7 +85,7 @@ RiffForge has to be able to write to the folder it's installed in. On macOS, kee
 - **Tap tempo window:** tap a pad with your mouse, trackpad or Space bar and RiffForge works out the BPM, ignoring a stray tap. Then use it or keep the current tempo.
 - **Built-in updater:** checks for new versions at launch (you can turn this off), verifies the download, and installs it with one click.
 - **Status lights** on the LAYERS, DRUMS, RIFF EFFECTS, PLUGINS, TUNER and AUDIO SETUP tabs show at a glance which ones are in use.
-- **Chromatic tuner**, analog-style VU meters, ten themes (two of them animated), glass and frosted panels, and an adjustable glow, all drawn in code.
+- **Chromatic tuner**, analog-style VU meters, fourteen themes (six of them animated), glass and frosted panels, and an adjustable glow, all drawn in code.
 
 ## Getting a build
 
@@ -138,6 +143,7 @@ The window follows the classic RiffWorks layout: three hardware-style sections, 
 
 **RIFF RECORDER (main area)**
 - Stop, loop-play and record buttons; the riff name; TEMPO / LENGTH / SIGNATURE readouts. Drag a readout, scroll it, or double-click to type.
+- **Every riff has its own tempo, length and time signature,** so a song can go from a 4/4 verse at 120 BPM into a 3/4 bridge at 150. The drums, metronome and count-in follow each riff. A new riff starts with the settings of the riff you had selected. Recorded takes don't stretch, so if you change the tempo or time signature of a riff that already has takes, RiffForge reminds you.
 - LEAD IN (count-in), ARM (which layer records next), METRONOME, and a yellow **riff notes** pad saved with each riff.
 - **TAP TEMPO** opens a window: click or tap the pad (or press Space) in time with the beat, at least 4 times. It shows the tempo as you go and starts over if you pause for 2 seconds. Choose **USE** to apply it or **KEEP CURRENT** to leave the tempo as it was. Tempo is shared by the whole song.
 

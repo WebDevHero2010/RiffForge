@@ -13,13 +13,15 @@ namespace Theme
 {
     // One layout, many looks. THE OG THEME is the hardware-rack skin; every other theme is a
     // flat palette (see apply()). modern() means "draw flat" and is true for all of them.
-    enum class Style { og = 1, modernDark = 2, dracula = 3, neonTide = 4, neonArcade = 5, night = 6, light = 7, cherryBlossom = 8, snow = 9, fire = 10 };
+    enum class Style { og = 1, modernDark = 2, dracula = 3, neonTide = 4, neonArcade = 5, night = 6, light = 7, cherryBlossom = 8, snow = 9, fire = 10,
+                       gardenOfWords = 11, godOfThunder = 12, fiveCm = 13, september = 14 };
     inline Style style = Style::og;
     inline int version = 0;                    // bumps on every theme change (invalidates caches)
     inline bool modern() { return style != Style::og; }
     inline bool isLight = false;
     // Snow and Fire animate the window background.
-    inline bool animated() { return style == Style::snow || style == Style::fire; }
+    inline bool animated() { return style == Style::snow || style == Style::fire || style == Style::gardenOfWords
+                                    || style == Style::godOfThunder || style == Style::fiveCm || style == Style::september; }
 
     // Panel style for the flat themes: solid, see-through glass, or frosted (blurred) glass.
     enum class PanelStyle { solid = 0, glass = 1, frosted = 2 };
@@ -45,13 +47,18 @@ namespace Theme
             case Style::cherryBlossom: return "Cherry Blossom";
             case Style::snow:       return "Snow";
             case Style::fire:       return "Fire";
+            case Style::gardenOfWords: return "Garden of Words";
+            case Style::godOfThunder:  return "God of Thunder!";
+            case Style::fiveCm:        return "5cm per Second";
+            case Style::september:     return "Wake me Up When September Ends";
             case Style::og:
             default:                return "THE OG THEME";
         }
     }
     inline const std::vector<Style>& allStyles()
     {
-        static const std::vector<Style> v { Style::og, Style::modernDark, Style::dracula, Style::neonTide, Style::neonArcade, Style::night, Style::cherryBlossom, Style::snow, Style::fire, Style::light };
+        static const std::vector<Style> v { Style::og, Style::modernDark, Style::dracula, Style::neonTide, Style::neonArcade, Style::night, Style::cherryBlossom, Style::snow, Style::fire,
+                                                     Style::gardenOfWords, Style::godOfThunder, Style::fiveCm, Style::september, Style::light };
         return v;
     }
 
@@ -119,6 +126,22 @@ namespace Theme
                 return { 0xff0f0705, 0xff1a0d09, 0xff26130c, 0xff3a1d12, 0xff5a2c18, 0xfffff1e0, 0xffc9a48c, 0xffff7a1a, 0xffffc24a,
                          0xffff3b30, 0xff9be15d, 0xffffb36b, false,
                          { 0xffff7a1a, 0xffffc24a, 0xffff5a4d, 0xffffe08a, 0xffe85d9c, 0xffb8e05d, 0xff5dc8e0, 0xfffff1e0 } };
+            case Style::gardenOfWords:   // rain on a garden pond: deep jade, mist and pale green
+                return { 0xff09161a, 0xff0f2126, 0xff152d33, 0xff1d3a40, 0xff2c5158, 0xffe6f2ef, 0xff95b2ad, 0xff7fd1b4, 0xffcfe9df,
+                         0xffff6b6b, 0xff8be08b, 0xffa8e6cf,  false,
+                         { 0xff7fd1b4, 0xff9fc6ff, 0xffd6e8a0, 0xffffb7a1, 0xffb9a7f0, 0xff6fc3d6, 0xffcfe9df, 0xffe0c98b } };
+            case Style::godOfThunder:    // storm night: indigo dark, electric blue and violet light
+                return { 0xff0b0a18, 0xff131226, 0xff1b1a35, 0xff282645, 0xff3b3863, 0xffeeeaff, 0xffa29ec6, 0xff8fb8ff, 0xffd8ccff,
+                         0xffff5470, 0xff7ee0b8, 0xffb9cfff, false,
+                         { 0xff8fb8ff, 0xffd8ccff, 0xfff4d35e, 0xffff8fb1, 0xff7ee0d0, 0xffb18cff, 0xffffb26b, 0xffeeeaff } };
+            case Style::fiveCm:          // twilight lavender with falling cherry petals
+                return { 0xff1a1430, 0xff231b3c, 0xff2d244f, 0xff382f5f, 0xff504580, 0xfffff0f5, 0xffbfb0cc, 0xffffb7c9, 0xffffe1ea,
+                         0xffff6b81, 0xff8fd8b0, 0xffffc8d6, false,
+                         { 0xffffb7c9, 0xffa9c4ff, 0xffffe1ea, 0xffc9b3ff, 0xff9ee3d2, 0xffffd59e, 0xfff7a1bb, 0xffe8e0ff } };
+            case Style::september:       // autumn dusk: dark walnut, maple orange and gold
+                return { 0xff19110b, 0xff221711, 0xff2d1f17, 0xff3c2a1e, 0xff58402c, 0xfffff3e6, 0xffc4a88f, 0xffe8833a, 0xfff2c14e,
+                         0xffff5a4d, 0xffa8d672, 0xfff0b27a, false,
+                         { 0xffe8833a, 0xfff2c14e, 0xffc8401c, 0xffa8d672, 0xffd9902c, 0xff8fb8d9, 0xffe2a37a, 0xfffff3e6 } };
             case Style::light:
                 return { 0xfff3f4f7, 0xffffffff, 0xffeef0f4, 0xffe1e4ea, 0xffc9ced8, 0xff1f2430, 0xff6b7280, 0xff2563eb, 0xffd97706,
                          0xffdc2626, 0xff16a34a, 0xff2563eb, true,
@@ -652,6 +675,7 @@ public:
             g.setColour (Theme::line2); g.fillRoundedRectangle ((float) x, cy - 2, (float) w, 4, 2);
             const bool bip = s.getMinimum() < 0;
             const float z = bip ? (float) x + (float) w * 0.5f : (float) x;
+            if (bip) { g.setColour (Theme::muted.withAlpha (0.8f)); g.fillRect (z - 0.75f, cy - 6, 1.5f, 12.0f); }   // centre mark
             g.setColour (Theme::thumb.withAlpha (0.6f)); g.fillRoundedRectangle (juce::jmin (z, pos), cy - 2, std::abs (pos - z), 4, 2);
             g.setColour (Theme::thumb); g.fillEllipse (pos - 6, cy - 6, 12, 12);
             if (Theme::isLight) { g.setColour (juce::Colours::white); g.fillEllipse (pos - 3, cy - 3, 6, 6); }
@@ -661,6 +685,7 @@ public:
         g.fillRoundedRectangle ((float) x, cy - 2.5f, (float) w, 5, 2.5f);
         const bool bipolar = s.getMinimum() < 0;
         const float zero = bipolar ? (float) x + (float) w * 0.5f : (float) x;
+        if (bipolar) { g.setColour (juce::Colours::white.withAlpha (0.45f)); g.fillRect (zero - 0.75f, cy - 7, 1.5f, 14.0f); }   // centre mark
         g.setColour (Theme::lcd.withAlpha (0.7f));
         g.fillRoundedRectangle (juce::jmin (zero, pos), cy - 1.5f, std::abs (pos - zero), 3, 1.5f);
         // fader cap

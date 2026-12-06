@@ -38,7 +38,7 @@ struct RowBase : juce::Component, juce::SettableTooltipClient
         if (accent.isOpaque()) { g.setColour (accent); g.fillRect (0, 0, 3, getHeight() - 1); }
         auto body = bodyArea();
         if (tint.getAlpha() > 0) { g.setColour (tint); g.fillRect (body); }
-        drawBeatGrid (g, body, st.riff().bars, st.project.beatsPerBar);
+        drawBeatGrid (g, body, st.riff().bars, st.riff().beatsPerBar);
         paintBody (g, body);
     }
     juce::Rectangle<int> bodyArea() const { return getLocalBounds().withTrimmedLeft (LanesComponent::headW).withTrimmedBottom (1); }
@@ -79,7 +79,7 @@ struct DrumRow : RowBase
         name.setBounds (r.removeFromLeft (80));
         m.setBounds (r.removeFromLeft (26)); r.removeFromLeft (4);
         so.setBounds (r.removeFromLeft (26)); r.removeFromLeft (6);
-        vol.setBounds (r.removeFromLeft (70));
+        vol.setBounds (r.removeFromLeft (96)); r.removeFromLeft (8);
         styleLbl.setBounds (r);
     }
     void paintBody (juce::Graphics& g, juce::Rectangle<int> body) override
@@ -156,7 +156,16 @@ struct TrackRow : RowBase
                 if (auto* rr = s->project.findRiff (riffId)) { rr->takes[(size_t) i] = old; s->changed (R_EDITOR | R_RIFFS); }
             });
         };
-        for (auto* c : std::initializer_list<juce::Component*> { &arm, &name, &m, &so, &vol, &pan, &del }) addAndMakeVisible (c);
+        for (auto* lbl : { &panL, &panR })
+        {
+            lbl->setFont (juce::FontOptions (10.0f, juce::Font::bold));
+            lbl->setColour (juce::Label::textColourId, Theme::muted);
+            lbl->setJustificationType (juce::Justification::centred);
+            lbl->setInterceptsMouseClicks (false, false);
+            lbl->setBorderSize ({});
+        }
+        panL.setText ("L", juce::dontSendNotification); panR.setText ("R", juce::dontSendNotification);
+        for (auto* c : std::initializer_list<juce::Component*> { &arm, &name, &m, &so, &vol, &panL, &pan, &panR, &del }) addAndMakeVisible (c);
         addChildComponent (clear);
         const bool anySolo = std::any_of (st.project.tracks.begin(), st.project.tracks.end(), [] (auto& x) { return x.solo; });
         dim = t.mute || (anySolo && ! t.solo);
@@ -168,9 +177,11 @@ struct TrackRow : RowBase
         name.setBounds (r.removeFromLeft (84).expanded (0, 2)); r.removeFromLeft (4);
         m.setBounds (r.removeFromLeft (26)); r.removeFromLeft (4);
         so.setBounds (r.removeFromLeft (26)); r.removeFromLeft (6);
-        del.setBounds (r.removeFromRight (22).withSizeKeepingCentre (22, 22)); r.removeFromRight (4);
-        vol.setBounds (r.removeFromLeft (60)); r.removeFromLeft (4);
-        pan.setBounds (r);
+        del.setBounds (r.removeFromRight (22).withSizeKeepingCentre (22, 22)); r.removeFromRight (8);
+        vol.setBounds (r.removeFromLeft (64)); r.removeFromLeft (10);
+        panL.setBounds (r.removeFromLeft (10));
+        panR.setBounds (r.removeFromRight (10));
+        pan.setBounds (r.expanded (4, 4));
         clear.setBounds (getWidth() - 70, 6, 60, 22);
     }
     void mouseEnter (const juce::MouseEvent&) override { clear.setVisible (takeId.isNotEmpty()); }
@@ -271,7 +282,7 @@ struct TrackRow : RowBase
         }
     }
     LanesComponent& owner; int index; juce::String takeId; bool dim = false;
-    juce::TextButton arm, m, so, clear, del; juce::TextEditor name; juce::Slider vol, pan;
+    juce::TextButton arm, m, so, clear, del; juce::TextEditor name; juce::Slider vol, pan; juce::Label panL, panR;
 };
 }
 
