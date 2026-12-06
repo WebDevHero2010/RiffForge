@@ -22,6 +22,15 @@ if(APPLE AND CMAKE_OSX_ARCHITECTURES MATCHES ";")
     set(PROJECT_SYSTEM_PROCESSOR "arm64" CACHE STRING "" FORCE)
 endif()
 
+# Newer Apple clang turns one of atomic_queue's (sfizz's) old template spellings into an
+# error. It's harmless; keep it a warning-free build inside sfizz only.
+include(CheckCXXCompilerFlag)
+check_cxx_compiler_flag(-Wmissing-template-arg-list-after-template-kw RIFFFORGE_HAS_TEMPLATE_KW_WARNING)
+set(_riffforge_saved_cxx_flags "${CMAKE_CXX_FLAGS}")
+if(RIFFFORGE_HAS_TEMPLATE_KW_WARNING)
+    string(APPEND CMAKE_CXX_FLAGS " -Wno-missing-template-arg-list-after-template-kw")
+endif()
+
 if(SFIZZ_DIR)
     add_subdirectory(${SFIZZ_DIR} ${CMAKE_BINARY_DIR}/sfizz EXCLUDE_FROM_ALL)
 else()
@@ -36,3 +45,5 @@ else()
         add_subdirectory(${sfizz_SOURCE_DIR} ${sfizz_BINARY_DIR} EXCLUDE_FROM_ALL)
     endif()
 endif()
+
+set(CMAKE_CXX_FLAGS "${_riffforge_saved_cxx_flags}")
