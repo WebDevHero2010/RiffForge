@@ -814,8 +814,13 @@ SetupPanel::SetupPanel (AppState& s) : st (s)
     autoUpdate.onClick = [this] { st.props.getUserSettings()->setValue ("autoCheckUpdates", autoUpdate.getToggleState()); };
     checkNow.setTooltip ("Look for a newer version of RiffForge now");
     checkNow.onClick = [this] { if (onCheckForUpdates) onCheckForUpdates(); };
+    styleHeading (communityHead, "Community");
+    communityText.setText ("Share riffs, get help, suggest ideas.", juce::dontSendNotification);
+    communityText.setColour (juce::Label::textColourId, Theme::muted);
+    discord.setTooltip ("Opens the RiffForge Discord server in your web browser");
+    discord.onClick = [] { juce::URL ("https://discord.gg/MGCbetZPn8").launchInDefaultBrowser(); };
     for (auto* c : std::initializer_list<juce::Component*> { &inHead, &latHead, &chanLabel, &channel, gain.get(), &monitor, &latInfo, &offset, &offsetLabel, &help,
-                                                             &updHead, &updVersion, &autoUpdate, &checkNow })
+                                                             &updHead, &updVersion, &autoUpdate, &checkNow, &communityHead, &communityText, &discord })
         addAndMakeVisible (c);
     st.engine.deviceManager.addChangeListener (this);
     rebuild();
@@ -872,6 +877,11 @@ void SetupPanel::resized()
     autoUpdate.setBounds (col1.removeFromTop (28));
     col1.removeFromTop (6);
     checkNow.setBounds (col1.removeFromTop (28).removeFromLeft (130));
+    col1.removeFromTop (22);
+    communityHead.setBounds (col1.removeFromTop (22));
+    communityText.setBounds (col1.removeFromTop (22));
+    col1.removeFromTop (4);
+    discord.setBounds (col1.removeFromTop (28).removeFromLeft (170));
     r.removeFromLeft (20);
     latHead.setBounds (r.removeFromTop (22));
     latInfo.setBounds (r.removeFromTop (40));

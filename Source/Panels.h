@@ -122,6 +122,8 @@ private:
     juce::Label updHead, updVersion;
     juce::ToggleButton autoUpdate { "Check for updates when RiffForge starts" };
     juce::TextButton checkNow { "CHECK NOW" };
+    juce::Label communityHead, communityText;
+    juce::TextButton discord { "JOIN THE DISCORD" };
 public:
     std::function<void()> onCheckForUpdates;
 };

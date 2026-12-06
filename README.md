@@ -6,6 +6,11 @@
 
 <p align="center"><strong>A free, open-source, riff-based guitar recorder for Windows, macOS and Linux.</strong></p>
 
+<p align="center">
+  <a href="https://discord.gg/MGCbetZPn8"><img src="https://img.shields.io/badge/Discord-Join%20the%20community-5865F2?logo=discord&logoColor=white" alt="Join the RiffForge Discord"></a>
+  <a href="https://github.com/WebDevHero2010/RiffForge/releases/latest"><img src="https://img.shields.io/github/v/release/WebDevHero2010/RiffForge?label=Download" alt="Latest release"></a>
+</p>
+
 Plug in your guitar, play through a modeled amp or your own VST3/AU plugins, record riffs over a drum machine, drag them onto a song timeline, and export the mix.
 
 RiffForge is a love letter to the classic riff-based recording workflow of RiffWorks, rebuilt from scratch as a modern native app with [JUCE](https://juce.com).
@@ -60,6 +65,9 @@ The **GLOW** switch next to the theme menu adds a soft light to the riff bank, t
 Every launch opens a start window: start a **New Project**, **Open** one, or pick from your **10 most recent projects**. Each recent project has an **×** to take it off the list. If a project has been moved or deleted, it shows as *File not found*; clicking it offers to remove it from the list (or keep it, if the drive is just unplugged). New projects start clean, with an empty song, one "Untitled Riff", and three layers: Rhythm 1, Rhythm 2 and Lead.
 
 <img src="docs/screenshots/start-window.png" width="420" alt="Start window">
+
+## Community
+Come hang out on the **[RiffForge Discord](https://discord.gg/MGCbetZPn8)**. Share your riffs and songs, get help with setup, report bugs and suggest features. You can also get there from inside the app: **SETTINGS → Community → JOIN THE DISCORD**.
 
 ## Download
 Grab the latest build for your system from the **[Releases](../../releases)** page. On Linux, the **AppImage** is the easiest option: download it, make it executable (`chmod +x RiffForge-*.AppImage`, or right-click → Properties → *Allow executing*), and double-click it. The builds are unsigned, so on macOS right-click the app and choose **Open** the first time. On Windows, click **More info → Run anyway** if SmartScreen warns you.
@@ -219,6 +227,8 @@ RiffForge is built on [JUCE](https://juce.com), which is used under its AGPLv3 o
 **Trademarks:** RiffForge is an independent project. It isn't affiliated with, endorsed by, or connected to Sonoma Wire Works. RiffWorks, InstantDrummer and RiffWorld are trademarks of their respective owners and are mentioned here only to describe this project's inspiration. VST is a trademark of Steinberg Media Technologies GmbH. Audio Units is a trademark of Apple Inc.
 
 ## Contributing
+Questions or ideas before you start? Ask on the [Discord](https://discord.gg/MGCbetZPn8).
+
 Bug reports, ideas and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Limitations and ideas for next steps

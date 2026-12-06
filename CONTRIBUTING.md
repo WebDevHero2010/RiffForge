@@ -1,5 +1,7 @@
 # Contributing to RiffForge
 
+
+Chat with other players and the developer on the [RiffForge Discord](https://discord.gg/MGCbetZPn8).
 Thanks for helping out! This is a small hobby project, so keep things friendly and simple.
 
 ## Reporting bugs
