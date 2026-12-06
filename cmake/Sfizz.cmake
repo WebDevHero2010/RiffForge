@@ -22,6 +22,35 @@ if(APPLE AND CMAKE_OSX_ARCHITECTURES MATCHES ";")
     set(PROJECT_SYSTEM_PROCESSOR "arm64" CACHE STRING "" FORCE)
 endif()
 
+# Exports ("freewheeling") are meant to wait until every sample a hit needs has been read
+# from disk, but sfizz only waits for reads its loader thread has already picked up; one
+# still in the queue could be missed and the hit cut short. Make the wait include the queue.
+function(riffforge_patch_sfizz src)
+    set(f ${src}/src/sfizz/FilePool.cpp)
+    file(READ ${f} text)
+    string(REPLACE "\r\n" "\n" text "${text}")    # Windows checkouts may have CRLF line endings
+    if(text MATCHES "RiffForge: also wait")
+        return()
+    endif()
+    set(old "void sfz::FilePool::waitForBackgroundLoading() noexcept
+{
+    std::lock_guard<std::mutex> guard { loadingJobsMutex };
+")
+    set(new "void sfz::FilePool::waitForBackgroundLoading() noexcept
+{
+    // RiffForge: also wait for files still queued for the dispatching thread.
+    for (int tries = 0; tries < 20000 && !filesToLoad->was_empty(); ++tries)
+        std::this_thread::sleep_for(std::chrono::microseconds(100));
+    std::lock_guard<std::mutex> guard { loadingJobsMutex };
+")
+    string(FIND "${text}" "${old}" at)
+    if(at EQUAL -1)
+        message(FATAL_ERROR "sfizz FilePool.cpp changed; update cmake/Sfizz.cmake")
+    endif()
+    string(REPLACE "${old}" "${new}" text "${text}")
+    file(WRITE ${f} "${text}")
+endfunction()
+
 # Newer Apple clang turns one of atomic_queue's (sfizz's) old template spellings into an
 # error. It's harmless; keep it a warning-free build inside sfizz only.
 include(CheckCXXCompilerFlag)
@@ -33,6 +62,7 @@ endif()
 
 if(SFIZZ_DIR)
     set(_riffforge_sfizz_src ${SFIZZ_DIR})
+    riffforge_patch_sfizz(${SFIZZ_DIR})
     add_subdirectory(${SFIZZ_DIR} ${CMAKE_BINARY_DIR}/sfizz EXCLUDE_FROM_ALL)
 else()
     include(FetchContent)
@@ -44,6 +74,7 @@ else()
     if(NOT sfizz_POPULATED)
         FetchContent_Populate(sfizz)
         set(_riffforge_sfizz_src ${sfizz_SOURCE_DIR})
+        riffforge_patch_sfizz(${sfizz_SOURCE_DIR})
         add_subdirectory(${sfizz_SOURCE_DIR} ${sfizz_BINARY_DIR} EXCLUDE_FROM_ALL)
     endif()
 endif()

@@ -240,6 +240,7 @@ bool download (const juce::String& url, const juce::File& dest, juce::int64 expe
    #if JUCE_LINUX || JUCE_BSD
     return runFetchTool (url, dest, false, timeoutSec, expectedSize, std::move (progress), error);
    #else
+    juce::ignoreUnused (timeoutSec);
     auto in = openStream (url, false, error);
     if (in == nullptr) return false;
     dest.deleteFile();
