@@ -887,10 +887,16 @@ int main (int argc, char** argv)
         CHECK (vst3 != nullptr, "VST3 hosting compiled in");
         if (vst3) vst3->findAllTypesForFile (found, RF_TEST_VST3);
         CHECK (found.size() == 1 && found[0]->name == "RF Test Gain", "scan finds test VST3 (" + juce::String (found.size()) + ")");
-        // the same scan in a separate scanner process, and recovery when the scanner crashes
+        // the same scan in a separate scanner process, and recovery when the scanner crashes.
+        // The scanner is the RiffForge app itself when it's been built (as in real use), else this test program.
         if (vst3)
         {
-            auto scanner = PluginScan::makeOutOfProcessScanner (juce::File::getSpecialLocation (juce::File::currentExecutableFile));
+            auto exe = juce::File::getSpecialLocation (juce::File::currentExecutableFile);
+            juce::String who = "the test program";
+           #ifdef RF_APP_BINARY
+            if (juce::File (RF_APP_BINARY).existsAsFile()) { exe = juce::File (RF_APP_BINARY); who = "the RiffForge app"; }
+           #endif
+            auto scanner = PluginScan::makeOutOfProcessScanner (exe);
             juce::OwnedArray<juce::PluginDescription> viaProcess;
             const bool ok1 = scanner->findPluginTypesFor (*vst3, viaProcess, RF_TEST_VST3);
             struct Crasher : juce::VST3PluginFormat { juce::String getName() const override { return PluginScan::crashForTesting; } } crasher;
@@ -900,19 +906,8 @@ int main (int argc, char** argv)
             const bool ok2 = scanner->findPluginTypesFor (*vst3, again, RF_TEST_VST3);
             scanner->scanFinished();
             CHECK (ok1 && viaProcess.size() == 1 && viaProcess[0]->name == "RF Test Gain" && crashed && ok2 && again.size() == 1,
-                   "plugins: scanning runs in a separate process, and a plugin that crashes it doesn't stop the scan");
-           #ifdef RF_APP_BINARY
-            // ...and RiffForge itself works as that scanner process
-            if (juce::File (RF_APP_BINARY).existsAsFile())
-            {
-                auto appScanner = PluginScan::makeOutOfProcessScanner (juce::File (RF_APP_BINARY));
-                juce::OwnedArray<juce::PluginDescription> viaApp;
-                const bool ok = appScanner->findPluginTypesFor (*vst3, viaApp, RF_TEST_VST3);
-                appScanner->scanFinished();
-                CHECK (ok && viaApp.size() == 1 && viaApp[0]->name == "RF Test Gain", "plugins: the RiffForge app scans plugins as a separate process");
-            }
-            else std::cout << "SKIP  plugins: app not built (" << RF_APP_BINARY << ")\n";
-           #endif
+                   "plugins: " + who + " scans plugins in a separate process, and a plugin that crashes it doesn't stop the scan ("
+                   + juce::String ((int) ok1) + juce::String (viaProcess.size()) + juce::String ((int) crashed) + juce::String ((int) ok2) + juce::String (again.size()) + ")");
         }
         if (found.size() == 1)
         {
