@@ -548,6 +548,16 @@ DrumPanel::DrumPanel (AppState& s) : st (s)
     openPlugin.setTooltip ("Show the drum plugin's window (pick its kit there)");
     notesBtn.setTooltip ("Which MIDI note each drum sends to the plugin (General MIDI by default)");
     openPlugin.onClick = [this] { if (onOpenDrumPlugin) onOpenDrumPlugin(); };
+    testBtn.setTooltip ("Play a kick, snare and hi-hat through the drum plugin now");
+    testBtn.onClick = [this]
+    {
+        if (! st.engine.hasDrumPlugin()) { st.say ("The drum plugin isn't loaded"); return; }
+        if (! st.engine.isAudioOpen()) { st.say ("No audio device is open - check SETTINGS"); return; }
+        st.engine.testDrumPlugin();
+        st.say ("Sent kick, snare and hi-hat on MIDI channel " + juce::String (st.project.drumMidiChannel)
+                + ". No sound? Check NOTES... and the plugin's MIDI channel.");
+    };
+    addChildComponent (testBtn);
     notesBtn.onClick = [this] { showNoteMap(); };
     addChildComponent (openPlugin);
     addChildComponent (notesBtn);
@@ -642,6 +652,7 @@ void DrumPanel::fillKitList()
     kit.addItem (juce::String (juce::CharPointer_UTF8 ("Drum plugin (Kontakt, EZdrummer\xe2\x80\xa6)\xe2\x80\xa6")), 901);
     openPlugin.setVisible (usingPlugin);
     notesBtn.setVisible (usingPlugin);
+    testBtn.setVisible (usingPlugin);
     kit.setSelectedId (juce::jmax (0, kitIds.indexOf (st.project.drumKit)) + 1, juce::dontSendNotification);
     if (usingPlugin)
         kit.setTooltip (st.engine.hasDrumPlugin() ? "The Virtual Drummer plays " + pluginName + " over MIDI"
@@ -656,7 +667,8 @@ void DrumPanel::showNoteMap()
 {
     auto* aw = new juce::AlertWindow ("Drum plugin notes",
         "The MIDI note each drum sends. Most drum plugins use General MIDI (kick 36, snare 38, closed hat 42...). "
-        "In Kontakt libraries like Get Good Drums, pick the General MIDI map in the library, or type its notes here.",
+        "In Kontakt libraries like Get Good Drums, pick the General MIDI map in the library, or type its notes here. "
+        "The MIDI channel must match the plugin's: in Kontakt it's shown in the instrument's header (omni hears every channel).",
         juce::MessageBoxIconType::NoIcon, this);
     auto& m = st.project.drumNotes;
     struct F { const char* key; const char* label; int* ref; };
@@ -669,24 +681,31 @@ void DrumPanel::showNoteMap()
         aw->addTextEditor (f.key, juce::String (*f.ref), f.label);
         if (auto* te = aw->getTextEditor (f.key)) te->setInputRestrictions (3, "0123456789");
     }
+    aw->addTextEditor ("ch", juce::String (st.project.drumMidiChannel), "MIDI channel (1-16)");
+    if (auto* te = aw->getTextEditor ("ch")) te->setInputRestrictions (2, "0123456789");
     aw->addButton ("OK", 1, juce::KeyPress (juce::KeyPress::returnKey));
     aw->addButton ("General MIDI", 2);
     aw->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
     aw->enterModalState (true, juce::ModalCallbackFunction::create ([this, aw] (int r)
     {
         auto& map = st.project.drumNotes;
-        if (r == 2) { map = KitLaneMap(); st.changed (R_DRUMS); st.say ("Drum notes set to General MIDI"); return; }
+        if (r == 2) { map = KitLaneMap(); st.project.drumMidiChannel = 1; st.changed (R_DRUMS); st.say ("Drum notes set to General MIDI, channel 1"); return; }
         if (r != 1) return;
         auto get = [aw] (const char* k, int def) { auto t = aw->getTextEditorContents (k).trim(); return t.isEmpty() ? def : juce::jlimit (0, 127, t.getIntValue()); };
         map.kick = get ("kick", map.kick); map.snare = get ("snare", map.snare); map.hatClosed = get ("chh", map.hatClosed);
         map.hatOpen = get ("ohh", map.hatOpen); map.ride = get ("ride", map.ride); map.crash1 = get ("c1", map.crash1);
         map.crash2 = get ("c2", map.crash2); map.tomHigh = get ("t1", map.tomHigh); map.tomMid = get ("t2", map.tomMid);
         map.tomFloor = get ("t3", map.tomFloor);
+        st.project.drumMidiChannel = juce::jlimit (1, 16, get ("ch", st.project.drumMidiChannel));
         st.changed (R_DRUMS);
     }), true);
 }
 
-void DrumPanel::setPlayStep (int s) { if (s != grid.playStep) { grid.playStep = s; grid.repaint(); } }
+void DrumPanel::setPlayStep (int s)
+{
+    if (s != grid.playStep) { grid.playStep = s; grid.repaint(); }
+    if (st.project.drumKit == Kits::pluginKit && st.engine.drumNotesSent() != shownNotes) { shownNotes = st.engine.drumNotesSent(); repaint (screen()); }
+}
 
 juce::Rectangle<int> DrumPanel::faceplate() const { return getLocalBounds().withTrimmedLeft (150).reduced (12, 10).withHeight (118); }
 juce::Rectangle<int> DrumPanel::screen() const { return faceplate().withTrimmedLeft (180).withWidth (300).reduced (0, 18).translated (0, 4); }
@@ -698,7 +717,8 @@ juce::String DrumPanel::kitLine() const
     if (k == Kits::pluginKit)
     {
         if (! st.engine.hasDrumPlugin()) return "Kit: " + st.project.drumPlugin.name + " (not loaded - playing Black Pearl)";
-        return "Kit: " + st.engine.drumPluginName() + juce::String (juce::CharPointer_UTF8 ("  \xc2\xb7  ")) + "drum plugin over MIDI";
+        return "Kit: " + st.engine.drumPluginName() + juce::String (juce::CharPointer_UTF8 ("  \xc2\xb7  ")) + "MIDI ch "
+               + juce::String (st.project.drumMidiChannel) + ", " + juce::String (st.engine.drumNotesSent()) + " notes sent";
     }
     if (const auto* d = KitLibrary::find (k))
     {
@@ -815,6 +835,8 @@ void DrumPanel::resized()
         auto pr = col.removeFromTop (22);
         openPlugin.setBounds (pr.removeFromLeft (pr.getWidth() / 2 - 3)); pr.removeFromLeft (6);
         notesBtn.setBounds (pr);
+        col.removeFromTop (6);
+        testBtn.setBounds (col.removeFromTop (22));
     }
     col.removeFromTop (16);
     reset.setBounds (col.removeFromTop (24)); col.removeFromTop (8);

@@ -82,6 +82,7 @@ struct Project
     // with these note numbers (General MIDI drums by default).
     PluginSlotState drumPlugin;
     KitLaneMap drumNotes;
+    int drumMidiChannel = 1;              // 1-16; the channel the drum plugin listens on
     std::map<juce::String, Take> takes;
 
     Riff* findRiff (const juce::String& id);

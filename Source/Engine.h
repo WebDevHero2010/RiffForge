@@ -29,6 +29,7 @@ struct Snapshot
     bool metronome = true;
     bool drumPlugin = false;              // the drums go out as MIDI to the instrument plugin
     KitLaneMap drumNotes;
+    int drumChannel = 1;
     std::vector<RiffSnap> riffs;
     std::vector<int> song;   // riff indices, repeats expanded
     int indexOf (const juce::String& id) const
@@ -70,10 +71,14 @@ public:
     juce::MidiBuffer* midiOut = nullptr;
     float pluginGain = 0.0f;
     void allNotesOff();     // next render() starts with all notes off (after stopping)
+    void idle (int n);      // a block without playback: just sends the note-offs that are due
+    // Plays one drum through the plugin now (the TEST button), at the start of the next block.
+    void audition (const Snapshot& s, int lane) { chunkBase = 0; addHit (s, lane, 1.0f, 0.0f, 0); }
+    std::atomic<int> notesSent { 0 };      // drum notes sent to the plugin so far
 private:
     void addHit (const Snapshot&, int lane, float vel, float barPos, int offset);
     void renderBlock (const Snapshot&, Transport&, float* L, float* R, int n, int muteTrack, bool clicks);
-    struct NoteOff { juce::int64 at = 0; int note = 0; };
+    struct NoteOff { juce::int64 at = 0; int note = 0, channel = 1; };
     std::array<NoteOff, 256> noteOffs {};
     int numNoteOffs = 0, chunkBase = 0;
     juce::int64 clock = 0;
@@ -177,6 +182,9 @@ public:
     void clearDrumPlugin();
     juce::AudioPluginInstance* getDrumPlugin() { return drumInst.get(); }
     bool hasDrumPlugin() const { return drumInstReady.load(); }
+    // TEST button: kick, snare and hi-hat through the drum plugin, even while stopped.
+    void testDrumPlugin() { drumTest.store (1); }
+    int drumNotesSent() const { return renderer.notesSent.load(); }
     juce::String drumPluginName() const { return drumInstReady.load() ? drumInstDesc.name : juce::String(); }
     // Like renderOffline, but plays the song's drum plugin when it has one (the live drum plugin
     // pauses meanwhile). Any thread.
@@ -208,6 +216,8 @@ private:
     juce::PluginDescription drumInstDesc;
     juce::CriticalSection drumInstLock;      // the audio thread only try-locks it
     std::atomic<bool> drumInstReady { false }, drumAllOff { false };
+    std::atomic<int> drumTest { 0 };
+    juce::int64 drumTestAt = 0;
     juce::MidiBuffer drumMidi;
     juce::AudioBuffer<float> drumScratch;
 

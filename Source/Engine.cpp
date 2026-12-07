@@ -31,6 +31,7 @@ std::shared_ptr<Snapshot> buildSnapshot (const Project& p, double sr, const std:
     {
         s->drumPlugin = drumPluginReady;
         s->drumNotes = p.drumNotes;
+        s->drumChannel = juce::jlimit (1, 16, p.drumMidiChannel);
         if (! drumPluginReady) s->drumKit = Kits::get (Kits::defaultKit());   // stand-in while it loads (or if it's missing)
     }
     if (KitLibrary::find (p.drumKit) != nullptr)
@@ -108,9 +109,10 @@ void SongRenderer::addHit (const Snapshot& s, int lane, float vel, float barPos,
     // a little human variation, like the built-in kits
     const int velocity = juce::jlimit (1, 127, (int) std::lround (24.0f + vel * 96.0f) + rng.nextInt (11) - 5);
     const int at = chunkBase + offset;
-    midiOut->addEvent (juce::MidiMessage::noteOn (1, note, (juce::uint8) velocity), at);
+    midiOut->addEvent (juce::MidiMessage::noteOn (s.drumChannel, note, (juce::uint8) velocity), at);
+    notesSent.fetch_add (1);
     if (numNoteOffs < (int) noteOffs.size())
-        noteOffs[(size_t) numNoteOffs++] = { clock + at + (juce::int64) (s.sr * 0.12), note };
+        noteOffs[(size_t) numNoteOffs++] = { clock + at + (juce::int64) (s.sr * 0.12), note, s.drumChannel };
 }
 
 void SongRenderer::render (const Snapshot& s, Transport& t, float* L, float* R, int n, int muteTrack, bool clicks)
@@ -118,17 +120,22 @@ void SongRenderer::render (const Snapshot& s, Transport& t, float* L, float* R, 
     if (pendingAllOff && midiOut != nullptr)
     {
         pendingAllOff = false;
-        midiOut->addEvent (juce::MidiMessage::allNotesOff (1), 0);
+        for (int ch = 1; ch <= 16; ++ch) midiOut->addEvent (juce::MidiMessage::allNotesOff (ch), 0);
         numNoteOffs = 0;
     }
     renderBlock (s, t, L, R, n, muteTrack, clicks);
+    idle (n);
+}
+
+void SongRenderer::idle (int n)
+{
     // note-offs that fall in this block
     for (int i = 0; i < numNoteOffs;)
     {
         if (noteOffs[(size_t) i].at < clock + n)
         {
             if (midiOut != nullptr)
-                midiOut->addEvent (juce::MidiMessage::noteOff (1, noteOffs[(size_t) i].note), (int) std::max<juce::int64> (0, noteOffs[(size_t) i].at - clock));
+                midiOut->addEvent (juce::MidiMessage::noteOff (noteOffs[(size_t) i].channel, noteOffs[(size_t) i].note), (int) std::max<juce::int64> (0, noteOffs[(size_t) i].at - clock));
             noteOffs[(size_t) i] = noteOffs[(size_t) --numNoteOffs];
         }
         else ++i;
@@ -787,10 +794,28 @@ void AudioEngine::processChunk (const float* const* in, int numIn, float* const*
     // ---- drum instrument plugin (the renderer put the drum hits into drumMidi)
     if (drumInstReady.load())
     {
+        if (! playing.load()) { const juce::SpinLock::ScopedLockType tl (transportLock); renderer.idle (n); }
         const juce::CriticalSection::ScopedTryLockType dl (drumInstLock);
         if (dl.isLocked() && drumInst != nullptr)
         {
-            if (drumAllOff.exchange (false)) drumMidi.addEvent (juce::MidiMessage::allNotesOff (1), 0);
+            if (drumAllOff.exchange (false))
+                for (int ch = 1; ch <= 16; ++ch) drumMidi.addEvent (juce::MidiMessage::allNotesOff (ch), 0);
+            // TEST button: kick, then snare, then closed hi-hat, a quarter second apart
+            if (const int step = drumTest.load(); step > 0)
+            {
+                std::shared_ptr<Snapshot> s;
+                { const juce::SpinLock::ScopedLockType sl (snapLock); s = snap; }
+                const double sr = sampleRate.load();
+                if (step == 1) drumTestAt = 0;
+                if (s != nullptr && drumTestAt <= 0)
+                {
+                    const int lanes[] = { Lane::kick, Lane::snare, Lane::chh };
+                    renderer.audition (*s, lanes[step - 1]);
+                    drumTest.store (step < 3 ? step + 1 : 0);
+                    drumTestAt = (juce::int64) (sr * 0.25);
+                }
+                drumTestAt -= n;
+            }
             addPluginOutput (*drumInst, drumScratch, drumMidi, L, R, n, renderer.pluginGain);
         }
     }

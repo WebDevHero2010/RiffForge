@@ -993,13 +993,15 @@ int main (int argc, char** argv)
             const int heard = eng.getDrumPlugin() != nullptr ? notesHeard (eng.getDrumPlugin(), seen) : 0;
             CHECK (rendered && peakOf (b) > 0.1f && heard >= 8 && seen[36] && seen[38] && seen[42],
                    "drum plugin: exports play the drum plugin (" + juce::String (heard) + " notes)");
-            // custom note numbers
+            // custom note numbers and channel
             proj.drumNotes.kick = 24;
+            proj.drumMidiChannel = 10;
             juce::AudioBuffer<float> b2;
             eng.renderSong (proj, { proj.riffs[0].id }, -1, 48000, b2);
             juce::BigInteger seen2; notesHeard (eng.getDrumPlugin(), seen2);
             CHECK (seen2[24], "drum plugin: the note numbers can be changed");
             proj.drumNotes.kick = 36;
+            proj.drumMidiChannel = 1;
             // the drum volume of the riff applies, and muting the drums silences the plugin
             proj.riffs[0].drumMute = true;
             juce::AudioBuffer<float> b3;
@@ -1022,7 +1024,23 @@ int main (int argc, char** argv)
             }
             eng.stop();
             eng.audioDeviceStopped();
-            CHECK (pk > 0.05f, "drum plugin: plays live (peak " + juce::String (pk, 2) + ")");
+            CHECK (pk > 0.05f && eng.drumNotesSent() > 0, "drum plugin: plays live (peak " + juce::String (pk, 2) + ", " + juce::String (eng.drumNotesSent()) + " notes sent)");
+            // TEST SOUND plays through the plugin while stopped
+            {
+                FakeDevice dev2;
+                eng.audioDeviceAboutToStart (&dev2);
+                for (int blk = 0; blk < 40; ++blk) eng.audioDeviceIOCallbackWithContext (inBuf.getArrayOfReadPointers(), 2, outBuf.getArrayOfWritePointers(), 2, 256, {});
+                const int before = eng.drumNotesSent();
+                eng.testDrumPlugin();
+                float tp = 0;
+                for (int blk = 0; blk < 200; ++blk)
+                {
+                    eng.audioDeviceIOCallbackWithContext (inBuf.getArrayOfReadPointers(), 2, outBuf.getArrayOfWritePointers(), 2, 256, {});
+                    tp = juce::jmax (tp, outBuf.getMagnitude (0, 256));
+                }
+                eng.audioDeviceStopped();
+                CHECK (tp > 0.05f && eng.drumNotesSent() - before == 3, "drum plugin: TEST SOUND plays kick, snare and hi-hat while stopped");
+            }
 
             // saved with the song and loaded again (with its settings)
             eng.storePluginStates();

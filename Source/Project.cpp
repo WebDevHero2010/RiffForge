@@ -233,6 +233,7 @@ static juce::var projectToVar (const Project& p, const juce::StringArray* only)
         dn->setProperty ("kick", m.kick); dn->setProperty ("snare", m.snare); dn->setProperty ("hatClosed", m.hatClosed); dn->setProperty ("hatOpen", m.hatOpen);
         dn->setProperty ("ride", m.ride); dn->setProperty ("crash1", m.crash1); dn->setProperty ("crash2", m.crash2);
         dn->setProperty ("tomHigh", m.tomHigh); dn->setProperty ("tomMid", m.tomMid); dn->setProperty ("tomFloor", m.tomFloor);
+        dn->setProperty ("channel", p.drumMidiChannel);
         o->setProperty ("drumNotes", dn);
     }
     return o;
@@ -310,6 +311,7 @@ static void projectFromVar (Project& p, const juce::var& v)
         m.kick = note ("kick", m.kick); m.snare = note ("snare", m.snare); m.hatClosed = note ("hatClosed", m.hatClosed); m.hatOpen = note ("hatOpen", m.hatOpen);
         m.ride = note ("ride", m.ride); m.crash1 = note ("crash1", m.crash1); m.crash2 = note ("crash2", m.crash2);
         m.tomHigh = note ("tomHigh", m.tomHigh); m.tomMid = note ("tomMid", m.tomMid); m.tomFloor = note ("tomFloor", m.tomFloor);
+        p.drumMidiChannel = juce::jlimit (1, 16, (int) dn.getProperty ("channel", 1));
     }
     p.normalise();
 }
