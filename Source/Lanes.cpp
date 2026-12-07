@@ -54,18 +54,18 @@ struct DrumRow : RowBase
         name.setFont (juce::FontOptions (14.0f, juce::Font::bold));
         name.setColour (juce::Label::textColourId, Theme::muted);
         miniButton (m, "M", "Mute drums"); miniButton (so, "S", "Solo drums");
-        m.setToggleState (st.project.drumMute, juce::dontSendNotification);
-        so.setToggleState (st.project.drumSolo, juce::dontSendNotification);
+        m.setToggleState (st.riff().drumMute, juce::dontSendNotification);
+        so.setToggleState (st.riff().drumSolo, juce::dontSendNotification);
         m.getProperties().set ("onColour", (juce::int64) Theme::mute.getARGB());
-        m.onClick = [this] { st.project.drumMute = ! st.project.drumMute; st.changed (R_EDITOR); };
-        so.onClick = [this] { st.project.drumSolo = ! st.project.drumSolo; st.changed (R_EDITOR); };
+        m.onClick = [this] { auto& r = st.riff(); r.drumMute = ! r.drumMute; st.changed (R_EDITOR); };
+        so.onClick = [this] { auto& r = st.riff(); r.drumSolo = ! r.drumSolo; st.changed (R_EDITOR); };
         vol.setSliderStyle (juce::Slider::LinearHorizontal);
         vol.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
         vol.setRange (0, 1.2, 0.01);
-        vol.setValue (st.project.drumVolume, juce::dontSendNotification);
+        vol.setValue (st.riff().drumVolume, juce::dontSendNotification);
         vol.setDoubleClickReturnValue (true, 0.8);
-        vol.setTooltip ("Drum volume");
-        vol.onValueChange = [this] { st.project.drumVolume = (float) vol.getValue(); st.changed (0); };
+        vol.setTooltip ("Drum volume in this riff");
+        vol.onValueChange = [this] { st.riff().drumVolume = (float) vol.getValue(); st.changed (0); };
         styleLbl.setText (st.riff().drums.enabled ? st.riff().drums.style : "off", juce::dontSendNotification);
         styleLbl.setColour (juce::Label::textColourId, Theme::muted);
         styleLbl.setFont (juce::FontOptions (12.0f));
@@ -108,6 +108,7 @@ struct TrackRow : RowBase
     TrackRow (AppState& s, LanesComponent& o, int i) : RowBase (s), owner (o), index (i)
     {
         auto& t = st.project.tracks[(size_t) i];
+        const auto& mx = st.riff().mix[(size_t) i];          // this riff's volume, pan, mute and solo
         accent = Theme::trackColour (i);
         takeId = st.riff().takes[(size_t) i];
         if (st.armed == i) tint = Theme::rec.withAlpha (0.05f);
@@ -127,19 +128,19 @@ struct TrackRow : RowBase
         name.onFocusLost = name.onReturnKey = [this] { st.project.tracks[(size_t) index].name = name.getText(); st.changed (0, false); };
         miniButton (m, "M", "Mute"); miniButton (so, "S", "Solo");
         m.getProperties().set ("onColour", (juce::int64) Theme::mute.getARGB());
-        m.setToggleState (t.mute, juce::dontSendNotification);
-        so.setToggleState (t.solo, juce::dontSendNotification);
-        m.onClick = [this] { auto& x = st.project.tracks[(size_t) index]; x.mute = ! x.mute; st.changed (R_EDITOR); };
-        so.onClick = [this] { auto& x = st.project.tracks[(size_t) index]; x.solo = ! x.solo; st.changed (R_EDITOR); };
+        m.setToggleState (mx.mute, juce::dontSendNotification);
+        so.setToggleState (mx.solo, juce::dontSendNotification);
+        m.onClick = [this] { auto& x = st.riff().mix[(size_t) index]; x.mute = ! x.mute; st.changed (R_EDITOR); };
+        so.onClick = [this] { auto& x = st.riff().mix[(size_t) index]; x.solo = ! x.solo; st.changed (R_EDITOR); };
         for (auto* sl : { &vol, &pan })
         {
             sl->setSliderStyle (juce::Slider::LinearHorizontal);
             sl->setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
         }
-        vol.setRange (0, 1.2, 0.01); vol.setValue (t.volume, juce::dontSendNotification); vol.setDoubleClickReturnValue (true, 0.8); vol.setTooltip ("Volume");
-        pan.setRange (-1, 1, 0.05); pan.setValue (t.pan, juce::dontSendNotification); pan.setDoubleClickReturnValue (true, 0); pan.setTooltip ("Pan (double-click to centre)");
-        vol.onValueChange = [this] { st.project.tracks[(size_t) index].volume = (float) vol.getValue(); st.changed (0); };
-        pan.onValueChange = [this] { st.project.tracks[(size_t) index].pan = (float) pan.getValue(); st.changed (0); };
+        vol.setRange (0, 1.2, 0.01); vol.setValue (mx.volume, juce::dontSendNotification); vol.setDoubleClickReturnValue (true, 0.8); vol.setTooltip ("Volume in this riff");
+        pan.setRange (-1, 1, 0.05); pan.setValue (mx.pan, juce::dontSendNotification); pan.setDoubleClickReturnValue (true, 0); pan.setTooltip ("Pan in this riff (double-click to centre)");
+        vol.onValueChange = [this] { st.riff().mix[(size_t) index].volume = (float) vol.getValue(); st.changed (0); };
+        pan.onValueChange = [this] { st.riff().mix[(size_t) index].pan = (float) pan.getValue(); st.changed (0); };
         miniButton (del, "X", "Delete this layer (or select it and press Delete)");
         del.onClick = [this] { st.deleteLayer (index); };
         clear.setButtonText ("Clear"); clear.getProperties().set ("ghost", true);
@@ -167,8 +168,9 @@ struct TrackRow : RowBase
         panL.setText ("L", juce::dontSendNotification); panR.setText ("R", juce::dontSendNotification);
         for (auto* c : std::initializer_list<juce::Component*> { &arm, &name, &m, &so, &vol, &panL, &pan, &panR, &del }) addAndMakeVisible (c);
         addChildComponent (clear);
-        const bool anySolo = std::any_of (st.project.tracks.begin(), st.project.tracks.end(), [] (auto& x) { return x.solo; });
-        dim = t.mute || (anySolo && ! t.solo);
+        const auto& rm = st.riff().mix;
+        const bool anySolo = st.riff().drumSolo || std::any_of (rm.begin(), rm.end(), [] (auto& x) { return x.solo; });
+        dim = mx.mute || (anySolo && ! mx.solo);
     }
     void resized() override
     {

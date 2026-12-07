@@ -22,37 +22,44 @@ static std::shared_ptr<const juce::AudioBuffer<float>> resampleTake (const Take&
 }
 
 std::shared_ptr<Snapshot> buildSnapshot (const Project& p, double sr, const std::vector<juce::String>& segs, int only, ResampleCache* cache,
-                                         std::shared_ptr<SfzKitPlayer> player)
+                                         std::shared_ptr<SfzKitPlayer> player, bool drumPluginReady)
 {
     auto s = std::make_shared<Snapshot>();
     s->sr = sr; s->metronome = p.metronome;
     s->drumKit = Kits::get (p.drumKit);
+    if (p.drumKit == Kits::pluginKit)
+    {
+        s->drumPlugin = drumPluginReady;
+        s->drumNotes = p.drumNotes;
+        if (! drumPluginReady) s->drumKit = Kits::get (Kits::defaultKit());   // stand-in while it loads (or if it's missing)
+    }
     if (KitLibrary::find (p.drumKit) != nullptr)
     {
         if (player != nullptr && player->isLoaded() && player->getKitId() == p.drumKit) s->sfzKit = player;
         else s->drumKit = Kits::get (Kits::defaultKit());       // stand-in until the kit is loaded (or if it isn't installed)
     }
-    bool anySolo = false;
-    for (auto& t : p.tracks) anySolo |= t.solo;
     const int nt = p.numTracks();
-    s->gainL.assign ((size_t) nt, 0.0f); s->gainR.assign ((size_t) nt, 0.0f);
-    for (int i = 0; i < nt; ++i)
-    {
-        const auto& t = p.tracks[(size_t) i];
-        float g = (t.mute || (anySolo && ! t.solo)) ? 0.0f : t.volume;
-        if (only >= 0) g = (i == only) ? t.volume : 0.0f;
-        if (only == -2) g = 0.0f;
-        s->gainL[(size_t) i] = g * juce::jmin (1.0f, 1.0f - t.pan);
-        s->gainR[(size_t) i] = g * juce::jmin (1.0f, 1.0f + t.pan);
-    }
-    s->drumGain = only == -1 ? ((p.drumMute || (anySolo && ! p.drumSolo)) ? 0.0f : p.drumVolume)
-                : only == -2 ? p.drumVolume : 0.0f;
-
     for (auto& r : p.riffs)
     {
         RiffSnap rs;
         rs.id = r.id; rs.bars = r.bars; rs.bpm = r.bpm; rs.beatsPerBar = r.beatsPerBar; rs.drums = r.drums;
         rs.length = (int) std::llround (p.riffSeconds (r) * sr);
+        rs.rack = r.rack;
+        // this riff's mix: solo only counts within the riff
+        bool anySolo = r.drumSolo;
+        for (auto& m : r.mix) anySolo |= m.solo;
+        rs.gainL.assign ((size_t) nt, 0.0f); rs.gainR.assign ((size_t) nt, 0.0f);
+        for (int i = 0; i < nt && i < (int) r.mix.size(); ++i)
+        {
+            const auto& m = r.mix[(size_t) i];
+            float g = (m.mute || (anySolo && ! m.solo)) ? 0.0f : m.volume;
+            if (only >= 0) g = (i == only) ? m.volume : 0.0f;
+            if (only == -2) g = 0.0f;
+            rs.gainL[(size_t) i] = g * juce::jmin (1.0f, 1.0f - m.pan);
+            rs.gainR[(size_t) i] = g * juce::jmin (1.0f, 1.0f + m.pan);
+        }
+        rs.drumGain = only == -1 ? ((r.drumMute || (anySolo && ! r.drumSolo)) ? 0.0f : r.drumVolume)
+                    : only == -2 ? r.drumVolume : 0.0f;
         rs.takes.resize ((size_t) nt);
         for (int i = 0; i < nt && i < (int) r.takes.size(); ++i)
         {
@@ -78,7 +85,58 @@ std::shared_ptr<Snapshot> buildSnapshot (const Project& p, double sr, const std:
 }
 
 // ============================================================ renderer
+void SongRenderer::allNotesOff() { pendingAllOff = true; }
+
+void SongRenderer::addHit (const Snapshot& s, int lane, float vel, float barPos, int offset)
+{
+    if (midiOut == nullptr) return;
+    const auto& m = s.drumNotes;
+    int note = -1;
+    switch (lane)
+    {
+        case Lane::kick:  note = m.kick; break;
+        case Lane::snare: note = m.snare; break;
+        case Lane::chh:   note = m.hatClosed; break;
+        case Lane::ohh:   note = m.hatOpen; break;
+        case Lane::ride:  note = m.ride; break;
+        case Lane::crash: note = (hits & 1) ? m.crash2 : m.crash1; break;
+        case Lane::tom:   note = barPos < 0.5f ? m.tomHigh : barPos < 0.9f ? m.tomMid : m.tomFloor; break;
+        default: break;
+    }
+    ++hits;
+    if (note < 0 || note > 127) return;
+    // a little human variation, like the built-in kits
+    const int velocity = juce::jlimit (1, 127, (int) std::lround (24.0f + vel * 96.0f) + rng.nextInt (11) - 5);
+    const int at = chunkBase + offset;
+    midiOut->addEvent (juce::MidiMessage::noteOn (1, note, (juce::uint8) velocity), at);
+    if (numNoteOffs < (int) noteOffs.size())
+        noteOffs[(size_t) numNoteOffs++] = { clock + at + (juce::int64) (s.sr * 0.12), note };
+}
+
 void SongRenderer::render (const Snapshot& s, Transport& t, float* L, float* R, int n, int muteTrack, bool clicks)
+{
+    if (pendingAllOff && midiOut != nullptr)
+    {
+        pendingAllOff = false;
+        midiOut->addEvent (juce::MidiMessage::allNotesOff (1), 0);
+        numNoteOffs = 0;
+    }
+    renderBlock (s, t, L, R, n, muteTrack, clicks);
+    // note-offs that fall in this block
+    for (int i = 0; i < numNoteOffs;)
+    {
+        if (noteOffs[(size_t) i].at < clock + n)
+        {
+            if (midiOut != nullptr)
+                midiOut->addEvent (juce::MidiMessage::noteOff (1, noteOffs[(size_t) i].note), (int) std::max<juce::int64> (0, noteOffs[(size_t) i].at - clock));
+            noteOffs[(size_t) i] = noteOffs[(size_t) --numNoteOffs];
+        }
+        else ++i;
+    }
+    clock += n;
+}
+
+void SongRenderer::renderBlock (const Snapshot& s, Transport& t, float* L, float* R, int n, int muteTrack, bool clicks)
 {
     int done = 0;
     while (done < n)
@@ -96,15 +154,20 @@ void SongRenderer::render (const Snapshot& s, Transport& t, float* L, float* R, 
                 if (bt >= el + chunk) break;
                 if (bt < el) continue;
                 const int off = (int) (bt - el);
-                drums.render (L + done + cursor, R + done + cursor, off - cursor, s.drumGain, clickGain);
+                drums.render (L + done + cursor, R + done + cursor, off - cursor, cr.drumGain, clickGain);
                 cursor = off;
                 drums.click (b % cr.beatsPerBar == 0);
             }
-            drums.render (L + done + cursor, R + done + cursor, chunk - cursor, s.drumGain, clickGain);
+            drums.render (L + done + cursor, R + done + cursor, chunk - cursor, cr.drumGain, clickGain);
             t.preroll -= chunk; done += chunk;
             continue;
         }
-        if (t.ended) { drums.render (L + done, R + done, n - done, s.drumGain, clickGain); return; }
+        if (t.ended)
+        {   // let the last hits ring out
+            const int last = t.prevRiff >= 0 && t.prevRiff < (int) s.riffs.size() ? t.prevRiff : juce::jlimit (0, juce::jmax (0, (int) s.riffs.size() - 1), t.loopRiff);
+            drums.render (L + done, R + done, n - done, s.riffs.empty() ? 0.0f : s.riffs[(size_t) last].drumGain, clickGain);
+            return;
+        }
         if (t.curRiff < 0)
         {
             int idx = -1;
@@ -116,6 +179,8 @@ void SongRenderer::render (const Snapshot& s, Transport& t, float* L, float* R, 
         }
         const auto& r = s.riffs[(size_t) t.curRiff];
         const int chunk = (int) std::min<juce::int64> (n - done, r.length - t.pos);
+        chunkBase = done;
+        pluginGain = r.drumGain;
         renderSegmentChunk (s, t, r, L + done, R + done, chunk, muteTrack, clicks);
         t.pos += chunk; done += chunk;
         if (t.pos >= r.length) { t.prevRiff = t.curRiff; t.curRiff = -1; ++t.segIndex; t.pos = 0; }
@@ -125,11 +190,11 @@ void SongRenderer::render (const Snapshot& s, Transport& t, float* L, float* R, 
 void SongRenderer::renderSegmentChunk (const Snapshot& s, Transport& t, const RiffSnap& r, float* L, float* R, int n, int muteTrack, bool clicks)
 {
     // recorded tracks
-    for (int i = 0; i < (int) r.takes.size() && i < (int) s.gainL.size(); ++i)
+    for (int i = 0; i < (int) r.takes.size() && i < (int) r.gainL.size(); ++i)
     {
         const auto& take = r.takes[(size_t) i];
         if (! take || i == muteTrack) continue;
-        const float gl = s.gainL[(size_t) i], gr = s.gainR[(size_t) i];
+        const float gl = r.gainL[(size_t) i], gr = r.gainR[(size_t) i];
         if (gl == 0 && gr == 0) continue;
         const int m = (int) std::min<juce::int64> (n, take->getNumSamples() - t.pos);
         if (m <= 0) continue;
@@ -143,7 +208,7 @@ void SongRenderer::renderSegmentChunk (const Snapshot& s, Transport& t, const Ri
     const int steps = r.beatsPerBar * 4;
     const double stepDur = s.sr * 60.0 / r.bpm / 4.0;
     const auto& d = r.drums;
-    if (d.enabled && s.drumGain > 0 && d.steps() == steps)
+    if (d.enabled && r.drumGain > 0 && d.steps() == steps)
     {
         const juce::int64 total = (juce::int64) steps * r.bars;
         const juce::int64 k0 = std::max<juce::int64> (0, (juce::int64) std::floor ((t.pos - stepDur) / stepDur));
@@ -184,14 +249,31 @@ void SongRenderer::renderSegmentChunk (const Snapshot& s, Transport& t, const Ri
     int cursor = 0;
     for (int e = 0; e < ne; ++e)
     {
-        if (ev[e].off > cursor) { drums.render (L + cursor, R + cursor, ev[e].off - cursor, s.drumGain, clickGain); cursor = ev[e].off; }
+        if (ev[e].off > cursor) { drums.render (L + cursor, R + cursor, ev[e].off - cursor, r.drumGain, clickGain); cursor = ev[e].off; }
         if (ev[e].lane < 0) drums.click (ev[e].vel > 0.5f);
+        else if (s.drumPlugin) addHit (s, ev[e].lane, ev[e].vel, ev[e].barPos, ev[e].off);
         else drums.trigger (ev[e].lane, ev[e].vel, ev[e].barPos);
     }
-    drums.render (L + cursor, R + cursor, n - cursor, s.drumGain, clickGain);
+    drums.render (L + cursor, R + cursor, n - cursor, r.drumGain, clickGain);
 }
 
-bool renderOffline (const Project& p, const std::vector<juce::String>& segs, int only, double sr, juce::AudioBuffer<float>& out)
+// Runs an instrument plugin for a block and adds its first two outputs into L/R.
+static void addPluginOutput (juce::AudioPluginInstance& plugin, juce::AudioBuffer<float>& scratch, juce::MidiBuffer& midi,
+                             float* L, float* R, int n, float gain)
+{
+    const int chans = juce::jmax (2, plugin.getTotalNumInputChannels(), plugin.getTotalNumOutputChannels());
+    if (scratch.getNumChannels() < chans || scratch.getNumSamples() < n) scratch.setSize (chans, juce::jmax (n, scratch.getNumSamples()), false, false, true);
+    juce::AudioBuffer<float> view (scratch.getArrayOfWritePointers(), chans, n);
+    view.clear();
+    plugin.processBlock (view, midi);
+    const int outs = plugin.getTotalNumOutputChannels();
+    if (outs <= 0 || gain <= 0.0f) return;
+    juce::FloatVectorOperations::addWithMultiply (L, view.getReadPointer (0), gain, n);
+    juce::FloatVectorOperations::addWithMultiply (R, view.getReadPointer (outs > 1 ? 1 : 0), gain, n);
+}
+
+bool renderOffline (const Project& p, const std::vector<juce::String>& segs, int only, double sr, juce::AudioBuffer<float>& out,
+                    juce::AudioPluginInstance* drumPlugin)
 {
     // A downloaded kit gets its own player for the render (the live one belongs to the audio thread).
     std::shared_ptr<SfzKitPlayer> player;
@@ -207,18 +289,26 @@ bool renderOffline (const Project& p, const std::vector<juce::String>& segs, int
         }
         else player.reset();
     }
-    auto s = buildSnapshot (p, sr, segs, only, nullptr, player);
+    auto s = buildSnapshot (p, sr, segs, only, nullptr, player, drumPlugin != nullptr);
     if (s->song.empty()) return false;
     juce::int64 total = (juce::int64) (2.0 * sr);
     for (int idx : s->song) total += s->riffs[(size_t) idx].length;
     out.setSize (2, (int) total);
     out.clear();
     SongRenderer r; r.prepare (sr);
+    juce::MidiBuffer midi;
+    juce::AudioBuffer<float> scratch;
+    const bool usePlugin = s->drumPlugin && drumPlugin != nullptr;
+    if (usePlugin) { r.midiOut = &midi; drumPlugin->reset(); }
     Transport t; t.mode = PlayMode::song;
     for (juce::int64 done = 0; done < total;)
     {
         const int n = (int) std::min<juce::int64> (4096, total - done);
-        r.render (*s, t, out.getWritePointer (0, (int) done), out.getWritePointer (1, (int) done), n);
+        auto* L = out.getWritePointer (0, (int) done);
+        auto* R = out.getWritePointer (1, (int) done);
+        midi.clear();
+        r.render (*s, t, L, R, n);
+        if (usePlugin) addPluginOutput (*drumPlugin, scratch, midi, L, R, n, r.pluginGain);
         done += n;
     }
     if (only == -1)
@@ -242,6 +332,8 @@ AudioEngine::AudioEngine()
     formatManager.addDefaultFormats();
     graph = std::make_unique<Graph>();
     graph->setPlayConfigDetails (2, 2, 48000.0, 512);
+    renderer.midiOut = &drumMidi;
+    drumMidi.ensureSize (8192);
     inNode = graph->addNode (std::make_unique<Graph::AudioGraphIOProcessor> (Graph::AudioGraphIOProcessor::audioInputNode));
     outNode = graph->addNode (std::make_unique<Graph::AudioGraphIOProcessor> (Graph::AudioGraphIOProcessor::audioOutputNode));
     auto rp = std::make_unique<AmpRackProcessor>();
@@ -293,6 +385,7 @@ void AudioEngine::shutdown()
     }
     deviceManager.closeAudioDevice();
     slots.clear();
+    { const juce::CriticalSection::ScopedLockType dl (drumInstLock); drumInstReady.store (false); drumInst = nullptr; }
     graph = nullptr;
 }
 
@@ -302,7 +395,8 @@ void AudioEngine::setProject (Project* p)
     stop();
     project = p;
     resampleCache.clear();
-    rackProc->setSettings (p->rack);
+    rackRiffId = p->riffs.empty() ? juce::String() : p->riffs.front().id;
+    applyRackFor (rackRiffId, true);
     rackProc->setTempo (p->riffs.empty() ? p->bpm : p->riffs.front().bpm);
     projectChanged();
 }
@@ -368,13 +462,30 @@ void AudioEngine::releaseKit (const juce::String& id)
     }
 }
 
-void AudioEngine::rackChanged() { if (project) rackProc->setSettings (project->rack); }
+void AudioEngine::applyRackFor (const juce::String& riffId, bool force)
+{
+    if (project == nullptr || (! force && riffId == appliedRackRiff)) return;
+    if (auto* r = project->findRiff (riffId)) { rackProc->setSettings (r->rack); appliedRackRiff = riffId; }
+}
+
+void AudioEngine::setRackRiff (const juce::String& riffId)
+{
+    rackRiffId = riffId;
+    if (! playing.load()) applyRackFor (riffId, false);
+}
+
+void AudioEngine::rackChanged()
+{
+    // edits apply straight away, even mid-song (you hear the knob you're turning)
+    applyRackFor (rackRiffId, true);
+    projectChanged();     // so the riff keeps its new tone when playback comes back round to it
+}
 
 void AudioEngine::projectChanged()
 {
     if (! project) return;
     updateKitPlayer();
-    auto ns = buildSnapshot (*project, sampleRate.load(), project->songSegments(), -1, &resampleCache, livePlayer);
+    auto ns = buildSnapshot (*project, sampleRate.load(), project->songSegments(), -1, &resampleCache, livePlayer, drumInstReady.load());
     std::shared_ptr<Snapshot> old;
     { const juce::SpinLock::ScopedLockType sl (snapLock); old = snap; snap = ns; }
     {
@@ -388,6 +499,7 @@ void AudioEngine::projectChanged()
         }
         transport.prevRiff = remap (transport.prevRiff);
         transport.loopRiff = juce::jmax (0, ns->indexOf (loopRiffId));
+        rackRiffIdx = -1;      // re-apply the playing riff's tone (it may have just changed)
     }
     if (old) graveyard.push_back (old);
 }
@@ -404,6 +516,7 @@ bool AudioEngine::play (PlayMode m, const juce::String& riffId, int startSegment
     {
         const juce::SpinLock::ScopedLockType tl (transportLock);
         transport = Transport();
+        rackRiffIdx = -1;
         transport.mode = m;
         transport.loopRiff = juce::jmax (0, s->indexOf (riffId));
         transport.segIndex = startSegment;
@@ -424,7 +537,9 @@ void AudioEngine::stop()
         recActive.store (false);
         recDone.store (false);
         transport = Transport();
+        rackRiffIdx = -1;
     }
+    drumAllOff.store (true);          // the drum plugin lets go of anything still sounding
     if (was && onTransportChanged) onTransportChanged();
 }
 
@@ -458,6 +573,7 @@ bool AudioEngine::record (int track, const juce::String& riffId, juce::String& e
     {
         const juce::SpinLock::ScopedLockType tl (transportLock);
         transport = Transport();
+        rackRiffIdx = -1;
         transport.mode = PlayMode::recordOnce;
         transport.loopRiff = idx;
         transport.preroll = transport.prerollTotal = preroll;
@@ -529,6 +645,10 @@ void AudioEngine::timerCallback()
             }
     }
     if (transportEnded.exchange (false) && onTransportChanged) onTransportChanged();
+    // While playing, the audio thread switches the tone at each riff; once stopped, go back to
+    // the tone of the riff on screen.
+    if (project != nullptr && ! playing.load() && rackFollowsPlayback.exchange (false))
+        applyRackFor (rackRiffId, true);
     graveyard.erase (std::remove_if (graveyard.begin(), graveyard.end(), [] (auto& p) { return p.use_count() == 1; }), graveyard.end());
 }
 
@@ -541,6 +661,10 @@ void AudioEngine::audioDeviceAboutToStart (juce::AudioIODevice* dev)
     graph->prepareToPlay (sr, maxBlock);
     renderer.prepare (sr);
     if (livePlayer != nullptr) livePlayer->prepare (sr, maxBlock);
+    {
+        const juce::CriticalSection::ScopedLockType dl (drumInstLock);
+        if (drumInst != nullptr) drumInst->prepareToPlay (sr, maxBlock);
+    }
     limiter.prepare ({ sr, (juce::uint32) maxBlock, 2 });
     limiter.setThreshold (-1.0f); limiter.setRelease (100.0f);
     deviceLatency.store (dev->getInputLatencyInSamples() + dev->getOutputLatencyInSamples());
@@ -622,6 +746,7 @@ void AudioEngine::processChunk (const float* const* in, int numIn, float* const*
     graph->processBlock (view, midi);
 
     // ---- mix
+    drumMidi.clear();
     float* L = mix.getWritePointer (0);
     float* R = mix.getWritePointer (1);
     juce::FloatVectorOperations::clear (L, n);
@@ -652,8 +777,21 @@ void AudioEngine::processChunk (const float* const* in, int numIn, float* const*
                 const int cur = transport.curRiff >= 0 ? transport.curRiff : transport.prevRiff;
                 if (cur >= 0 && cur < (int) s->riffs.size() && s->riffs[(size_t) cur].bpm != rackTempo)
                 { rackTempo = s->riffs[(size_t) cur].bpm; rackProc->setTempo (rackTempo); }
+                // ...and so does the guitar's tone (RIFF EFFECTS are per riff)
+                if (cur >= 0 && cur < (int) s->riffs.size() && cur != rackRiffIdx)
+                { rackRiffIdx = cur; rackProc->setSettings (s->riffs[(size_t) cur].rack); rackFollowsPlayback.store (true); }
                 if (transport.ended && transport.mode != PlayMode::recordOnce) { playing.store (false); transportEnded.store (true); }
             }
+        }
+    }
+    // ---- drum instrument plugin (the renderer put the drum hits into drumMidi)
+    if (drumInstReady.load())
+    {
+        const juce::CriticalSection::ScopedTryLockType dl (drumInstLock);
+        if (dl.isLocked() && drumInst != nullptr)
+        {
+            if (drumAllOff.exchange (false)) drumMidi.addEvent (juce::MidiMessage::allNotesOff (1), 0);
+            addPluginOutput (*drumInst, drumScratch, drumMidi, L, R, n, renderer.pluginGain);
         }
     }
     if (masterMute.load()) { juce::FloatVectorOperations::clear (L, n); juce::FloatVectorOperations::clear (R, n); }
@@ -765,6 +903,12 @@ void AudioEngine::setPluginBypassed (int i, bool b)
 void AudioEngine::storePluginStates()
 {
     if (! project) return;
+    if (drumInst != nullptr && project->drumKit == Kits::pluginKit)
+    {
+        juce::MemoryBlock mb;
+        drumInst->getStateInformation (mb);
+        project->drumPlugin.stateBase64 = mb.toBase64Encoding();
+    }
     project->plugins.clear();
     for (auto& s : slots)
     {
@@ -794,7 +938,7 @@ void AudioEngine::restoreNext (std::shared_ptr<std::vector<PluginSlotState>> lis
     if (idx >= list->size())
     {
         if (onPluginsChanged) onPluginsChanged();
-        if (done) done (*missing);
+        restoreDrumPlugin (missing, done);
         return;
     }
     const auto st = (*list)[idx];
@@ -816,4 +960,88 @@ void AudioEngine::restoreNext (std::shared_ptr<std::vector<PluginSlotState>> lis
             else missing->add (st.name);
             restoreNext (list, idx + 1, missing, done);
         });
+}
+
+// ---------------------------------------------------------------- drum instrument plugin
+void AudioEngine::setDrumPlugin (const juce::PluginDescription& desc, const juce::String& stateBase64, std::function<void (juce::String)> done)
+{
+    std::weak_ptr<bool> alive = aliveToken;
+    formatManager.createPluginInstanceAsync (desc, sampleRate.load(), maxBlock,
+        [this, alive, desc, stateBase64, done] (std::unique_ptr<juce::AudioPluginInstance> inst, const juce::String& err)
+        {
+            if (alive.expired()) return;
+            if (! inst) { if (done) done (err.isNotEmpty() ? err : "Couldn't load " + desc.name); return; }
+            // stereo out if it offers it; no audio input needed
+            auto layout = inst->getBusesLayout();
+            if (! layout.outputBuses.isEmpty())
+            {
+                auto l2 = layout;
+                l2.outputBuses.getReference (0) = juce::AudioChannelSet::stereo();
+                for (auto& b : l2.inputBuses) b = juce::AudioChannelSet::disabled();
+                if (inst->checkBusesLayoutSupported (l2)) inst->setBusesLayout (l2);
+            }
+            juce::MemoryBlock mb;
+            if (stateBase64.isNotEmpty() && mb.fromBase64Encoding (stateBase64) && mb.getSize() > 0)
+                inst->setStateInformation (mb.getData(), (int) mb.getSize());
+            inst->prepareToPlay (sampleRate.load(), maxBlock);
+            const int chans = juce::jmax (2, inst->getTotalNumInputChannels(), inst->getTotalNumOutputChannels());
+            std::unique_ptr<juce::AudioPluginInstance> old;
+            {
+                const juce::CriticalSection::ScopedLockType dl (drumInstLock);
+                old = std::move (drumInst);
+                drumInst = std::move (inst);
+                drumInstDesc = desc;
+                drumScratch.setSize (chans, juce::jmax (maxBlock, 8192));
+                drumMidi.ensureSize (8192);
+                drumInstReady.store (true);
+            }
+            if (old) old->releaseResources();
+            projectChanged();
+            if (done) done ({});
+        });
+}
+
+void AudioEngine::clearDrumPlugin()
+{
+    std::unique_ptr<juce::AudioPluginInstance> old;
+    {
+        const juce::CriticalSection::ScopedLockType dl (drumInstLock);
+        drumInstReady.store (false);
+        old = std::move (drumInst);
+        drumInstDesc = {};
+    }
+    if (old) old->releaseResources();
+    projectChanged();
+}
+
+void AudioEngine::restoreDrumPlugin (std::shared_ptr<juce::StringArray> missing, std::function<void (juce::StringArray)> done)
+{
+    const auto st = project != nullptr ? project->drumPlugin : PluginSlotState();
+    juce::PluginDescription d;
+    auto xml = juce::parseXML (st.descriptionXml);
+    if (st.descriptionXml.isEmpty() || xml == nullptr || ! d.loadFromXml (*xml))
+    {
+        if (drumInst != nullptr) clearDrumPlugin();
+        if (done) done (*missing);
+        return;
+    }
+    setDrumPlugin (d, st.stateBase64, [this, missing, done, name = st.name] (juce::String err)
+    {
+        if (err.isNotEmpty()) { missing->add (name + " (drums)"); if (drumInst != nullptr) clearDrumPlugin(); }
+        if (done) done (*missing);
+    });
+}
+
+bool AudioEngine::renderSong (const Project& p, const std::vector<juce::String>& segs, int only, double sr, juce::AudioBuffer<float>& out)
+{
+    if (p.drumKit != Kits::pluginKit || ! drumInstReady.load()) return renderOffline (p, segs, only, sr, out);
+    const juce::CriticalSection::ScopedLockType dl (drumInstLock);      // live playback of the drum plugin pauses
+    if (drumInst == nullptr) return renderOffline (p, segs, only, sr, out);
+    drumInst->setNonRealtime (true);
+    drumInst->prepareToPlay (sr, 4096);
+    const bool ok = renderOffline (p, segs, only, sr, out, drumInst.get());
+    drumInst->setNonRealtime (false);
+    drumInst->prepareToPlay (sampleRate.load(), maxBlock);
+    drumInst->reset();
+    return ok;
 }

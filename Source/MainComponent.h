@@ -141,7 +141,7 @@ private:
     std::unique_ptr<TunerPanel> tunerPanel;
     std::unique_ptr<SetupPanel> setupPanel;
     juce::Slider laneScroll;
-    juce::TextButton bDeleteAll { "DELETE ALL" }, bUnsoloAll { "UNSOLO ALL" };
+    juce::TextButton bDeleteAll { "DELETE ALL" }, bUnsoloAll { "UNSOLO ALL" }, bMixToAll { "MIX TO ALL RIFFS" };
 
     // ---- INPUT / MONITOR strip
     juce::TextButton bInput { "INPUT" };
@@ -176,6 +176,7 @@ private:
     void showUpdateWindow (const Update::Release* found);
 public:
     void showKitManager();
+    void chooseDrumPlugin();
     std::unique_ptr<juce::Component> kitManagerForTesting();
 private:
     juce::Component::SafePointer<juce::DialogWindow> kitWindow;

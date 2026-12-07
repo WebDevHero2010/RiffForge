@@ -4,6 +4,7 @@
 
 #include "MainComponent.h"
 #include "KitManager.h"
+#include "PluginScanner.h"
 #include "Drums.h"
 #include "MicAccess.h"
 #include "StartScreen.h"
@@ -272,8 +273,22 @@ MainComponent::MainComponent (AudioEngine& e, juce::ApplicationProperties& props
     lanesView.setScrollBarsShown (true, false);
     ampPanel = std::make_unique<AmpPanel> (st);
     pluginPanel = std::make_unique<PluginPanel> (st);
+    // plugins are examined in a separate scanner process, so one that crashes can't take RiffForge down
+    engine.knownPlugins.setCustomScanner (PluginScan::makeOutOfProcessScanner (juce::File::getSpecialLocation (juce::File::currentExecutableFile)));
     drumPanel = std::make_unique<DrumPanel> (st);
     drumPanel->onMoreKits = [this] { showKitManager(); };
+    drumPanel->onChooseDrumPlugin = [this] { chooseDrumPlugin(); };
+    drumPanel->onOpenDrumPlugin = [this]
+    {
+        if (auto* p = engine.getDrumPlugin()) pluginPanel->openProcessorEditor (p);
+        else st.say (st.project.drumPlugin.name + " isn't loaded on this computer");
+    };
+    drumPanel->onDrumPluginOff = [this]
+    {   // another kit was picked: unload the plugin (big samplers hold a lot of memory)
+        if (auto* p = engine.getDrumPlugin()) pluginPanel->closeEditorFor (p);
+        engine.clearDrumPlugin();
+        st.project.drumPlugin = {};
+    };
     engine.onKitMessage = [this] (const juce::String& m) { st.say (m); };
     for (auto& k : KitLibrary::catalogue()) kitStates[k.id] = KitLibrary::get().status (k.id).state;
     kitWatcher.fn = [this]
@@ -339,7 +354,26 @@ MainComponent::MainComponent (AudioEngine& e, juce::ApplicationProperties& props
         lanesView.setViewPosition (0, (int) std::lround (laneScroll.getValue() * maxY));
     };
     bDeleteAll.setTooltip ("Clear every recorded track in this riff");
-    bUnsoloAll.setTooltip ("Turn off solo on every track");
+    bUnsoloAll.setTooltip ("Turn off solo on every layer, in every riff");
+    bMixToAll.setTooltip ("Give every riff this riff's layer volumes, pans, mutes and solos (and its drum lane settings)");
+    bMixToAll.onClick = [this]
+    {
+        const auto& src = st.riff();
+        std::vector<std::pair<juce::String, Riff>> before;
+        for (auto& r : st.project.riffs) before.push_back ({ r.id, r });
+        for (auto& r : st.project.riffs)
+        {
+            if (r.id == src.id) continue;
+            r.mix = src.mix; r.drumVolume = src.drumVolume; r.drumMute = src.drumMute; r.drumSolo = src.drumSolo;
+        }
+        st.changed (R_EDITOR);
+        toast.show ("Copied the mix of " + src.name + " to every riff", "Undo", [this, before]
+        {
+            for (auto& [id, old] : before)
+                if (auto* r = st.project.findRiff (id)) { r->mix = old.mix; r->drumVolume = old.drumVolume; r->drumMute = old.drumMute; r->drumSolo = old.drumSolo; }
+            st.changed (R_EDITOR);
+        });
+    };
     bDeleteAll.onClick = [this]
     {
         auto& r = st.riff();
@@ -349,9 +383,13 @@ MainComponent::MainComponent (AudioEngine& e, juce::ApplicationProperties& props
         st.changed (R_EDITOR | R_RIFFS);
         toast.show ("Cleared all layers in " + r.name, "Undo", [this, old, id] { if (auto* x = st.project.findRiff (id)) { x->takes = old; st.changed (R_EDITOR | R_RIFFS); } });
     };
-    bUnsoloAll.onClick = [this] { for (auto& t : st.project.tracks) t.solo = false; st.project.drumSolo = false; st.changed (R_EDITOR); };
+    bUnsoloAll.onClick = [this]
+    {   // every riff, so no solo stays hidden in another one
+        for (auto& r : st.project.riffs) { for (auto& m : r.mix) m.solo = false; r.drumSolo = false; }
+        st.changed (R_EDITOR);
+    };
     for (auto* c : std::initializer_list<juce::Component*> { &rStop, &rPlay, &rRec, &riffName, &tempo, &length, &signature, &leadIn, &armSel,
-                                                             &tMetro, &tTap, &notes, &progress, &laneScroll, &bDeleteAll, &bUnsoloAll })
+                                                             &tMetro, &tTap, &notes, &progress, &laneScroll, &bDeleteAll, &bUnsoloAll, &bMixToAll })
         addAndMakeVisible (c);
 
     // ---------------- INPUT / MONITOR strip
@@ -442,6 +480,8 @@ void MainComponent::handleAsyncUpdate()
 void MainComponent::applyRefresh (int f)
 {
     auto& p = st.project;
+    engine.setRackRiff (st.riff().id);       // the guitar's tone is the shown riff's (while stopped)
+    if (f & R_RIFFS) f |= R_AMP;             // the effects panel edits the shown riff's settings directly
     if (f & R_TRANSPORT)
     {
         const bool playing = engine.isPlaying(), rec = engine.isRecording();
@@ -661,7 +701,8 @@ void MainComponent::resized()
         engraving (k.removeFromBottom (12).translated (0, 6), "SCROLL", 9.0f, false, juce::Justification::centred);
         right.removeFromTop (24);
         bDeleteAll.setBounds (right.removeFromTop (26).reduced (6, 0)); right.removeFromTop (8);
-        bUnsoloAll.setBounds (right.removeFromTop (26).reduced (6, 0));
+        bUnsoloAll.setBounds (right.removeFromTop (26).reduced (6, 0)); right.removeFromTop (8);
+        bMixToAll.setBounds (right.removeFromTop (26).reduced (6, 0));
     }
     // ---- INPUT / MONITOR
     {
@@ -829,14 +870,14 @@ void MainComponent::setGlow (bool on, int level, bool save)
 void MainComponent::updateTabLights()
 {
     const auto& rf = st.riff();
-    const auto& rack = st.project.rack;
+    const auto& rack = st.riff().rack;
     bool plug = false;
     for (int i = 0; i < engine.numPlugins(); ++i) plug = plug || ! engine.isPluginBypassed (i);
     const bool rec = engine.isRecording();
     struct L { bool on; juce::Colour c; };
     const L lights[] = {
         { rec || rf.numTakes() > 0, rec ? Theme::rec : Theme::ok },                                   // LAYERS
-        { rf.drums.enabled && ! st.project.drumMute, Theme::ok },                                     // DRUMS
+        { rf.drums.enabled && ! rf.drumMute, Theme::ok },                                     // DRUMS
         { rack.gate.on || rack.comp.on || rack.amp.on || rack.cab.on || rack.chorus.on || rack.delay.on || rack.reverb.on, Theme::ok },   // RIFF EFFECTS
         { plug, Theme::ok },                                                                          // PLUGINS
         { engine.isInputEnabled(), Theme::ok },                                                       // TUNER
@@ -1034,13 +1075,13 @@ void MainComponent::selectRiff (const juce::String& id)
 {
     st.selRiff = id;
     if (engine.isPlaying() && engine.mode() == PlayMode::loop && ! engine.isRecording()) engine.setLoopRiff (id);
-    refresh (R_RIFFS | R_EDITOR | R_DRUMS | R_TRANSPORT);   // R_TRANSPORT: this riff's tempo + time signature
+    refresh (R_RIFFS | R_EDITOR | R_DRUMS | R_TRANSPORT | R_AMP);   // R_TRANSPORT: this riff's tempo + time signature; R_AMP: its tone
 }
 
 void MainComponent::createRiff()
 {
-    auto r = st.project.makeRiff ("Riff " + juce::String (st.project.riffs.size() + 1));
-    // start from the selected riff's tempo, time signature and length
+    // start from the selected riff's tempo, time signature, length, mix and tone
+    auto r = st.project.makeRiff ("Riff " + juce::String (st.project.riffs.size() + 1), st.project.findRiff (st.selRiff));
     if (auto* cur = st.project.findRiff (st.selRiff))
     {
         r.bpm = cur->bpm; r.beatsPerBar = cur->beatsPerBar; r.bars = cur->bars;
@@ -1309,6 +1350,46 @@ void MainComponent::installUpdate (const juce::File& script, const juce::String&
 }
 
 std::unique_ptr<juce::Component> MainComponent::kitManagerForTesting() { return std::make_unique<KitManagerPanel> (st); }
+
+void MainComponent::chooseDrumPlugin()
+{
+    auto instruments = std::make_shared<juce::Array<juce::PluginDescription>>();
+    for (auto& d : engine.knownPlugins.getTypes()) if (d.isInstrument) instruments->add (d);
+    if (instruments->isEmpty())
+    {
+        juce::AlertWindow::showAsync (juce::MessageBoxOptions().withIconType (juce::MessageBoxIconType::InfoIcon)
+                                          .withTitle ("No instrument plugins found yet")
+                                          .withMessage ("RiffForge hasn't found any instrument plugins on this computer. Scan for plugins first "
+                                                        "(on a Mac, include AudioUnit). Kontakt, EZdrummer, Superior Drummer and other drum "
+                                                        "plugins then show up here.")
+                                          .withButton ("Scan for plugins...").withButton ("Cancel").withAssociatedComponent (this),
+                                      [this] (int r) { if (r == 1) pluginPanel->showScanner(); });
+        return;
+    }
+    juce::PopupMenu m;
+    m.addSectionHeader ("Play the Virtual Drummer through...");
+    juce::KnownPluginList::addToMenu (m, *instruments, juce::KnownPluginList::sortByManufacturer);
+    m.addSeparator();
+    m.addItem (-2, "Scan for plugins...");
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (drumPanel.get()).withMousePosition(), [this, instruments] (int result)
+    {
+        if (result == -2) { pluginPanel->showScanner(); return; }
+        const int idx = juce::KnownPluginList::getIndexChosenByMenu (*instruments, result);
+        if (idx < 0) return;
+        const auto desc = (*instruments)[idx];
+        if (auto* old = engine.getDrumPlugin()) pluginPanel->closeEditorFor (old);
+        st.say ("Loading " + desc.name + "...");
+        engine.setDrumPlugin (desc, {}, [this, desc] (juce::String err)
+        {
+            if (err.isNotEmpty()) { st.say (err); return; }
+            st.project.drumKit = Kits::pluginKit;
+            if (auto xml = desc.createXml()) st.project.drumPlugin = { xml->toString (juce::XmlElement::TextFormat().singleLine()), desc.name, {}, false };
+            st.changed (R_DRUMS);
+            st.say ("The Virtual Drummer now plays " + desc.name + ". Load a kit in its window.");
+            if (auto* p = engine.getDrumPlugin()) pluginPanel->openProcessorEditor (p);
+        });
+    });
+}
 
 void MainComponent::showKitManager()
 {
@@ -1593,6 +1674,7 @@ void MainComponent::showImport (std::shared_ptr<Project> src)
         }
         dialogContent.reset();
         if (n == 0) return;
+        st.project.normalise();          // the other song may have had a different number of layers
         st.changed (R_RIFFS | R_SONG);
         st.say ("Imported " + juce::String (n) + " riff(s), each with its own tempo and time signature");
     }), true);
@@ -1641,8 +1723,11 @@ void MainComponent::runExport (const juce::File& target, int what, int fmt, bool
     exporting = true;
     toast.show ("Rendering...");
     const auto info = Export::formats()[(size_t) juce::jlimit (0, (int) Export::formats().size() - 1, fmt)];
-    juce::Thread::launch ([proj, segs, target, info, stems, sp = juce::Component::SafePointer<MainComponent> (this)]
+    auto* eng = &engine;
+    juce::Thread::launch ([proj, segs, target, info, stems, eng, sp = juce::Component::SafePointer<MainComponent> (this)]
     {
+        auto renderOffline = [eng] (const Project& p, const std::vector<juce::String>& sg, int only, double rate, juce::AudioBuffer<float>& out)
+        { return eng->renderSong (p, sg, only, rate, out); };    // plays the drum plugin too, if the song uses one
         const double sr = info.sampleRate;
         int files = 0; bool ok = true;
         juce::String error;

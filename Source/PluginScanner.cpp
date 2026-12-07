@@ -1,0 +1,201 @@
+// RiffForge - a riff-based guitar recorder
+// Copyright (C) 2026 Marcus Elliott
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+#include "PluginScanner.h"
+#include <condition_variable>
+#include <queue>
+
+namespace PluginScan
+{
+// ------------------------------------------------------------------ the scanner process
+namespace
+{
+    class Worker final : private juce::ChildProcessWorker, private juce::AsyncUpdater
+    {
+    public:
+        Worker() { formats.addDefaultFormats(); }
+        bool start (const juce::String& cmd) { return initialiseFromCommandLine (cmd, processId, 20000); }
+
+    private:
+        void handleMessageFromCoordinator (const juce::MemoryBlock& mb) override
+        {
+            if (mb.isEmpty()) return;
+            { const std::lock_guard<std::mutex> l (mutex); pending.push (mb); }
+            triggerAsyncUpdate();          // plugins are examined on the message thread (AUs need it)
+        }
+
+        void handleConnectionLost() override { juce::JUCEApplicationBase::quit(); }
+
+        void handleAsyncUpdate() override
+        {
+            for (;;)
+            {
+                juce::MemoryBlock block;
+                {
+                    const std::lock_guard<std::mutex> l (mutex);
+                    if (pending.empty()) return;
+                    block = pending.front(); pending.pop();
+                }
+                juce::MemoryInputStream in (block, false);
+                const auto formatName = in.readString();
+                const auto identifier = in.readString();
+                if (formatName == crashForTesting) std::_Exit (3);    // behave like a plugin that crashed the scanner
+
+                juce::OwnedArray<juce::PluginDescription> found;
+                for (auto* f : formats.getFormats())
+                    if (f->getName() == formatName) { f->findAllTypesForFile (found, identifier); break; }
+
+                juce::XmlElement xml ("LIST");
+                for (auto* d : found) xml.addChildElement (d->createXml().release());
+                const auto text = xml.toString();
+                sendMessageToCoordinator ({ text.toRawUTF8(), text.getNumBytesAsUTF8() });
+            }
+        }
+
+        juce::AudioPluginFormatManager formats;
+        std::mutex mutex;
+        std::queue<juce::MemoryBlock> pending;
+    };
+
+    std::unique_ptr<Worker>& workerInstance() { static std::unique_ptr<Worker> w; return w; }
+}
+
+bool startWorkerIfAsked (const juce::String& commandLine)
+{
+    if (! commandLine.contains (processId)) return false;
+    auto w = std::make_unique<Worker>();
+    if (! w->start (commandLine)) return false;
+   #if JUCE_MAC
+    juce::Process::setDockIconVisible (false);
+   #endif
+    workerInstance() = std::move (w);
+    return true;
+}
+
+bool isWorker() { return workerInstance() != nullptr; }
+
+// ------------------------------------------------------------------ the main app's side
+namespace
+{
+    class Coordinator final : private juce::ChildProcessCoordinator
+    {
+    public:
+        explicit Coordinator (const juce::File& exe)
+        {
+            ok = launchWorkerProcess (exe, processId, 20000, 0);
+        }
+        ~Coordinator() override { killWorkerProcess(); }
+
+        bool launched() const { return ok; }
+
+        enum class State { waiting, gotResult, lost };
+        bool send (const juce::String& format, const juce::String& identifier)
+        {
+            {
+                const std::lock_guard<std::mutex> l (mutex);
+                result.reset(); gotResult = false;
+            }
+            juce::MemoryBlock block;
+            {
+                juce::MemoryOutputStream out (block, false);
+                out.writeString (format);
+                out.writeString (identifier);
+            }
+            return sendMessageToWorker (block);
+        }
+
+        // Waits a little for the answer.
+        State poll (std::unique_ptr<juce::XmlElement>& xml)
+        {
+            std::unique_lock<std::mutex> l (mutex);
+            cv.wait_for (l, std::chrono::milliseconds (50), [this] { return gotResult || lost; });
+            if (gotResult) { xml = std::move (result); gotResult = false; return State::gotResult; }
+            return lost ? State::lost : State::waiting;
+        }
+
+    private:
+        void handleMessageFromWorker (const juce::MemoryBlock& mb) override
+        {
+            const std::lock_guard<std::mutex> l (mutex);
+            result = juce::parseXML (mb.toString());
+            gotResult = true;
+            cv.notify_one();
+        }
+        void handleConnectionLost() override
+        {
+            const std::lock_guard<std::mutex> l (mutex);
+            lost = true;
+            cv.notify_one();
+        }
+
+        bool ok = false;
+        std::mutex mutex;
+        std::condition_variable cv;
+        std::unique_ptr<juce::XmlElement> result;
+        bool gotResult = false, lost = false;
+    };
+
+    class OutOfProcess final : public juce::KnownPluginList::CustomScanner
+    {
+    public:
+        explicit OutOfProcess (juce::File exe) : executable (std::move (exe)) {}
+
+        bool findPluginTypesFor (juce::AudioPluginFormat& format, juce::OwnedArray<juce::PluginDescription>& out,
+                                 const juce::String& fileOrIdentifier) override
+        {
+            const std::lock_guard<std::mutex> l (scanMutex);
+            if (coordinator == nullptr || ! coordinator->launched())
+            {
+                coordinator = std::make_unique<Coordinator> (executable);
+                if (! coordinator->launched())
+                {   // couldn't start a scanner: fall back to scanning here, as before
+                    coordinator.reset();
+                    format.findAllTypesForFile (out, fileOrIdentifier);
+                    return true;
+                }
+            }
+            if (! coordinator->send (format.getName(), fileOrIdentifier)) { coordinator.reset(); return false; }
+            // Big instruments can take a long time to answer; give them up to 3 minutes.
+            const auto started = juce::Time::getMillisecondCounter();
+            for (;;)
+            {
+                if (shouldExit()) return true;
+                std::unique_ptr<juce::XmlElement> xml;
+                const auto state = coordinator->poll (xml);
+                if (state == Coordinator::State::gotResult)
+                {
+                    if (xml != nullptr)
+                        for (auto* e : xml->getChildIterator())
+                        {
+                            auto d = std::make_unique<juce::PluginDescription>();
+                            if (d->loadFromXml (*e)) out.add (std::move (d));
+                        }
+                    return true;
+                }
+                if (state == Coordinator::State::lost || juce::Time::getMillisecondCounter() - started > 180000)
+                {   // the plugin took the scanner down (or hung): mark it failed, start afresh next time
+                    coordinator.reset();
+                    return false;
+                }
+            }
+        }
+
+        void scanFinished() override
+        {
+            const std::lock_guard<std::mutex> l (scanMutex);
+            coordinator.reset();
+        }
+
+    private:
+        juce::File executable;
+        std::mutex scanMutex;
+        std::unique_ptr<Coordinator> coordinator;
+    };
+}
+
+std::unique_ptr<juce::KnownPluginList::CustomScanner> makeOutOfProcessScanner (const juce::File& executable)
+{
+    return std::make_unique<OutOfProcess> (executable);
+}
+}

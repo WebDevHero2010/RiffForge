@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "MainComponent.h"
+#include "PluginScanner.h"
 #include "SampleKit.h"
 #include "MicAccess.h"
 #include "StartScreen.h"
@@ -13,10 +14,12 @@ class RiffForgeApplication : public juce::JUCEApplication
 public:
     const juce::String getApplicationName() override { return JUCE_APPLICATION_NAME_STRING; }
     const juce::String getApplicationVersion() override { return JUCE_APPLICATION_VERSION_STRING; }
-    bool moreThanOneInstanceAllowed() override { return false; }
+    // A plugin-scanner copy of RiffForge runs alongside the main one (see PluginScanner.h).
+    bool moreThanOneInstanceAllowed() override { return getCommandLineParameters().contains (PluginScan::processId); }
 
     void initialise (const juce::String& commandLine) override
     {
+        if (PluginScan::startWorkerIfAsked (commandLine)) return;   // a scanner process: no window, no audio
         juce::PropertiesFile::Options o;
         o.applicationName = "RiffForge";
         o.filenameSuffix = ".settings";

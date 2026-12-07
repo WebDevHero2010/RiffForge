@@ -40,10 +40,17 @@ double Project::songSeconds() const
     return t;
 }
 
-Riff Project::makeRiff (const juce::String& n) const
+Riff Project::makeRiff (const juce::String& n, const Riff* like) const
 {
     Riff r; r.id = newId(); r.name = n; r.bars = 4; r.bpm = bpm; r.beatsPerBar = beatsPerBar; r.drums = defaultDrums (beatsPerBar);
+    if (like != nullptr)
+    {
+        r.mix = like->mix;
+        r.drumVolume = like->drumVolume; r.drumMute = like->drumMute; r.drumSolo = like->drumSolo;
+        r.rack = like->rack;
+    }
     r.takes.resize (tracks.size());
+    r.mix.resize (tracks.size());
     return r;
 }
 
@@ -51,7 +58,7 @@ void Project::normalise()
 {
     if (tracks.empty()) tracks.push_back ({ "Layer 1" });
     if ((int) tracks.size() > kMaxTracks) tracks.resize ((size_t) kMaxTracks);
-    for (auto& r : riffs) r.takes.resize (tracks.size());
+    for (auto& r : riffs) { r.takes.resize (tracks.size()); r.mix.resize (tracks.size()); }
 }
 
 juce::String Project::nextTrackName() const
@@ -76,7 +83,11 @@ void Project::removeTrack (int index)
 {
     if (index < 0 || index >= (int) tracks.size() || tracks.size() <= 1) return;
     tracks.erase (tracks.begin() + index);
-    for (auto& r : riffs) if (index < (int) r.takes.size()) r.takes.erase (r.takes.begin() + index);
+    for (auto& r : riffs)
+    {
+        if (index < (int) r.takes.size()) r.takes.erase (r.takes.begin() + index);
+        if (index < (int) r.mix.size()) r.mix.erase (r.mix.begin() + index);
+    }
     normalise();
 }
 
@@ -149,18 +160,28 @@ static juce::var projectToVar (const Project& p, const juce::StringArray* only)
     o->setProperty ("name", p.name); o->setProperty ("bpm", p.bpm); o->setProperty ("beatsPerBar", p.beatsPerBar);
     o->setProperty ("drumKit", p.drumKit);
     o->setProperty ("metronome", p.metronome); o->setProperty ("countIn", p.countIn); o->setProperty ("latencyOffsetMs", p.latencyOffsetMs);
-    juce::Array<juce::var> tracks;
-    for (auto& t : p.tracks)
+    // Mix, drum lane and tone are kept per riff. The song-level copies (from the first riff) are
+    // only there so versions before 1.8.8 can still open the file.
+    const Riff* first = p.riffs.empty() ? nullptr : &p.riffs.front();
+    auto mixVar = [] (const LayerMix& m, const juce::String& name)
     {
         auto* to = new juce::DynamicObject();
-        to->setProperty ("name", t.name); to->setProperty ("volume", t.volume); to->setProperty ("pan", t.pan);
-        to->setProperty ("mute", t.mute); to->setProperty ("solo", t.solo);
-        tracks.add (to);
-    }
+        if (name.isNotEmpty()) to->setProperty ("name", name);
+        to->setProperty ("volume", m.volume); to->setProperty ("pan", m.pan);
+        to->setProperty ("mute", m.mute); to->setProperty ("solo", m.solo);
+        return juce::var (to);
+    };
+    auto drumBusVar = [] (const Riff& r)
+    {
+        auto* db = new juce::DynamicObject();
+        db->setProperty ("volume", r.drumVolume); db->setProperty ("mute", r.drumMute); db->setProperty ("solo", r.drumSolo);
+        return juce::var (db);
+    };
+    juce::Array<juce::var> tracks;
+    for (size_t i = 0; i < p.tracks.size(); ++i)
+        tracks.add (mixVar (first != nullptr && i < first->mix.size() ? first->mix[i] : LayerMix(), p.tracks[i].name));
     o->setProperty ("tracks", tracks);
-    auto* db = new juce::DynamicObject();
-    db->setProperty ("volume", p.drumVolume); db->setProperty ("mute", p.drumMute); db->setProperty ("solo", p.drumSolo);
-    o->setProperty ("drumBus", db);
+    if (first != nullptr) o->setProperty ("drumBus", drumBusVar (*first));
     juce::Array<juce::var> riffs;
     for (auto& r : p.riffs)
     {
@@ -172,6 +193,11 @@ static juce::var projectToVar (const Project& p, const juce::StringArray* only)
         juce::Array<juce::var> takes;
         for (auto& t : r.takes) takes.add (t.isEmpty() ? juce::var() : juce::var (t));
         ro->setProperty ("takes", takes);
+        juce::Array<juce::var> mix;
+        for (auto& m : r.mix) mix.add (mixVar (m, {}));
+        ro->setProperty ("mix", mix);
+        ro->setProperty ("drumBus", drumBusVar (r));
+        ro->setProperty ("rack", r.rack.toVar());
         riffs.add (ro);
     }
     o->setProperty ("riffs", riffs);
@@ -184,7 +210,7 @@ static juce::var projectToVar (const Project& p, const juce::StringArray* only)
         song.add (bo);
     }
     o->setProperty ("song", song);
-    o->setProperty ("rack", p.rack.toVar());
+    if (first != nullptr) o->setProperty ("rack", first->rack.toVar());
     juce::Array<juce::var> plugins;
     for (auto& s : p.plugins)
     {
@@ -194,6 +220,21 @@ static juce::var projectToVar (const Project& p, const juce::StringArray* only)
         plugins.add (so);
     }
     o->setProperty ("plugins", plugins);
+    if (p.drumPlugin.descriptionXml.isNotEmpty())
+    {
+        auto* dp = new juce::DynamicObject();
+        dp->setProperty ("description", p.drumPlugin.descriptionXml); dp->setProperty ("name", p.drumPlugin.name);
+        dp->setProperty ("state", p.drumPlugin.stateBase64);
+        o->setProperty ("drumPlugin", dp);
+    }
+    {
+        const auto& m = p.drumNotes;
+        auto* dn = new juce::DynamicObject();
+        dn->setProperty ("kick", m.kick); dn->setProperty ("snare", m.snare); dn->setProperty ("hatClosed", m.hatClosed); dn->setProperty ("hatOpen", m.hatOpen);
+        dn->setProperty ("ride", m.ride); dn->setProperty ("crash1", m.crash1); dn->setProperty ("crash2", m.crash2);
+        dn->setProperty ("tomHigh", m.tomHigh); dn->setProperty ("tomMid", m.tomMid); dn->setProperty ("tomFloor", m.tomFloor);
+        o->setProperty ("drumNotes", dn);
+    }
     return o;
 }
 
@@ -211,17 +252,29 @@ static void projectFromVar (Project& p, const juce::var& v)
     p.latencyOffsetMs = (int) v.getProperty ("latencyOffsetMs", 0);
     if (auto* a = v["tracks"].getArray(); a && ! a->isEmpty())
         p.tracks.assign ((size_t) juce::jmin (kMaxTracks, a->size()), Track());
+    // Files before 1.8.8 had one mix, drum lane and tone for the whole song: every riff starts from those.
+    auto mixFrom = [] (const juce::var& tv)
+    {
+        LayerMix m;
+        m.volume = (float) (double) tv.getProperty ("volume", 0.8); m.pan = (float) (double) tv.getProperty ("pan", 0.0);
+        m.mute = tv.getProperty ("mute", false); m.solo = tv.getProperty ("solo", false);
+        return m;
+    };
+    std::vector<LayerMix> songMix (p.tracks.size());
     if (auto* a = v["tracks"].getArray())
         for (int i = 0; i < (int) p.tracks.size() && i < a->size(); ++i)
         {
-            auto& t = p.tracks[(size_t) i]; auto tv = (*a)[i];
-            t.name = tv.getProperty ("name", t.name).toString();
-            t.volume = (float) (double) tv.getProperty ("volume", 0.8); t.pan = (float) (double) tv.getProperty ("pan", 0.0);
-            t.mute = tv.getProperty ("mute", false); t.solo = tv.getProperty ("solo", false);
+            auto tv = (*a)[i];
+            p.tracks[(size_t) i].name = tv.getProperty ("name", p.tracks[(size_t) i].name).toString();
+            songMix[(size_t) i] = mixFrom (tv);
         }
-    auto db = v["drumBus"];
-    p.drumVolume = (float) (double) db.getProperty ("volume", 0.8);
-    p.drumMute = db.getProperty ("mute", false); p.drumSolo = db.getProperty ("solo", false);
+    auto drumBusInto = [] (Riff& r, const juce::var& db)
+    {
+        r.drumVolume = (float) (double) db.getProperty ("volume", 0.8);
+        r.drumMute = db.getProperty ("mute", false); r.drumSolo = db.getProperty ("solo", false);
+    };
+    RackSettings songRack;
+    if (v.hasProperty ("rack")) songRack = RackSettings::fromVar (v["rack"]);
     if (auto* a = v["riffs"].getArray())
         for (auto& rv : *a)
         {
@@ -236,14 +289,28 @@ static void projectFromVar (Project& p, const juce::var& v)
             if (auto* t = rv["takes"].getArray())
                 for (int i = 0; i < (int) p.tracks.size() && i < t->size(); ++i)
                     if (! (*t)[i].isVoid() && (*t)[i].toString().isNotEmpty()) r.takes[(size_t) i] = (*t)[i].toString();
+            r.mix = songMix;
+            if (auto* m = rv["mix"].getArray())
+                for (int i = 0; i < (int) r.mix.size() && i < m->size(); ++i) r.mix[(size_t) i] = mixFrom ((*m)[i]);
+            drumBusInto (r, rv.hasProperty ("drumBus") ? rv["drumBus"] : v["drumBus"]);
+            r.rack = rv.hasProperty ("rack") ? RackSettings::fromVar (rv["rack"]) : songRack;
             p.riffs.push_back (r);
         }
     if (auto* a = v["song"].getArray())
         for (auto& bv : *a) p.song.push_back ({ bv.getProperty ("riffId", "").toString(), juce::jmax (1, (int) bv.getProperty ("repeats", 1)) });
-    if (v.hasProperty ("rack")) p.rack = RackSettings::fromVar (v["rack"]);
     if (auto* a = v["plugins"].getArray())
         for (auto& sv : *a)
             p.plugins.push_back ({ sv["description"].toString(), sv["name"].toString(), sv["state"].toString(), (bool) sv["bypassed"] });
+    if (auto dp = v["drumPlugin"]; dp.isObject())
+        p.drumPlugin = { dp["description"].toString(), dp["name"].toString(), dp["state"].toString(), false };
+    if (auto dn = v["drumNotes"]; dn.isObject())
+    {
+        auto note = [&dn] (const char* k, int def) { return juce::jlimit (0, 127, (int) dn.getProperty (k, def)); };
+        auto& m = p.drumNotes;
+        m.kick = note ("kick", m.kick); m.snare = note ("snare", m.snare); m.hatClosed = note ("hatClosed", m.hatClosed); m.hatOpen = note ("hatOpen", m.hatOpen);
+        m.ride = note ("ride", m.ride); m.crash1 = note ("crash1", m.crash1); m.crash2 = note ("crash2", m.crash2);
+        m.tomHigh = note ("tomHigh", m.tomHigh); m.tomMid = note ("tomMid", m.tomMid); m.tomFloor = note ("tomFloor", m.tomFloor);
+    }
     p.normalise();
 }
 

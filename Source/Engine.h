@@ -16,6 +16,9 @@ struct RiffSnap
     int bpm = 120, beatsPerBar = 4;
     DrumPart drums;
     std::vector<std::shared_ptr<const juce::AudioBuffer<float>>> takes;
+    std::vector<float> gainL, gainR;   // this riff's layer mix
+    float drumGain = 0.8f;
+    RackSettings rack;                 // this riff's guitar tone
 };
 
 struct Snapshot
@@ -24,8 +27,8 @@ struct Snapshot
     const SampleKit* drumKit = nullptr;   // Virtual Drummer kit (null = classic synth); lives for the app's lifetime
     std::shared_ptr<SfzKitPlayer> sfzKit; // a downloaded kit, when the song uses one and it's loaded
     bool metronome = true;
-    std::vector<float> gainL, gainR;
-    float drumGain = 0.8f;
+    bool drumPlugin = false;              // the drums go out as MIDI to the instrument plugin
+    KitLaneMap drumNotes;
     std::vector<RiffSnap> riffs;
     std::vector<int> song;   // riff indices, repeats expanded
     int indexOf (const juce::String& id) const
@@ -39,8 +42,10 @@ using ResampleCache = std::map<juce::String, std::pair<double, std::shared_ptr<c
 
 // only: -1 full mix, -2 drums only, >= 0 that track only
 // player: the loaded downloadable kit to use if the song asks for it (else Black Pearl stands in).
+// drumPluginReady: the song's drum instrument plugin is loaded (else Black Pearl stands in for it).
 std::shared_ptr<Snapshot> buildSnapshot (const Project&, double sampleRate, const std::vector<juce::String>& songSegments,
-                                         int only = -1, ResampleCache* cache = nullptr, std::shared_ptr<SfzKitPlayer> player = {});
+                                         int only = -1, ResampleCache* cache = nullptr, std::shared_ptr<SfzKitPlayer> player = {},
+                                         bool drumPluginReady = false);
 
 enum class PlayMode { loop, song, recordOnce };
 
@@ -60,12 +65,28 @@ public:
     // Adds n samples of playback into L/R and advances the transport.
     void render (const Snapshot&, Transport&, float* L, float* R, int n, int muteTrack = -1, bool clicks = false);
     float clickGain = 0.5f;
+    // Drum plugin: the hits of this render() go here as MIDI (sample positions within the block),
+    // and pluginGain is the drum volume to apply to the plugin's output.
+    juce::MidiBuffer* midiOut = nullptr;
+    float pluginGain = 0.0f;
+    void allNotesOff();     // next render() starts with all notes off (after stopping)
 private:
+    void addHit (const Snapshot&, int lane, float vel, float barPos, int offset);
+    void renderBlock (const Snapshot&, Transport&, float* L, float* R, int n, int muteTrack, bool clicks);
+    struct NoteOff { juce::int64 at = 0; int note = 0; };
+    std::array<NoteOff, 256> noteOffs {};
+    int numNoteOffs = 0, chunkBase = 0;
+    juce::int64 clock = 0;
+    juce::uint32 hits = 0;
+    bool pendingAllOff = false;
+    juce::Random rng;
     void renderSegmentChunk (const Snapshot&, Transport&, const RiffSnap&, float* L, float* R, int n, int muteTrack, bool clicks);
     DrumSynth drums;
 };
 
-bool renderOffline (const Project&, const std::vector<juce::String>& segs, int only, double sr, juce::AudioBuffer<float>& out);
+// drumPlugin: the song's drum instrument, if it uses one (the caller owns it for the render).
+bool renderOffline (const Project&, const std::vector<juce::String>& segs, int only, double sr, juce::AudioBuffer<float>& out,
+                    juce::AudioPluginInstance* drumPlugin = nullptr);
 
 class AudioEngine : public juce::AudioIODeviceCallback, private juce::Timer
 {
@@ -86,7 +107,10 @@ public:
     // ---- project
     void setProject (Project* p);
     void projectChanged();       // call after any edit that affects playback
-    void rackChanged();          // push project->rack into the rack processor
+    // RIFF EFFECTS belong to each riff. While stopped, the guitar goes through the tone of the
+    // riff selected on screen; while playing, through the tone of the riff that's playing.
+    void setRackRiff (const juce::String& riffId);
+    void rackChanged();          // the shown riff's tone was edited: apply it now
     // Stop using a downloaded kit (before deleting its files).
     void releaseKit (const juce::String& kitId);
     // Kit loading progress / problems, for a toast. Message thread.
@@ -147,6 +171,21 @@ public:
     void restorePlugins (std::function<void (juce::StringArray missing)> done);
     std::function<void()> onPluginsChanged;
 
+    // ---- drum instrument plugin (VIRTUAL DRUMMER > KIT > Drum Plugin): Kontakt, EZdrummer and the like,
+    // played over MIDI by the Virtual Drummer. Message thread.
+    void setDrumPlugin (const juce::PluginDescription&, const juce::String& stateBase64, std::function<void (juce::String error)> done);
+    void clearDrumPlugin();
+    juce::AudioPluginInstance* getDrumPlugin() { return drumInst.get(); }
+    bool hasDrumPlugin() const { return drumInstReady.load(); }
+    juce::String drumPluginName() const { return drumInstReady.load() ? drumInstDesc.name : juce::String(); }
+    // Like renderOffline, but plays the song's drum plugin when it has one (the live drum plugin
+    // pauses meanwhile). Any thread.
+    bool renderSong (const Project&, const std::vector<juce::String>& segs, int only, double sr, juce::AudioBuffer<float>& out);
+
+    // test aids
+    RackSettings rackForTesting() const { return rackProc->getSettings(); }
+    void tickForTesting() { timerCallback(); }
+
     // ---- notifications (message thread)
     std::function<void (juce::String riffId, int track, juce::String newId, juce::String oldId)> onTakeRecorded;
     std::function<void()> onTransportChanged;
@@ -163,6 +202,14 @@ private:
     void processChunk (const float* const* in, int numIn, float* const* out, int numOut, int offset, int n);
     void restoreNext (std::shared_ptr<std::vector<PluginSlotState>> list, size_t idx, std::shared_ptr<juce::StringArray> missing,
                       std::function<void (juce::StringArray)> done);
+    void restoreDrumPlugin (std::shared_ptr<juce::StringArray> missing, std::function<void (juce::StringArray)> done);
+
+    std::unique_ptr<juce::AudioPluginInstance> drumInst;
+    juce::PluginDescription drumInstDesc;
+    juce::CriticalSection drumInstLock;      // the audio thread only try-locks it
+    std::atomic<bool> drumInstReady { false }, drumAllOff { false };
+    juce::MidiBuffer drumMidi;
+    juce::AudioBuffer<float> drumScratch;
 
     Project* project = nullptr;
     juce::PropertiesFile* settings = nullptr;
@@ -198,6 +245,10 @@ private:
     juce::int64 recPos = 0, recTarget = 0;
     int recTrack = -1;
     int rackTempo = 0;   // audio thread: tempo last given to the rack (for synced delay)
+    juce::String rackRiffId, appliedRackRiff;   // message thread
+    int rackRiffIdx = -1;                       // audio thread: the riff whose tone the rack has while playing
+    std::atomic<bool> rackFollowsPlayback { false };
+    void applyRackFor (const juce::String& riffId, bool force);
     juce::String recRiffId;
     juce::int64 recOffset = 0, recLength = 0;
 

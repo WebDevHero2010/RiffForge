@@ -13,6 +13,7 @@
 #include "TapTempo.h"
 #include "Updater.h"
 #include "Ambient.h"
+#include "PluginScanner.h"
 #include "KitLibrary.h"
 #include "SampleKit.h"
 
@@ -46,8 +47,17 @@ struct FakeDevice : juce::AudioIODevice
 
 static float peakOf (const juce::AudioBuffer<float>& b) { return b.getMagnitude (0, b.getNumSamples()); }
 
-int main()
+int main (int argc, char** argv)
 {
+    // The tests also act as the plugin-scanner process for the out-of-process scanning test.
+    if (argc > 1 && juce::String (argv[1]).contains (PluginScan::processId))
+    {
+        juce::ScopedJuceInitialiser_GUI init;
+        juce::StringArray args; for (int i = 1; i < argc; ++i) args.add (argv[i]);
+        if (! PluginScan::startWorkerIfAsked (args.joinIntoString (" "))) return 1;
+        juce::MessageManager::getInstance()->runDispatchLoop();
+        return 0;
+    }
     juce::ScopedJuceInitialiser_GUI init;
     auto p = Project::createDemo();
     p.bpm = 120;
@@ -87,12 +97,51 @@ int main()
     CHECK (drums.getMagnitude (0, 0, 960) > 0.2f, "first downbeat hits");
 
     // mute + solo
-    p.tracks[0].mute = true;
+    p.riffs[0].mix[0].mute = true;
     juce::AudioBuffer<float> muted; renderOffline (p, { p.riffs[0].id }, -1, 48000, muted);
-    p.tracks[0].mute = false; p.drumMute = true;
+    p.riffs[0].mix[0].mute = false; p.riffs[1].drumMute = true;
     juce::AudioBuffer<float> noDrums; renderOffline (p, { p.riffs[1].id }, -1, 48000, noDrums);
     CHECK (peakOf (noDrums) == 0.0f, "drum mute silences riff with no takes");
-    p.drumMute = false;
+    p.riffs[1].drumMute = false;
+
+    // ---- every riff has its own mix, drum lane and tone (1.8.8)
+    {
+        Project q = Project::createDemo();
+        q.takes["take1"] = { buf, takeSr };
+        for (auto& r : q.riffs) { r.takes[0] = "take1"; r.drums.enabled = false; r.bars = 1; }
+        q.riffs[0].mix[0].pan = -1.0f;     // verse: hard left
+        q.riffs[1].mix[0].pan = 1.0f;      // chorus: hard right
+        juce::AudioBuffer<float> b;
+        renderOffline (q, { q.riffs[0].id, q.riffs[1].id }, -1, 48000, b);
+        const int seg = (int) (q.riffSeconds (q.riffs[0]) * 48000);
+        const float vL = b.getMagnitude (0, 1000, seg - 2000), vR = b.getMagnitude (1, 1000, seg - 2000);
+        const float cL = b.getMagnitude (0, seg + 1000, seg - 2000), cR = b.getMagnitude (1, seg + 1000, seg - 2000);
+        CHECK (vL > 0.1f && vR < 1e-4f && cR > 0.1f && cL < 1e-4f, "riffs: a layer can be panned left in one riff and right in another ("
+               + juce::String (vL, 2) + "/" + juce::String (vR, 3) + ", " + juce::String (cL, 3) + "/" + juce::String (cR, 2) + ")");
+        // solo in one riff doesn't silence the other riffs
+        q.riffs[0].mix[1].solo = true;      // a layer with no take: everything else in the verse goes quiet
+        juce::AudioBuffer<float> b2;
+        renderOffline (q, { q.riffs[0].id, q.riffs[1].id }, -1, 48000, b2);
+        CHECK (b2.getMagnitude (0, 1000, seg - 2000) < 1e-4f && b2.getMagnitude (1, seg + 1000, seg - 2000) > 0.1f, "riffs: solo only applies inside its own riff");
+        q.riffs[0].mix[1].solo = false;
+        // drum lane per riff
+        for (auto& r : q.riffs) { r.drums.enabled = true; r.mix[0].mute = true; }
+        q.riffs[0].drumVolume = 0.0f;
+        juce::AudioBuffer<float> b3;
+        renderOffline (q, { q.riffs[0].id, q.riffs[1].id }, -1, 48000, b3);
+        CHECK (b3.getMagnitude (0, 0, seg - 100) < 1e-4f && b3.getMagnitude (0, seg, seg) > 0.05f, "riffs: drum volume is set per riff");
+        // a new riff starts from the shown riff's mix and tone
+        q.riffs[1].rack.amp.gain = 9.0f;
+        const auto made = q.makeRiff ("Bridge", &q.riffs[1]);
+        CHECK (made.mix.size() == q.tracks.size() && made.mix[0].pan == 1.0f && made.rack.amp.gain == 9.0f && made.numTakes() == 0,
+               "riffs: a new riff starts with the selected riff's mix and tone");
+        // adding and removing layers keeps every riff's mix in step
+        const int added = q.addTrack ("Extra");
+        q.removeTrack (0);
+        bool inStep = added >= 0;
+        for (auto& r : q.riffs) inStep = inStep && r.mix.size() == q.tracks.size() && r.takes.size() == q.tracks.size();
+        CHECK (inStep && q.riffs[1].mix[0].pan == 0.0f, "riffs: layer mixes follow added and removed layers");
+    }
 
     // every drum style renders
     for (auto& st : drumStyles())
@@ -656,6 +705,7 @@ int main()
     auto f = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("rf_test.riffforge");
     juce::String err;
     p.plugins.push_back ({ "<PLUGIN name=\"Fake\"/>", "Fake Plugin", "AAAA", true });
+    p.riffs[1].rack.amp.gain = 8.5f; p.riffs[1].mix[1].pan = -0.6f; p.riffs[1].drumVolume = 0.35f;
     CHECK (saveProjectFile (p, f, err), "save project " + err);
     Project q;
     CHECK (loadProjectFile (q, f, err), "load project " + err);
@@ -663,7 +713,8 @@ int main()
     CHECK (q.takes.count ("take1") && std::abs (q.takes["take1"].audio->getSample (0, 1000) - buf->getSample (0, 1000)) < 1.0e-4f, "take audio restored (FLAC 24-bit)");
     CHECK (q.takes["take1"].sampleRate == takeSr, "take sample rate restored");
     CHECK (q.plugins.size() == 1 && q.plugins[0].bypassed, "plugin slot state restored");
-    CHECK (q.rack.amp.model == p.rack.amp.model, "rack settings restored");
+    CHECK (q.riffs[0].rack.amp.model == p.riffs[0].rack.amp.model && q.riffs[1].rack.amp.gain == p.riffs[1].rack.amp.gain
+           && q.riffs[1].mix[1].pan == p.riffs[1].mix[1].pan && q.riffs[1].drumVolume == p.riffs[1].drumVolume, "each riff's mix and tone restored");
     CHECK (q.riffs[1].drums.style == "Hard Rock" && q.riffs[1].drums.pattern[Lane::kick] == p.riffs[1].drums.pattern[Lane::kick], "drum pattern restored");
 
     // a take shared by two layers / riffs (layer copy) is stored once and restored in both places
@@ -704,9 +755,65 @@ int main()
         lf.replaceWithText (json);
         Project l;
         CHECK (loadProjectFile (l, lf, err), "load Electron-version file " + err);
-        CHECK (l.name == "Old Song" && l.bpm == 100 && l.riffs.size() == 1 && l.rack.amp.model == "lead", "legacy fields");
+        CHECK (l.name == "Old Song" && l.bpm == 100 && l.riffs.size() == 1 && l.riffs[0].rack.amp.model == "lead", "legacy fields");
         CHECK (l.riffs[0].bpm == 100 && l.riffs[0].beatsPerBar == 4, "older files: riffs take the song's tempo and time signature");
         CHECK (l.takes.count ("t1") && l.takes["t1"].audio->getNumSamples() == 3 && l.takes["t1"].audio->getSample (0, 1) > 0.99f, "legacy take decoded");
+    }
+
+    // songs from before 1.8.8: the song-wide mix, drum lane and tone go to every riff
+    {
+        Project o = Project::createDemo();
+        auto of = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("rf_187.riffforge");
+        juce::String e;
+        saveProjectFile (o, of, e);
+        juce::var json;
+        {
+            juce::ZipFile z (of);
+            std::unique_ptr<juce::InputStream> in (z.createStreamForEntry (z.getIndexOfFileName ("project.json")));
+            json = juce::JSON::parse (in->readEntireStreamAsString());
+        }
+        if (auto* tr = json["tracks"].getArray()) (*tr)[1].getDynamicObject()->setProperty ("pan", 0.7);
+        json["drumBus"].getDynamicObject()->setProperty ("volume", 0.4);
+        json["rack"].getDynamicObject()->setProperty ("amp", juce::JSON::parse (R"({"model":"lead","gain":7})"));
+        if (auto* rs = json["riffs"].getArray())
+            for (auto& r : *rs) for (auto k : { "mix", "drumBus", "rack" }) r.getDynamicObject()->removeProperty (k);
+        {
+            auto tmpJson = of.getSiblingFile ("project.json"); tmpJson.replaceWithText (juce::JSON::toString (json));
+            juce::ZipFile::Builder zb; zb.addFile (tmpJson, 9, "project.json");
+            of.deleteFile(); juce::FileOutputStream out (of); zb.writeToStream (out, nullptr);
+        }
+        Project back; loadProjectFile (back, of, e);
+        bool all = back.riffs.size() == 2;
+        for (auto& r : back.riffs) all = all && std::abs (r.mix[1].pan - 0.7f) < 1e-4f && std::abs (r.drumVolume - 0.4f) < 1e-4f && r.rack.amp.model == "lead";
+        CHECK (all, "riffs: songs from before 1.8.8 give every riff the song's mix, drum lane and tone");
+    }
+
+    // the guitar's tone follows the riff that's playing, then the riff on screen once stopped
+    {
+        AudioEngine eng;
+        FakeDevice dev;
+        Project proj = Project::createDemo();
+        proj.countIn = false; proj.metronome = false;
+        for (auto& r : proj.riffs) { r.bars = 1; r.drums.enabled = false; }
+        proj.riffs[0].rack.amp.gain = 2.0f;
+        proj.riffs[1].rack.amp.gain = 9.0f;
+        proj.song = { { proj.riffs[0].id, 1 }, { proj.riffs[1].id, 1 } };
+        eng.setProject (&proj);
+        eng.audioDeviceAboutToStart (&dev);
+        eng.setRackRiff (proj.riffs[0].id);
+        const bool shownFirst = std::abs (eng.rackForTesting().amp.gain - 2.0f) < 1e-4f;
+        eng.play (PlayMode::song, proj.riffs[0].id);
+        juce::AudioBuffer<float> inBuf (2, 256), outBuf (2, 256);
+        inBuf.clear();
+        const int firstLen = (int) (proj.riffSeconds (proj.riffs[0]) * 48000);
+        for (int done = 0; done < firstLen + 2048; done += 256)
+            eng.audioDeviceIOCallbackWithContext (inBuf.getArrayOfReadPointers(), 2, outBuf.getArrayOfWritePointers(), 2, 256, {});
+        const bool followed = std::abs (eng.rackForTesting().amp.gain - 9.0f) < 1e-4f;
+        eng.stop();
+        eng.tickForTesting();
+        const bool backToShown = std::abs (eng.rackForTesting().amp.gain - 2.0f) < 1e-4f;
+        eng.audioDeviceStopped();
+        CHECK (shownFirst && followed && backToShown, "riffs: RIFF EFFECTS follow the riff that's playing, and the shown riff when stopped");
     }
 
     // ---- realtime record path with latency compensation (simulated device)
@@ -717,7 +824,7 @@ int main()
         proj.countIn = false; proj.metronome = false;
         proj.riffs[0].bars = 1;                       // 2 s at 120 BPM
         proj.riffs[0].drums.enabled = false;
-        proj.rack = factoryPresets().back().second;   // DI: input passes through unchanged
+        for (auto& r : proj.riffs) r.rack = factoryPresets().back().second;   // DI: input passes through unchanged
         eng.setProject (&proj);
         eng.audioDeviceAboutToStart (&dev);
         eng.projectChanged();
@@ -780,6 +887,33 @@ int main()
         CHECK (vst3 != nullptr, "VST3 hosting compiled in");
         if (vst3) vst3->findAllTypesForFile (found, RF_TEST_VST3);
         CHECK (found.size() == 1 && found[0]->name == "RF Test Gain", "scan finds test VST3 (" + juce::String (found.size()) + ")");
+        // the same scan in a separate scanner process, and recovery when the scanner crashes
+        if (vst3)
+        {
+            auto scanner = PluginScan::makeOutOfProcessScanner (juce::File::getSpecialLocation (juce::File::currentExecutableFile));
+            juce::OwnedArray<juce::PluginDescription> viaProcess;
+            const bool ok1 = scanner->findPluginTypesFor (*vst3, viaProcess, RF_TEST_VST3);
+            struct Crasher : juce::VST3PluginFormat { juce::String getName() const override { return PluginScan::crashForTesting; } } crasher;
+            juce::OwnedArray<juce::PluginDescription> none;
+            const bool crashed = ! scanner->findPluginTypesFor (crasher, none, "anything");
+            juce::OwnedArray<juce::PluginDescription> again;
+            const bool ok2 = scanner->findPluginTypesFor (*vst3, again, RF_TEST_VST3);
+            scanner->scanFinished();
+            CHECK (ok1 && viaProcess.size() == 1 && viaProcess[0]->name == "RF Test Gain" && crashed && ok2 && again.size() == 1,
+                   "plugins: scanning runs in a separate process, and a plugin that crashes it doesn't stop the scan");
+           #ifdef RF_APP_BINARY
+            // ...and RiffForge itself works as that scanner process
+            if (juce::File (RF_APP_BINARY).existsAsFile())
+            {
+                auto appScanner = PluginScan::makeOutOfProcessScanner (juce::File (RF_APP_BINARY));
+                juce::OwnedArray<juce::PluginDescription> viaApp;
+                const bool ok = appScanner->findPluginTypesFor (*vst3, viaApp, RF_TEST_VST3);
+                appScanner->scanFinished();
+                CHECK (ok && viaApp.size() == 1 && viaApp[0]->name == "RF Test Gain", "plugins: the RiffForge app scans plugins as a separate process");
+            }
+            else std::cout << "SKIP  plugins: app not built (" << RF_APP_BINARY << ")\n";
+           #endif
+        }
         if (found.size() == 1)
         {
             juce::String err;
@@ -820,6 +954,105 @@ int main()
                 if (auto* p = eng2.plugin (0)) CHECK (std::abs (p->getParameters()[0]->getValue() - 0.25f) < 1e-3f, "plugin parameter state restored");
                 eng2.shutdown();
             }
+            eng.shutdown();
+        }
+    }
+   #endif
+
+   #ifdef RF_TEST_DRUM_VST3
+    // ---- the Virtual Drummer playing a drum instrument plugin (like Kontakt) over MIDI
+    {
+        juce::AudioPluginFormatManager fm; fm.addDefaultFormats();
+        juce::AudioPluginFormat* vst3 = nullptr;
+        for (auto* f : fm.getFormats()) if (f->getName() == "VST3") vst3 = f;
+        juce::OwnedArray<juce::PluginDescription> found;
+        if (vst3) vst3->findAllTypesForFile (found, RF_TEST_DRUM_VST3);
+        CHECK (found.size() == 1 && found[0]->isInstrument, "drum plugin: the test drum instrument is found as an instrument");
+        if (found.size() == 1)
+        {
+            auto pump = [] (std::function<bool()> done) { for (int i = 0; i < 200 && ! done(); ++i) juce::MessageManager::getInstance()->runDispatchLoopUntil (20); };
+            auto notesHeard = [] (juce::AudioPluginInstance* p, juce::BigInteger& seen)
+            {   // the test plugin reports what it heard through its parameters
+                const auto& prm = p->getParameters();
+                if (prm.size() < 5) return -1;
+                const int notes = (int) std::lround (prm[0]->getValue() * 100000.0f);
+                const int ids[] = { 24, 36, 38, 42 };
+                for (int i = 0; i < 4; ++i) if (prm[i + 1]->getValue() > 0.5f) seen.setBit (ids[i]);
+                return notes;
+            };
+            Project proj = Project::createDemo();
+            for (auto& r : proj.riffs) { r.bars = 1; r.drums.crashOnStart = false; r.drums.fill = false; }
+            proj.drumKit = Kits::pluginKit;
+            if (auto xml = found[0]->createXml()) proj.drumPlugin = { xml->toString(), found[0]->name, {}, false };
+            AudioEngine eng;
+            eng.setProject (&proj);
+            bool loaded = false; juce::String loadErr;
+            eng.setDrumPlugin (*found[0], {}, [&] (juce::String e) { loadErr = e; loaded = true; });
+            pump ([&] { return loaded; });
+            CHECK (loaded && loadErr.isEmpty() && eng.hasDrumPlugin() && eng.drumPluginName() == "RF Test Drum", "drum plugin: loads " + loadErr);
+
+            // export: the drum hits go to the plugin as MIDI notes
+            juce::AudioBuffer<float> b;
+            const bool rendered = eng.renderSong (proj, { proj.riffs[0].id }, -1, 48000, b);
+            juce::BigInteger seen;
+            const int heard = eng.getDrumPlugin() != nullptr ? notesHeard (eng.getDrumPlugin(), seen) : 0;
+            CHECK (rendered && peakOf (b) > 0.1f && heard >= 8 && seen[36] && seen[38] && seen[42],
+                   "drum plugin: exports play the drum plugin (" + juce::String (heard) + " notes)");
+            // custom note numbers
+            proj.drumNotes.kick = 24;
+            juce::AudioBuffer<float> b2;
+            eng.renderSong (proj, { proj.riffs[0].id }, -1, 48000, b2);
+            juce::BigInteger seen2; notesHeard (eng.getDrumPlugin(), seen2);
+            CHECK (seen2[24], "drum plugin: the note numbers can be changed");
+            proj.drumNotes.kick = 36;
+            // the drum volume of the riff applies, and muting the drums silences the plugin
+            proj.riffs[0].drumMute = true;
+            juce::AudioBuffer<float> b3;
+            eng.renderSong (proj, { proj.riffs[0].id }, -1, 48000, b3);
+            CHECK (peakOf (b3) < 1e-4f, "drum plugin: muted drums send no notes");
+            proj.riffs[0].drumMute = false;
+
+            // live: the plugin plays along through the audio callback
+            FakeDevice dev;
+            eng.projectChanged();
+            eng.audioDeviceAboutToStart (&dev);
+            eng.play (PlayMode::loop, proj.riffs[0].id);
+            juce::AudioBuffer<float> inBuf (2, 256), outBuf (2, 256);
+            inBuf.clear();
+            float pk = 0;
+            for (int blk = 0; blk < 200; ++blk)
+            {
+                eng.audioDeviceIOCallbackWithContext (inBuf.getArrayOfReadPointers(), 2, outBuf.getArrayOfWritePointers(), 2, 256, {});
+                pk = juce::jmax (pk, outBuf.getMagnitude (0, 256));
+            }
+            eng.stop();
+            eng.audioDeviceStopped();
+            CHECK (pk > 0.05f, "drum plugin: plays live (peak " + juce::String (pk, 2) + ")");
+
+            // saved with the song and loaded again (with its settings)
+            eng.storePluginStates();
+            auto pf = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("rf_drumplug.riffforge");
+            juce::String err;
+            saveProjectFile (proj, pf, err);
+            Project back; loadProjectFile (back, pf, err);
+            AudioEngine eng2; eng2.setProject (&back);
+            bool restored = false; juce::StringArray miss;
+            eng2.restorePlugins ([&] (juce::StringArray m) { restored = true; miss = m; });
+            pump ([&] { return restored; });
+            juce::BigInteger seen3;
+            const int kept = eng2.getDrumPlugin() != nullptr ? notesHeard (eng2.getDrumPlugin(), seen3) : -1;
+            CHECK (restored && miss.isEmpty() && eng2.hasDrumPlugin() && back.drumKit == Kits::pluginKit && kept > 0,
+                   "drum plugin: saved with the song and restored with its state (" + juce::String (kept) + " notes remembered)");
+            eng2.shutdown();
+
+            // a song whose drum plugin isn't loaded plays Black Pearl instead
+            Project pearl = proj; pearl.drumKit = "Black Pearl";
+            juce::AudioBuffer<float> withPearl, withMissing;
+            renderOffline (pearl, { pearl.riffs[0].id }, -1, 48000, withPearl);
+            renderOffline (proj, { proj.riffs[0].id }, -1, 48000, withMissing);      // no plugin given
+            bool same = withPearl.getNumSamples() == withMissing.getNumSamples();
+            for (int i = 0; same && i < withPearl.getNumSamples(); ++i) same = std::abs (withPearl.getSample (0, i) - withMissing.getSample (0, i)) < 1e-4f;
+            CHECK (same, "drum plugin: without the plugin, Black Pearl plays");
             eng.shutdown();
         }
     }

@@ -5,6 +5,7 @@
 #pragma once
 #include <JuceHeader.h>
 #include "AmpRack.h"
+#include "SfzKit.h"
 
 constexpr int kMaxTracks = 16;   // layers per project
 
@@ -22,6 +23,14 @@ struct DrumPart
     int steps() const { return (int) pattern[0].size(); }
 };
 
+// A layer's mix in one riff. Every riff has its own (so a guitar can sit left in the verse
+// and right in the chorus).
+struct LayerMix
+{
+    float volume = 0.8f, pan = 0.0f;
+    bool mute = false, solo = false;
+};
+
 struct Riff
 {
     juce::String id, name;
@@ -30,14 +39,16 @@ struct Riff
     juce::String notes;
     DrumPart drums;
     std::vector<juce::String> takes;   // one slot per layer (take id, empty = no take)
+    std::vector<LayerMix> mix;         // one per layer, like takes
+    float drumVolume = 0.8f;           // the Virtual Drummer's lane in this riff
+    bool drumMute = false, drumSolo = false;
+    RackSettings rack;                 // RIFF EFFECTS: the guitar tone for this riff
     int numTakes() const { int n = 0; for (auto& t : takes) n += t.isNotEmpty(); return n; }
 };
 
 struct Track
 {
-    juce::String name;
-    float volume = 0.8f, pan = 0.0f;
-    bool mute = false, solo = false;
+    juce::String name;                 // layer names are shared; volume, pan, mute and solo live in each riff (Riff::mix)
 };
 
 struct SongBlock { juce::String riffId; int repeats = 1; };
@@ -64,12 +75,13 @@ struct Project
     bool metronome = true, countIn = true;
     int latencyOffsetMs = 0;            // added on top of the driver-reported latency
     std::vector<Track> tracks;            // the layers (shared by every riff)
-    float drumVolume = 0.8f;
-    bool drumMute = false, drumSolo = false;
     std::vector<Riff> riffs;
     std::vector<SongBlock> song;
-    RackSettings rack;
-    std::vector<PluginSlotState> plugins;
+    std::vector<PluginSlotState> plugins; // the PLUGINS chain is the same for the whole song
+    // When drumKit is Kits::pluginKit, the Virtual Drummer plays this instrument plugin over MIDI,
+    // with these note numbers (General MIDI drums by default).
+    PluginSlotState drumPlugin;
+    KitLaneMap drumNotes;
     std::map<juce::String, Take> takes;
 
     Riff* findRiff (const juce::String& id);
@@ -77,7 +89,8 @@ struct Project
     double riffSeconds (const Riff& r) const { return r.bars * r.beatsPerBar * 60.0 / r.bpm; }
     double songSeconds() const;
     std::vector<juce::String> songSegments() const;   // riff ids, repeats expanded
-    Riff makeRiff (const juce::String& name) const;
+    // A new riff. With 'like', it starts with that riff's mix and tone (not its takes or drums).
+    Riff makeRiff (const juce::String& name, const Riff* like = nullptr) const;
 
     int numTracks() const { return (int) tracks.size(); }
     void normalise();                                  // keep every riff's take list in step with the layers

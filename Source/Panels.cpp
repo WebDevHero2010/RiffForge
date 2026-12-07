@@ -117,22 +117,37 @@ juce::var loadUserPresets (juce::ApplicationProperties& p)
 
 AmpPanel::AmpPanel (AppState& s) : st (s)
 {
-    for (auto* c : std::initializer_list<juce::Component*> { &presets, &savePresetBtn, &reloadBtn, &storeA, &loadA, &storeB, &loadB, &view }) addAndMakeVisible (c);
+    for (auto* c : std::initializer_list<juce::Component*> { &presets, &savePresetBtn, &reloadBtn, &storeA, &loadA, &storeB, &loadB, &toAll, &view }) addAndMakeVisible (c);
+    toAll.setTooltip ("Give every riff this riff's tone");
+    toAll.onClick = [this]
+    {
+        const auto tone = st.riff().rack;
+        std::vector<std::pair<juce::String, RackSettings>> before;
+        for (auto& r : st.project.riffs) { before.push_back ({ r.id, r.rack }); r.rack = tone; }
+        st.engine.rackChanged();
+        st.changed (R_AMP, false);
+        st.toast ("Every riff now has this tone", "Undo", [s = &st, before]
+        {
+            for (auto& [id, old] : before) if (auto* r = s->project.findRiff (id)) r->rack = old;
+            s->engine.rackChanged();
+            s->changed (R_AMP, false);
+        });
+    };
     presets.getProperties().set ("lcd", true);
     view.setViewedComponent (&rack, false);
     view.setScrollBarsShown (true, false);
     presets.setTextWhenNothingSelected ("SELECT...");
     presets.onChange = [this] { if (presets.getSelectedId() > 0) applyPreset (presets.getSelectedId()); };
     savePresetBtn.onClick = [this] { savePreset(); };
-    previous = slotA = slotB = st.project.rack;
+    previous = slotA = slotB = st.riff().rack;
     auto load = [this] (const RackSettings& r, const juce::String& what)
     {
-        previous = st.project.rack;
-        st.project.rack = r; st.engine.rackChanged(); st.changed (R_AMP, false); st.say ("Loaded " + what);
+        previous = st.riff().rack;
+        st.riff().rack = r; st.engine.rackChanged(); st.changed (R_AMP, false); st.say ("Loaded " + what);
     };
     reloadBtn.onClick = [this, load] { load (previous, "previous settings"); };
-    storeA.onClick = [this] { slotA = st.project.rack; hasA = true; st.say ("Stored tone in A"); };
-    storeB.onClick = [this] { slotB = st.project.rack; hasB = true; st.say ("Stored tone in B"); };
+    storeA.onClick = [this] { slotA = st.riff().rack; hasA = true; st.say ("Stored tone in A"); };
+    storeB.onClick = [this] { slotB = st.riff().rack; hasB = true; st.say ("Stored tone in B"); };
     loadA.onClick = [this, load] { if (hasA) load (slotA, "tone A"); else st.say ("Nothing stored in A yet"); };
     loadB.onClick = [this, load] { if (hasB) load (slotB, "tone B"); else st.say ("Nothing stored in B yet"); };
     reloadBtn.setTooltip ("Undo the last preset load");
@@ -142,15 +157,15 @@ AmpPanel::AmpPanel (AppState& s) : st (s)
 
 void AmpPanel::applyPreset (int id)
 {
-    previous = st.project.rack;
-    if (id <= (int) factoryPresets().size()) st.project.rack = factoryPresets()[(size_t) id - 1].second;
+    previous = st.riff().rack;
+    if (id <= (int) factoryPresets().size()) st.riff().rack = factoryPresets()[(size_t) id - 1].second;
     else
     {
         auto user = loadUserPresets (st.props);
         auto& props = user.getDynamicObject()->getProperties();
         const int k = id - 1001;
         if (k < 0 || k >= props.size()) return;
-        st.project.rack = RackSettings::fromVar (props.getValueAt (k));
+        st.riff().rack = RackSettings::fromVar (props.getValueAt (k));
     }
     const auto name = presets.getText();
     st.engine.rackChanged();
@@ -169,7 +184,7 @@ void AmpPanel::savePreset()
         const auto name = aw->getTextEditorContents ("name").trim();
         if (r != 1 || name.isEmpty()) return;
         auto user = loadUserPresets (st.props);
-        user.getDynamicObject()->setProperty (name, st.project.rack.toVar());
+        user.getDynamicObject()->setProperty (name, st.riff().rack.toVar());
         st.props.getUserSettings()->setValue ("userPresets", juce::JSON::toString (user));
         st.props.saveIfNeeded();
         rebuild();
@@ -191,7 +206,7 @@ void AmpPanel::rebuild()
     }
 
     units.clear();
-    auto& R = st.project.rack;
+    auto& R = st.riff().rack;
     auto push = [this] { st.engine.rackChanged(); st.changed (0, false); };
     auto knob = [&] (const char* name, float& ref, double mn, double mx, double step, double def, std::function<juce::String (double)> fmt = {}, Knob::Style ks = Knob::red)
     {
@@ -221,7 +236,7 @@ void AmpPanel::rebuild()
     for (auto& m : ampModels()) { model->addItem (m.label, mi); if (R.amp.model == m.id) model->setSelectedId (mi, juce::dontSendNotification); ++mi; }
     model->onChange = [this, model, push]
     {
-        st.project.rack.amp.model = ampModels()[(size_t) model->getSelectedId() - 1].id;
+        st.riff().rack.amp.model = ampModels()[(size_t) model->getSelectedId() - 1].id;
         push();
         juce::MessageManager::callAsync ([sp = juce::Component::SafePointer<AmpPanel> (this)] { if (sp) sp->rebuild(); });
     };
@@ -235,7 +250,7 @@ void AmpPanel::rebuild()
     cabSel->getProperties().set ("lcd", true);
     int ci = 1;
     for (auto& c : cabTypes()) { cabSel->addItem (c.label, ci); if (R.cab.type == c.id) cabSel->setSelectedId (ci, juce::dontSendNotification); ++ci; }
-    cabSel->onChange = [this, cabSel, push] { st.project.rack.cab.type = cabTypes()[(size_t) cabSel->getSelectedId() - 1].id; push(); };
+    cabSel->onChange = [this, cabSel, push] { st.riff().rack.cab.type = cabTypes()[(size_t) cabSel->getSelectedId() - 1].id; push(); };
     cab->add (cabSel, true);
 
     auto* ch = unit ("Chorus", R.chorus.on);
@@ -248,7 +263,7 @@ void AmpPanel::rebuild()
     for (int i = 0; i < syncs.size(); ++i) { sync->addItem (i == 0 ? "FREE TIME" : "SYNC " + syncs[i], i + 1); if (R.delay.sync == syncs[i]) sync->setSelectedId (i + 1, juce::dontSendNotification); }
     sync->onChange = [this, sync, syncs, push]
     {
-        st.project.rack.delay.sync = syncs[sync->getSelectedId() - 1];
+        st.riff().rack.delay.sync = syncs[sync->getSelectedId() - 1];
         push();
         juce::MessageManager::callAsync ([sp = juce::Component::SafePointer<AmpPanel> (this)] { if (sp) sp->rebuild(); });
     };
@@ -280,6 +295,8 @@ void AmpPanel::resized()
     col.removeFromTop (6);
     auto bb = col.removeFromTop (24);
     storeB.setBounds (bb.removeFromLeft (bb.getWidth() / 2 - 3)); bb.removeFromLeft (6); loadB.setBounds (bb);
+    col.removeFromTop (16);
+    toAll.setBounds (col.removeFromTop (24));
 
     view.setBounds (r.reduced (12, 10));
     const int avail = view.getWidth() - view.getScrollBarThickness() - 4;
@@ -461,16 +478,24 @@ void PluginPanel::showScanner()
         juce::MessageManager::callAsync ([sp = juce::Component::SafePointer<PluginPanel> (this)] { if (sp) sp->scanner.reset(); });
     });
     auto* list = new juce::PluginListComponent (st.engine.formatManager, st.engine.knownPlugins, dead, st.props.getUserSettings(), true);
-    list->setSize (760, 520);
+    // As big as fits on this screen, so the whole list shows (it scrolls when it's longer).
+    auto area = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay() != nullptr
+                    ? juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()->userArea : juce::Rectangle<int> (0, 0, 1280, 800);
+    if (auto* top = getTopLevelComponent())
+        if (auto* d = juce::Desktop::getInstance().getDisplays().getDisplayForRect (top->getScreenBounds())) area = d->userArea;
+    const int w = juce::jmin (980, area.getWidth() - 80), h = juce::jmin (720, area.getHeight() - 100);
+    list->setSize (w, h);
     scanner->setContentOwned (list, true);
-    scanner->setResizable (true, false);
-    scanner->centreWithSize (760, 520);
+    scanner->setResizable (true, true);
+    scanner->setResizeLimits (520, 320, area.getWidth(), area.getHeight());
+    scanner->setBounds (juce::Rectangle<int> (w, h).withCentre (area.getCentre()));
     scanner->setVisible (true);
 }
 
-void PluginPanel::openEditor (int i)
+void PluginPanel::openEditor (int i) { openProcessorEditor (st.engine.plugin (i)); }
+
+void PluginPanel::openProcessorEditor (juce::AudioProcessor* p)
 {
-    auto* p = st.engine.plugin (i);
     if (! p) return;
     if (auto it = editors.find (p); it != editors.end()) { it->second->toFront (true); return; }
     auto w = std::make_unique<ClosingWindow> (p->getName(), [this, p]
@@ -506,12 +531,26 @@ DrumPanel::DrumPanel (AppState& s) : st (s)
             if (onMoreKits) juce::MessageManager::callAsync ([sp = juce::Component::SafePointer<DrumPanel> (this)] { if (sp && sp->onMoreKits) sp->onMoreKits(); });
             return;
         }
+        if (sel == 901)       // "Drum plugin..."
+        {
+            fillKitList();
+            if (onChooseDrumPlugin) juce::MessageManager::callAsync ([sp = juce::Component::SafePointer<DrumPanel> (this)] { if (sp && sp->onChooseDrumPlugin) sp->onChooseDrumPlugin(); });
+            return;
+        }
         const auto name = kitIds[sel - 1];
         if (name.isEmpty() || name == st.project.drumKit) return;
+        const bool wasPlugin = st.project.drumKit == Kits::pluginKit;
         st.project.drumKit = name;
+        if (wasPlugin && onDrumPluginOff) onDrumPluginOff();
         st.changed (R_DRUMS);
         repaint();
     };
+    openPlugin.setTooltip ("Show the drum plugin's window (pick its kit there)");
+    notesBtn.setTooltip ("Which MIDI note each drum sends to the plugin (General MIDI by default)");
+    openPlugin.onClick = [this] { if (onOpenDrumPlugin) onOpenDrumPlugin(); };
+    notesBtn.onClick = [this] { showNoteMap(); };
+    addChildComponent (openPlugin);
+    addChildComponent (notesBtn);
     style.getProperties().set ("lcd", true);
     unit.getProperties().set ("lcd", true);
     for (auto* b : { &crash, &fill }) { b->getProperties().set ("led", true); b->setClickingTogglesState (true); }
@@ -529,7 +568,7 @@ DrumPanel::DrumPanel (AppState& s) : st (s)
         st.changed (R_DRUMS | R_EDITOR);
     };
     swing->onChange = [this] (double v) { st.riff().drums.swing = (float) v; st.changed (0); };
-    volume->onChange = [this] (double v) { st.project.drumVolume = (float) v; st.changed (0); };
+    volume->onChange = [this] (double v) { st.riff().drumVolume = (float) v; st.changed (0); };
     unit.onChange = [this] { st.riff().drums.unit = unit.getSelectedId(); st.changed (0); };
     crash.onClick = [this] { st.riff().drums.crashOnStart = crash.getToggleState(); st.changed (0); };
     fill.onClick = [this] { st.riff().drums.fill = fill.getToggleState(); st.changed (0); };
@@ -569,7 +608,7 @@ void DrumPanel::rebuild()
     for (size_t i = 0; i < drumStyles().size(); ++i) if (d.style == drumStyles()[i].name) style.setSelectedId ((int) i + 1, juce::dontSendNotification);
     if (d.style == "Custom") style.setSelectedId (999, juce::dontSendNotification);
     swing->setValue (d.swing);
-    volume->setValue (st.project.drumVolume);
+    volume->setValue (st.riff().drumVolume);
     unit.setSelectedId (d.unit == 8 ? 8 : 16, juce::dontSendNotification);
     crash.setToggleState (d.crashOnStart, juce::dontSendNotification);
     fill.setToggleState (d.fill, juce::dontSendNotification);
@@ -588,20 +627,63 @@ void DrumPanel::fillKitList()
     for (const auto& k : KitLibrary::catalogue())
         if (KitLibrary::get().isInstalled (k.id) || k.id == st.project.drumKit) kitIds.add (k.id);
     kitIds.add (Kits::classic);
+    const bool usingPlugin = st.project.drumKit == Kits::pluginKit;
+    if (usingPlugin) kitIds.add (Kits::pluginKit);
+    const auto pluginName = st.engine.drumPluginName().isNotEmpty() ? st.engine.drumPluginName() : st.project.drumPlugin.name;
     kit.clear (juce::dontSendNotification);
     for (int i = 0; i < kitIds.size(); ++i)
     {
         const bool missing = KitLibrary::find (kitIds[i]) != nullptr && ! KitLibrary::get().isInstalled (kitIds[i]);
-        if (kitIds[i] == Kits::classic || (i == Kits::names().size() - 1 && kitIds[i] != Kits::classic)) kit.addSeparator();
-        kit.addItem (kitIds[i] + (missing ? " (not installed)" : ""), i + 1);
+        if (kitIds[i] == Kits::classic || kitIds[i] == Kits::pluginKit || (i == Kits::names().size() - 1 && kitIds[i] != Kits::classic)) kit.addSeparator();
+        kit.addItem (kitIds[i] == Kits::pluginKit ? "Plugin: " + pluginName : kitIds[i] + (missing ? " (not installed)" : ""), i + 1);
     }
     kit.addSeparator();
     kit.addItem (juce::String (juce::CharPointer_UTF8 ("Get more kits\xe2\x80\xa6")), 900);
+    kit.addItem (juce::String (juce::CharPointer_UTF8 ("Drum plugin (Kontakt, EZdrummer\xe2\x80\xa6)\xe2\x80\xa6")), 901);
+    openPlugin.setVisible (usingPlugin);
+    notesBtn.setVisible (usingPlugin);
     kit.setSelectedId (juce::jmax (0, kitIds.indexOf (st.project.drumKit)) + 1, juce::dontSendNotification);
-    if (const auto* k = KitLibrary::find (st.project.drumKit))
+    if (usingPlugin)
+        kit.setTooltip (st.engine.hasDrumPlugin() ? "The Virtual Drummer plays " + pluginName + " over MIDI"
+                                                  : pluginName + " isn't loaded, so Black Pearl is playing");
+    else if (const auto* k = KitLibrary::find (st.project.drumKit))
         kit.setTooltip (k->description + (KitLibrary::get().isInstalled (k->id) ? juce::String() : juce::String (". Not installed here, so Black Pearl is playing.")));
     else
         kit.setTooltip (Kits::describe (st.project.drumKit));
+}
+
+void DrumPanel::showNoteMap()
+{
+    auto* aw = new juce::AlertWindow ("Drum plugin notes",
+        "The MIDI note each drum sends. Most drum plugins use General MIDI (kick 36, snare 38, closed hat 42...). "
+        "In Kontakt libraries like Get Good Drums, pick the General MIDI map in the library, or type its notes here.",
+        juce::MessageBoxIconType::NoIcon, this);
+    auto& m = st.project.drumNotes;
+    struct F { const char* key; const char* label; int* ref; };
+    const F fields[] = { { "kick", "Kick", &m.kick }, { "snare", "Snare", &m.snare }, { "chh", "Hi-hat (closed)", &m.hatClosed },
+                         { "ohh", "Hi-hat (open)", &m.hatOpen }, { "ride", "Ride", &m.ride }, { "c1", "Crash 1", &m.crash1 },
+                         { "c2", "Crash 2", &m.crash2 }, { "t1", "Tom (high)", &m.tomHigh }, { "t2", "Tom (mid)", &m.tomMid },
+                         { "t3", "Tom (floor)", &m.tomFloor } };
+    for (auto& f : fields)
+    {
+        aw->addTextEditor (f.key, juce::String (*f.ref), f.label);
+        if (auto* te = aw->getTextEditor (f.key)) te->setInputRestrictions (3, "0123456789");
+    }
+    aw->addButton ("OK", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    aw->addButton ("General MIDI", 2);
+    aw->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    aw->enterModalState (true, juce::ModalCallbackFunction::create ([this, aw] (int r)
+    {
+        auto& map = st.project.drumNotes;
+        if (r == 2) { map = KitLaneMap(); st.changed (R_DRUMS); st.say ("Drum notes set to General MIDI"); return; }
+        if (r != 1) return;
+        auto get = [aw] (const char* k, int def) { auto t = aw->getTextEditorContents (k).trim(); return t.isEmpty() ? def : juce::jlimit (0, 127, t.getIntValue()); };
+        map.kick = get ("kick", map.kick); map.snare = get ("snare", map.snare); map.hatClosed = get ("chh", map.hatClosed);
+        map.hatOpen = get ("ohh", map.hatOpen); map.ride = get ("ride", map.ride); map.crash1 = get ("c1", map.crash1);
+        map.crash2 = get ("c2", map.crash2); map.tomHigh = get ("t1", map.tomHigh); map.tomMid = get ("t2", map.tomMid);
+        map.tomFloor = get ("t3", map.tomFloor);
+        st.changed (R_DRUMS);
+    }), true);
 }
 
 void DrumPanel::setPlayStep (int s) { if (s != grid.playStep) { grid.playStep = s; grid.repaint(); } }
@@ -613,6 +695,11 @@ juce::String DrumPanel::kitLine() const
 {
     const auto& k = st.project.drumKit;
     if (k == Kits::classic) return "Kit: Classic (synthesized)";
+    if (k == Kits::pluginKit)
+    {
+        if (! st.engine.hasDrumPlugin()) return "Kit: " + st.project.drumPlugin.name + " (not loaded - playing Black Pearl)";
+        return "Kit: " + st.engine.drumPluginName() + juce::String (juce::CharPointer_UTF8 ("  \xc2\xb7  ")) + "drum plugin over MIDI";
+    }
     if (const auto* d = KitLibrary::find (k))
     {
         if (! KitLibrary::get().isInstalled (k)) return "Kit: " + k + " (not installed - playing Black Pearl)";
@@ -721,7 +808,15 @@ void DrumPanel::resized()
     col.removeFromTop (40);
     col.removeFromTop (16);                                   // "KIT" label
     kit.setBounds (col.removeFromTop (24)); col.removeFromTop (6);
-    moreKits.setBounds (col.removeFromTop (22)); col.removeFromTop (16);
+    moreKits.setBounds (col.removeFromTop (22));
+    if (openPlugin.isVisible())
+    {
+        col.removeFromTop (6);
+        auto pr = col.removeFromTop (22);
+        openPlugin.setBounds (pr.removeFromLeft (pr.getWidth() / 2 - 3)); pr.removeFromLeft (6);
+        notesBtn.setBounds (pr);
+    }
+    col.removeFromTop (16);
     reset.setBounds (col.removeFromTop (24)); col.removeFromTop (8);
     copyAll.setBounds (col.removeFromTop (24)); col.removeFromTop (16);
     crash.setBounds (col.removeFromTop (24)); col.removeFromTop (8);

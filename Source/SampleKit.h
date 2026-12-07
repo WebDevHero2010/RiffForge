@@ -48,6 +48,7 @@ public:
 namespace Kits
 {
     inline const char* classic = "Classic";              // the original synthesized kit
+    inline const char* pluginKit = "Drum Plugin";        // an instrument plugin (Kontakt, EZdrummer...) played over MIDI
     const juce::StringArray& names();                     // { "Black Pearl", "Red Zeppelin", "Classic" }
     inline const char* defaultKit() { return "Black Pearl"; }
     juce::String describe (const juce::String& name);     // one line for the panel (credit / what it is)

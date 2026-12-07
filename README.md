@@ -155,16 +155,17 @@ The window follows the classic RiffWorks layout: three hardware-style sections, 
 
 **RIFF RECORDER (main area)**
 - Stop, loop-play and record buttons; the riff name; TEMPO / LENGTH / SIGNATURE readouts. Drag a readout, scroll it, or double-click to type.
-- **Every riff has its own tempo, length and time signature,** so a song can go from a 4/4 verse at 120 BPM into a 3/4 bridge at 150. The drums, metronome and count-in follow each riff. A new riff starts with the settings of the riff you had selected. Recorded takes don't stretch, so if you change the tempo or time signature of a riff that already has takes, RiffForge reminds you.
+- **Every riff has its own tempo, length and time signature,** so a song can go from a 4/4 verse at 120 BPM into a 3/4 bridge at 150. The drums, metronome and count-in follow each riff. A new riff starts with the settings of the riff you had selected.
+- **Every riff has its own mix and tone, too.** Each layer's volume, pan, mute and solo, the drum lane's volume, mute and solo, the Virtual Drummer's pattern and the **RIFF EFFECTS** tone all belong to the riff you're looking at. So a guitar can sit on the left in the verse and on the right in the chorus. **MIX TO ALL RIFFS** (beside the layers) and **COPY TO ALL RIFFS** (on RIFF EFFECTS) copy this riff's settings to every riff when you do want them the same. While a song plays, your guitar goes through the tone of the riff that's playing. The drum kit and the PLUGINS chain are the same for the whole song. Recorded takes don't stretch, so if you change the tempo or time signature of a riff that already has takes, RiffForge reminds you.
 - LEAD IN (count-in), ARM (which layer records next), METRONOME, and a yellow **riff notes** pad saved with each riff.
 - **TAP TEMPO** opens a window: click or tap the pad (or press Space) in time with the beat, at least 4 times. It shows the tempo as you go and starts over if you pause for 2 seconds. Choose **USE** to apply it or **KEEP CURRENT** to leave the tempo as it was. Tempo is shared by the whole song.
 
   <img src="docs/screenshots/tap-tempo.png" width="360" alt="Tap Tempo window">
 - The tape across the top shows bars and beats with the playhead.
 - Tabs:
-  - **LAYERS:** the recorded layers, with mute, solo, volume and pan.
-  - **VIRTUAL DRUMMER:** RiffForge's built-in drums. Pick a **KIT** (Black Pearl, Red Zeppelin, Classic, or a kit you've downloaded) for the whole song, then a style and the step grid for each riff. **MORE KITS...** opens the Drum Kits window, where you download, use and delete the optional kits. Drum plugins you add go on **PLUGINS**. New songs start with Black Pearl; songs made before 1.8.0 keep the Classic kit until you change it.
-  - **RIFF EFFECTS:** the amp rack, with presets and A/B tone slots.
+  - **LAYERS:** the recorded layers, with mute, solo, volume and pan for this riff.
+  - **VIRTUAL DRUMMER:** RiffForge's built-in drums. Pick a **KIT** (Black Pearl, Red Zeppelin, Classic, or a kit you've downloaded) for the whole song, then a style and the step grid for each riff. **MORE KITS...** opens the Drum Kits window, where you download, use and delete the optional kits. To play your own drum plugin instead (Kontakt, EZdrummer, Superior Drummer, Addictive Drums...), see [Drum plugins](#drum-plugins). New songs start with Black Pearl; songs made before 1.8.0 keep the Classic kit until you change it.
+  - **RIFF EFFECTS:** the amp rack for this riff, with presets and A/B tone slots.
   - **PLUGINS:** your VST3/AU chain.
   - **TUNER**
   - **SETTINGS:** audio device, guitar input, latency compensation and app updates
@@ -212,6 +213,15 @@ The Virtual Drummer can download three larger multi-sampled acoustic kits. They'
 - A song remembers its kit. If you open it on a computer that doesn't have that kit, it plays Black Pearl and tells you which kit to download.
 - These kits are played by [sfizz](https://sfz.tools/sfizz/), which streams the samples from disk, so they don't use much memory.
 
+### Drum plugins
+The Virtual Drummer can play an instrument plugin over MIDI instead of its own kits, so you can use Kontakt (with libraries like Get Good Drums), EZdrummer, Superior Drummer, Addictive Drums, or any other drum plugin.
+
+1. Scan for plugins once (**PLUGINS > Scan for plugins...**; on a Mac, include AudioUnit). Scanning runs in a separate helper process, so a plugin that crashes while it's being checked only gets marked as failed and the scan carries on.
+2. In **VIRTUAL DRUMMER**, open the **KIT** list and choose **Drum plugin (Kontakt, EZdrummer...)**, then pick the plugin. Its window opens: load your kit there (in Kontakt, load the library).
+3. **OPEN** shows the plugin's window again. **NOTES...** sets the MIDI note each drum sends. RiffForge sends General MIDI drum notes by default (kick 36, snare 38, closed hi-hat 42, open hi-hat 46, ride 51, crashes 49 and 57, toms 48, 45 and 41) on MIDI channel 1. In libraries with their own mapping, choose the library's General MIDI map, or type its notes in.
+
+The plugin and its settings are saved with the song, and exports include it. If a song's drum plugin isn't installed on the computer you open it on, Black Pearl plays instead.
+
 ## Project files
 `.riffforge` files are zip archives containing `project.json` plus each take as 24-bit stereo FLAC, so they're small and portable. Plugin settings are saved inside the project. If a project uses a plugin that isn't installed on the current computer, RiffForge tells you which one is missing and keeps going without it.
 
@@ -237,6 +247,8 @@ Source/SampleKit.*        Reads the built-in SFZ drum kits
 Source/SfzKit.*           Plays downloaded drum kits through sfizz
 Source/KitLibrary.*       The downloadable kit catalogue: download, unpack, check and delete
 Source/KitManager.*       The Drum Kits window
+Source/PluginScanner.*    Scans plugins in a separate helper process
+Source/Ambient*.*         The animated theme backgrounds
 Source/Project.*          Data model and .riffforge file format
 Source/Widgets.h          Hardware skin: brushed panels, screws, chrome knobs, keycaps, LCDs, VU + LED meters
 Tests/                    Headless engine tests + a tiny VST3 used to test hosting
@@ -262,6 +274,6 @@ Bug reports, ideas and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBU
 
 ## Limitations and ideas for next steps
 - VST2 plugins aren't supported (Steinberg no longer distributes the VST2 SDK). Most current plugins ship as VST3.
-- Instrument (MIDI) plugins are skipped. The chain is for audio effects.
+- The PLUGINS chain is for audio effects, and is the same for the whole song. Instrument plugins can play the Virtual Drummer's drums (see [Drum plugins](#drum-plugins)).
 - Takes don't time-stretch when you change tempo.
 - Possible additions: loop recording with multiple takes, re-amping (record dry, change the tone later), loading impulse responses for the cabinet, per-track plugin inserts, MIDI foot-switch control.

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(RiffForge VERSION 1.8.7 LANGUAGES C CXX)
+project(RiffForge VERSION 1.8.8 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -67,6 +67,7 @@ target_sources(RiffForge PRIVATE
     Source/UpdateWindow.cpp
     Source/Ambient.cpp
     Source/AmbientSky.cpp
+    Source/PluginScanner.cpp
     Source/SampleKit.cpp
     Source/SfzKit.cpp
     Source/KitLibrary.cpp
@@ -129,7 +130,7 @@ option(RIFFFORGE_TESTS "Build the headless engine test program" OFF)
 if(RIFFFORGE_TESTS)
     juce_add_console_app(RiffForgeTests PRODUCT_NAME "RiffForgeTests")
     juce_generate_juce_header(RiffForgeTests)
-    target_sources(RiffForgeTests PRIVATE Tests/Tests.cpp Source/Project.cpp Source/Drums.cpp Source/AmpRack.cpp Source/Engine.cpp Source/Updater.cpp Source/Ambient.cpp Source/AmbientSky.cpp Source/SampleKit.cpp Source/SfzKit.cpp Source/KitLibrary.cpp)
+    target_sources(RiffForgeTests PRIVATE Tests/Tests.cpp Source/Project.cpp Source/Drums.cpp Source/AmpRack.cpp Source/Engine.cpp Source/Updater.cpp Source/Ambient.cpp Source/AmbientSky.cpp Source/PluginScanner.cpp Source/SampleKit.cpp Source/SfzKit.cpp Source/KitLibrary.cpp)
     riffforge_add_codecs(RiffForgeTests)
     target_include_directories(RiffForgeTests PRIVATE Source)
     target_compile_definitions(RiffForgeTests PRIVATE JUCE_USE_MP3AUDIOFORMAT=1 JUCE_USE_WINDOWS_MEDIA_FORMAT=1 JUCE_MODAL_LOOPS_PERMITTED=1 DONT_SET_USING_JUCE_NAMESPACE=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_PLUGINHOST_VST3=1 JUCE_PLUGINHOST_LV2=0
@@ -146,4 +147,16 @@ if(RIFFFORGE_TESTS)
     target_link_libraries(RFTestGain PRIVATE juce::juce_audio_utils PUBLIC juce::juce_recommended_config_flags)
     add_dependencies(RiffForgeTests RFTestGain_VST3)
     target_compile_definitions(RiffForgeTests PRIVATE RF_TEST_VST3="${CMAKE_BINARY_DIR}/RFTestGain_artefacts/$<CONFIG>/VST3/RF Test Gain.vst3")
+
+    # ...and a tiny drum instrument, for the Virtual Drummer playing a drum plugin
+    juce_add_plugin(RFTestDrum FORMATS VST3 PRODUCT_NAME "RF Test Drum" COMPANY_NAME "RiffForge"
+        PLUGIN_MANUFACTURER_CODE Rfrg PLUGIN_CODE Rftd IS_SYNTH TRUE NEEDS_MIDI_INPUT TRUE COPY_PLUGIN_AFTER_BUILD FALSE)
+    juce_generate_juce_header(RFTestDrum)
+    target_sources(RFTestDrum PRIVATE Tests/TestDrumPlugin.cpp)
+    target_compile_definitions(RFTestDrum PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
+    target_link_libraries(RFTestDrum PRIVATE juce::juce_audio_utils PUBLIC juce::juce_recommended_config_flags)
+    add_dependencies(RiffForgeTests RFTestDrum_VST3)
+    # the real app, to check it works as the plugin-scanner process
+    target_compile_definitions(RiffForgeTests PRIVATE RF_APP_BINARY="$<TARGET_FILE:RiffForge>")
+    target_compile_definitions(RiffForgeTests PRIVATE RF_TEST_DRUM_VST3="${CMAKE_BINARY_DIR}/RFTestDrum_artefacts/$<CONFIG>/VST3/RF Test Drum.vst3")
 endif()

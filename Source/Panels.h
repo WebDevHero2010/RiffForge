@@ -19,6 +19,7 @@ private:
     AppState& st;
     juce::ComboBox presets;
     juce::TextButton savePresetBtn { "SAVE" }, reloadBtn { "RELOAD PREVIOUS" }, storeA { "STORE A" }, loadA { "LOAD A" }, storeB { "STORE B" }, loadB { "LOAD B" };
+    juce::TextButton toAll { "COPY TO ALL RIFFS" };
     RackSettings previous, slotA, slotB;
     bool hasA = false, hasB = false;
     Skin::Texture colTex;
@@ -40,8 +41,12 @@ public:
 private:
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
     void showAddMenu();
-    void showScanner();
     void openEditor (int slot);
+public:
+    void showScanner();
+    void openProcessorEditor (juce::AudioProcessor*);
+    void closeEditorFor (juce::AudioProcessor* p) { editors.erase (p); }
+private:
     AppState& st;
     juce::TextButton addBtn { "+ Add plugin" }, scanBtn { "Scan for plugins..." };
     juce::Label info;
@@ -58,6 +63,7 @@ public:
     explicit DrumPanel (AppState&);
     ~DrumPanel() override;
     std::function<void()> onMoreKits;     // opens the Drum Kits window
+    std::function<void()> onChooseDrumPlugin, onOpenDrumPlugin, onDrumPluginOff;
     void rebuild();
     void setPlayStep (int step);
     void resized() override;
@@ -84,6 +90,8 @@ private:
     std::unique_ptr<Knob> swing, volume;
     juce::TextButton crash { "CRASH ON 1" }, fill { "FILL LAST BAR" }, reset { "RESET PATTERN" }, copyAll { "COPY TO ALL RIFFS" };
     juce::TextButton moreKits { "MORE KITS..." };
+    juce::TextButton openPlugin { "OPEN" }, notesBtn { "NOTES..." };
+    void showNoteMap();
     Grid grid { st };
     Skin::Texture colTex;
 };
