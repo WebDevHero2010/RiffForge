@@ -6,6 +6,7 @@
 #include "KitLibrary.h"
 #include "Drums.h"
 #include "ToneLibrary.h"
+#include "ToneBrowser.h"
 
 static void styleHeading (juce::Label& l, const juce::String& t)
 {
@@ -71,7 +72,8 @@ struct Unit : juce::Component
             g.setColour (amp ? Theme::ampBorder : Theme::line2); g.drawRoundedRectangle (r, 12, 1);
             g.setColour (amp ? Theme::ampTitle : Theme::muted);
             g.setFont (juce::FontOptions (11.5f, juce::Font::bold).withKerningFactor (0.08f));
-            g.drawText (title.toUpperCase(), 16, 6, getWidth() - 70, 18, juce::Justification::centredLeft);
+            g.drawText (title.toUpperCase(), 16, 6, getWidth() - (mark.isValid() ? 110 : 70), 18, juce::Justification::centredLeft);
+            if (mark.isValid()) T3kBrand::draw (g, mark, juce::Rectangle<float> ((float) getWidth() - 88, 8, 34, 14));
             if (! led.getToggleState()) { g.setColour (Theme::bg.withAlpha (0.45f)); g.fillRoundedRectangle (r.withTrimmedTop (28), 12); }
             return;
         }
@@ -93,7 +95,13 @@ struct Unit : juce::Component
             Skin::screw (g, p, 3.5f, p.x * 0.1f);
         g.setColour (juce::Colour (0xfff4efe2));
         g.setFont (juce::FontOptions (amp ? 15.0f : 13.0f, juce::Font::bold).withKerningFactor (0.08f));
-        g.drawText (title.toUpperCase(), 20, 6, getWidth() - 70, 18, juce::Justification::centredLeft);
+        g.drawText (title.toUpperCase(), 20, 6, getWidth() - (mark.isValid() ? 110 : 70), 18, juce::Justification::centredLeft);
+        if (mark.isValid())
+        {
+            auto mr = juce::Rectangle<float> ((float) getWidth() - 90, 7, 38, 16);
+            g.setColour (juce::Colours::black.withAlpha (0.45f)); g.fillRoundedRectangle (mr, 3);
+            T3kBrand::draw (g, mark, mr.reduced (2.0f, 1.5f), true);
+        }
         if (! led.getToggleState()) { g.setColour (juce::Colours::black.withAlpha (0.45f)); g.fillRoundedRectangle (r.withTrimmedTop (26).reduced (4), 4); }
     }
     void resized() override
@@ -107,6 +115,7 @@ struct Unit : juce::Component
         }
     }
     juce::String title; bool amp; LedToggle led;
+    juce::Image mark;   // the T3K mark, when this unit plays a tone from TONE3000
     juce::OwnedArray<juce::Component> kids; std::vector<int> combos;
 };
 
@@ -271,6 +280,7 @@ void AmpPanel::rebuild()
     if (namTone) ampTitle = "Amp  /  " + juce::String (namTone->arch == "A2" ? "NAM2" : "NAM") + (namTone->creator.isNotEmpty() ? "  by " + namTone->creator : juce::String());
     if (namMissing) ampTitle = "Amp  /  capture missing: playing " + modelLabel;
     auto* amp = unit (ampTitle, R.amp.on, true);
+    if (namTone && namTone->source == "tone3000") amp->mark = T3kBrand::mark();
     auto* model = new juce::ComboBox();
     model->getProperties().set ("lcd", true);
     model->setTooltip (namMissing ? "\"" + R.amp.namName + "\" isn't in your tones on this computer. Add it (or get it from TONE3000) to hear it."
@@ -309,6 +319,7 @@ void AmpPanel::rebuild()
     const auto irTone = R.cab.source == "ir" ? ToneLibrary::get().find (R.cab.ir) : std::optional<ToneInfo>();
     const bool irMissing = R.cab.source == "ir" && ! irTone;
     auto* cab = unit (irMissing ? juce::String ("Cab  /  IR missing") : irTone ? juce::String ("Cab  /  IR") : juce::String ("Cab"), R.cab.on);
+    if (irTone && irTone->source == "tone3000") cab->mark = T3kBrand::mark();
     auto* cabSel = new juce::ComboBox();
     cabSel->getProperties().set ("lcd", true);
     cabSel->setTooltip (irMissing ? "\"" + R.cab.irName + "\" isn't in your tones on this computer, so the classic 4x12 plays instead."

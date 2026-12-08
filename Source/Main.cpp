@@ -260,8 +260,7 @@ public:
         if (! window || tab >= names.size()) { quit(); return; }
         juce::Desktop::getInstance().setMousePosition ({ 1, 1 });       // no hover highlights in the shots
         if (tab == 2 && toneExampleForScreenshots)
-            for (auto& t : ToneLibrary::get().list ("nam"))
-                if (t.source == "example") window->main->useTone (t, "amp");
+            if (auto nams = ToneLibrary::get().list ("nam"); ! nams.empty()) window->main->useTone (nams.front(), "amp");
         window->main->showTab (names[tab]);
         window->main->stepAnimationForTesting (tab == 0 ? 6.0f : 0.5f);
         juce::Timer::callAfterDelay (500, [this, dir, tab]

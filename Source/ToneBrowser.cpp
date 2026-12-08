@@ -3,6 +3,24 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "ToneBrowser.h"
+#include <BinaryData.h>
+
+namespace T3kBrand
+{
+juce::Image logo() { return juce::ImageCache::getFromMemory (BinaryData::tone3000_logo_png, BinaryData::tone3000_logo_pngSize); }
+juce::Image mark() { return juce::ImageCache::getFromMemory (BinaryData::t3k_mark_png, BinaryData::t3k_mark_pngSize); }
+void draw (juce::Graphics& g, const juce::Image& img, juce::Rectangle<float> r, bool centred)
+{
+    if (! img.isValid() || r.isEmpty()) return;
+    const float scale = juce::jmin (r.getWidth() / (float) img.getWidth(), r.getHeight() / (float) img.getHeight());
+    auto dst = juce::Rectangle<float> ((float) img.getWidth() * scale, (float) img.getHeight() * scale);
+    dst = centred ? dst.withCentre (r.getCentre()) : dst.withPosition (r.getX(), r.getCentreY() - dst.getHeight() / 2);
+    juce::Graphics::ScopedSaveState ss (g);
+    g.setOpacity (1.0f);
+    g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
+    g.drawImage (img, dst, juce::RectanglePlacement::stretchToFit);
+}
+}
 
 static constexpr int kRowH = 84, kSideW = 196;
 
@@ -29,11 +47,9 @@ static void drawBadge (juce::Graphics& g, juce::Rectangle<float> r, const juce::
 
 static void drawT3kMark (juce::Graphics& g, juce::Rectangle<float> r)
 {
-    // small "T3K" tag on pictures that came from TONE3000
-    g.setColour (juce::Colours::black.withAlpha (0.65f)); g.fillRoundedRectangle (r, 3);
-    g.setColour (juce::Colours::white);
-    g.setFont (juce::FontOptions (9.0f, juce::Font::bold));
-    g.drawText ("T3K", r, juce::Justification::centred);
+    // the T3K mark on pictures of tones that came from TONE3000
+    g.setColour (juce::Colours::black.withAlpha (0.6f)); g.fillRoundedRectangle (r, 3);
+    T3kBrand::draw (g, T3kBrand::mark(), r.reduced (2.0f, 1.5f), true);
 }
 
 // ------------------------------------------------------------------ sidebar tab
@@ -204,7 +220,7 @@ struct ToneBrowserPanel::Row : public juce::Component
             const auto archTxt = isLocal ? local.arch : juce::String();
             drawBadge (g, pic, type == "ir" ? "IR" : archTxt == "A2" ? "NAM2" : "NAM", type == "ir" ? Theme::ok : hi());
         }
-        if (! isLocal || local.source == "tone3000") drawT3kMark (g, juce::Rectangle<float> (pic.getRight() - 27, pic.getBottom() - 15, 25, 13));
+        if (! isLocal || local.source == "tone3000") drawT3kMark (g, juce::Rectangle<float> (pic.getRight() - 32, pic.getBottom() - 15, 30, 13));
 
         auto r = getLocalBounds().reduced (12, 10).withTrimmedLeft (kRowH - 4 + 8).withTrimmedRight (166);
         g.setColour (Theme::text);
@@ -288,16 +304,16 @@ ToneBrowserPanel::ToneBrowserPanel (AppState& s) : st (s)
     addTab ("t3k-dl", "My downloads");
     addTab ("t3k-created", "My uploads");
 
-    for (auto* b : { &signInBtn, &codeBtn, &signOutBtn, &addBtn, &starterBtn, &prevBtn, &nextBtn, &pickerBtn, &folderBtn, &closeBtn, &splashSignIn })
+    for (juce::TextButton* b : std::initializer_list<juce::TextButton*> { &signInBtn, &codeBtn, &signOutBtn, &addBtn, &starterBtn, &prevBtn, &nextBtn, &pickerBtn, &folderBtn, &closeBtn, &splashSignIn })
     { b->setWantsKeyboardFocus (false); addChildComponent (b); }
-    for (auto* b : { &codeBtn, &signOutBtn, &prevBtn, &nextBtn, &folderBtn }) ghost (*b);
+    for (juce::TextButton* b : std::initializer_list<juce::TextButton*> { &codeBtn, &signOutBtn, &prevBtn, &nextBtn, &folderBtn }) ghost (*b);
     addAndMakeVisible (view);
     view.setViewedComponent (&list, false);
     view.setScrollBarsShown (true, false);
-    powered.setColour (juce::HyperlinkButton::textColourId, hi());
-    powered.setFont (juce::FontOptions (12.0f, juce::Font::bold), false, juce::Justification::centredLeft);
     powered.setTooltip (T3k::siteUrl);
+    powered.setMouseCursor (juce::MouseCursor::PointingHandCursor);
     addAndMakeVisible (powered);
+
     arch.addItem ("NAM2 + NAM", 1); arch.addItem ("NAM2 (A2) only", 2); arch.addItem ("NAM (A1) only", 3);
     arch.setSelectedId (1, juce::dontSendNotification);
     arch.setTooltip ("NAM2 (A2) captures are newer and lighter on your computer; NAM (A1) is the original format. RiffForge plays both.");
@@ -577,7 +593,7 @@ void ToneBrowserPanel::resized()
         t->setBounds (s.removeFromTop (21));
         ++i;
     }
-    powered.setBounds (sidebar.getX(), footer.getY() - 4, kSideW - 24, 20);
+    powered.setBounds (sidebar.getX(), footer.getY() - 6, kSideW - 24, 26);
 
     auto top = main.removeFromTop (36);
     starterBtn.setBounds (top.removeFromRight (170).withSizeKeepingCentre (170, 28));
@@ -591,7 +607,7 @@ void ToneBrowserPanel::resized()
     auto f = footer;
     closeBtn.setBounds (f.removeFromRight (100).withSizeKeepingCentre (100, 30));
     f.removeFromRight (10);
-    pickerBtn.setBounds (f.removeFromRight (180).withSizeKeepingCentre (180, 30));
+    pickerBtn.setBounds (f.removeFromRight (220).withSizeKeepingCentre (220, 30));
     f.removeFromRight (10);
     folderBtn.setBounds (f.removeFromRight (120).withSizeKeepingCentre (120, 30));
     f.removeFromLeft (kSideW - 20);
@@ -654,7 +670,8 @@ void ToneBrowserPanel::paint (juce::Graphics& g)
     heading (sidebar.withHeight (20), "MY TONES");
     if (tabs.size() > 3)
     {
-        heading (tabs[3]->getBounds().translated (0, -24).withHeight (20).withX (sidebar.getX()), "TONE3000");
+        // the TONE3000 section starts with their logo
+        T3kBrand::draw (g, T3kBrand::logo(), tabs[3]->getBounds().translated (0, -25).withHeight (16).withX (sidebar.getX() + 1).withWidth (110).toFloat());
         for (auto* t : tabs)
         {
             if (t->tabId == "genre-" + T3k::genres()[0]) heading (t->getBounds().translated (0, -20).withHeight (18).withX (sidebar.getX()), "GENRES");
@@ -663,14 +680,29 @@ void ToneBrowserPanel::paint (juce::Graphics& g)
     }
     g.setColour (Theme::line); g.fillRect (sidebar.getRight() + 6, sidebar.getY(), 1, sidebar.getHeight());
 
-    // the list area's title
+    // the list area's title (TONE3000 lists start with their logo)
     auto title = splash.withHeight (36).translated (0, -42);
     juce::String t;
     for (auto* b : tabs) if (b->selected) t = b->getName();
     if (tab.startsWith ("genre-")) t << " tones";
+    if (remoteTab())
+    {
+        T3kBrand::draw (g, T3kBrand::logo(), title.removeFromLeft (118).withSizeKeepingCentre (118, 17).toFloat());
+        title.removeFromLeft (10);
+    }
     g.setColour (Theme::text);
     g.setFont (juce::FontOptions (16.0f, juce::Font::bold));
     g.drawText (t, title, juce::Justification::centredLeft);
+
+    // "Powered by" + the logo, linking to tone3000.com
+    {
+        auto pr = powered.getBounds();
+        g.setColour (Theme::muted);
+        g.setFont (juce::FontOptions (11.5f));
+        const int w = juce::GlyphArrangement::getStringWidthInt (juce::FontOptions (11.5f), "Powered by") + 6;
+        g.drawText ("Powered by", pr.removeFromLeft (w), juce::Justification::centredLeft);
+        T3kBrand::draw (g, T3kBrand::logo(), pr.withSizeKeepingCentre (pr.getWidth(), 14).toFloat());
+    }
 
     if (remoteTab() && ! signedIn())
     {
@@ -679,14 +711,23 @@ void ToneBrowserPanel::paint (juce::Graphics& g)
         g.setColour (card()); g.fillRoundedRectangle (c, 12);
         g.setColour (hi().withAlpha (0.5f)); g.drawRoundedRectangle (c.reduced (0.5f), 12, 1.2f);
         auto in = c.reduced (28, 24);
-        g.setColour (Theme::text);
-        g.setFont (juce::FontOptions (22.0f, juce::Font::bold));
-        g.drawText (juce::String (juce::CharPointer_UTF8 ("RiffForge \xc3\x97 TONE3000")), in.removeFromTop (34), juce::Justification::centred);
+        {
+            // RiffForge  x  [TONE3000 logo]
+            auto row = in.removeFromTop (34);
+            const juce::FontOptions f (22.0f, juce::Font::bold);
+            const juce::String left = juce::String (juce::CharPointer_UTF8 ("RiffForge  \xc3\x97  "));
+            const float tw = (float) juce::GlyphArrangement::getStringWidthInt (f, left), lw = 170.0f;
+            const float x0 = row.getCentreX() - (tw + lw) / 2;
+            g.setColour (Theme::text);
+            g.setFont (f);
+            g.drawText (left, juce::Rectangle<float> (x0, row.getY(), tw, row.getHeight()), juce::Justification::centredLeft);
+            T3kBrand::draw (g, T3kBrand::logo(), juce::Rectangle<float> (x0 + tw, row.getY() + 5, lw, row.getHeight() - 10));
+        }
         in.removeFromTop (8);
         g.setColour (Theme::text.withAlpha (0.85f));
         g.setFont (juce::FontOptions (14.0f));
         g.drawFittedText ("TONE3000 is a free community library of amp captures and cab impulse responses, made by players and creators. "
-                          "Sign in with your TONE3000 account to browse by genre and download the ones you like straight into RiffForge.",
+                          "Sign in with your TONE3000 account to browse tones and download the ones you like straight into RiffForge.",
                           in.removeFromTop (76).toNearestInt(), juce::Justification::centredTop, 4, 0.9f);
         g.setColour (Theme::muted);
         g.setFont (juce::FontOptions (12.0f));
@@ -707,6 +748,21 @@ void ToneBrowserPanel::paint (juce::Graphics& g)
         g.drawText ("Page " + juce::String (page) + " of " + juce::String (totalPages),
                     juce::Rectangle<int> (prevBtn.getRight(), prevBtn.getY(), nextBtn.getX() - prevBtn.getRight(), prevBtn.getHeight()), juce::Justification::centred);
     }
+}
+
+void ToneBrowserPanel::MarkButton::paintButton (juce::Graphics& g, bool over, bool down)
+{
+    auto& lf = getLookAndFeel();
+    lf.drawButtonBackground (g, *this, findColour (getToggleState() ? buttonOnColourId : buttonColourId), over, down);
+    auto r = getLocalBounds().reduced (12, 0);
+    auto markArea = r.removeFromLeft (38).toFloat().withSizeKeepingCentre (38, 14);
+    T3kBrand::draw (g, T3kBrand::mark(), markArea, true);
+    r.removeFromLeft (6);
+    // the text, drawn the way the look-and-feel draws button text, in the space after the mark
+    juce::Graphics::ScopedSaveState ss (g);
+    g.reduceClipRegion (r);
+    g.setOrigin (r.getX() - 12 - 22, 0);
+    lf.drawButtonText (g, *this, over, down);
 }
 
 // ------------------------------------------------------------------ starter tones

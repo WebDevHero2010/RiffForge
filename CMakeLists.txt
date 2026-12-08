@@ -46,7 +46,7 @@ juce_add_gui_app(RiffForge
 
 juce_generate_juce_header(RiffForge)
 
-juce_add_binary_data(RiffForgeData SOURCES Resources/icon.png)
+juce_add_binary_data(RiffForgeData SOURCES Resources/icon.png Resources/TONE3000/tone3000_logo.png Resources/TONE3000/t3k_mark.png)
 
 # Virtual Drummer kits (AVL Drumkits by Glen MacArthur, CC BY-SA 3.0 - see Resources/Kits/AVL-Drumkits)
 file(GLOB RIFFFORGE_KIT_FILES CONFIGURE_DEPENDS

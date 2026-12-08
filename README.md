@@ -209,7 +209,9 @@ The **AMP RACK** tab plays your guitar through a **NAM capture** ([Neural Amp Mo
 - Captures trained at 48 kHz (almost all of them) are resampled when your interface runs at another rate, so they sound the same at 44.1 or 96 kHz. The few milliseconds this adds are taken off your takes along with the rest of the latency.
 - Your tones are kept in a `Tones` folder next to RiffForge's settings (**OPEN FOLDER** shows it).
 
-**TONE3000.** [TONE3000](https://www.tone3000.com) is a free community library of NAM captures and IRs. **BROWSE TONE3000** opens the Tones window, where you can:
+<a href="https://www.tone3000.com"><img src="Resources/TONE3000/tone3000_logo.png" height="28" alt="TONE3000"></a>
+
+**TONE3000.** [TONE3000](https://www.tone3000.com) is a free community library of NAM captures and IRs, made by players and creators, so you can find the tone of almost any amp, pedal or cab without buying the gear. **BROWSE TONE3000** opens the Tones window, where you can:
 1. Sign in with your (free) TONE3000 account. Your browser opens TONE3000; approve RiffForge there and you come straight back. If your browser doesn't send you back, use **Sign in with a code** instead.
 2. Browse **Trending** and **Latest**, and see your own **favorites**, **downloads** and **uploads**. Browsing by genre (Rock, Metal, Punk, Blues, Jazz, Country, Clean, Pop...) is coming once TONE3000 switches it on for RiffForge.
 3. Click **GET** to download a tone into your library (RiffForge picks the NAM2 standard size when there is one), then **USE AS AMP** or **USE AS CAB**. **MORE ON TONE3000...** opens TONE3000's full catalogue in your browser; pick a tone there and it's sent back to RiffForge.
@@ -289,7 +291,7 @@ RiffForge is built on [JUCE](https://juce.com), which is used under its AGPLv3 o
 
 **Amp modeling:** NAM captures are played by [NeuralAmpModelerCore](https://github.com/sdatkinson/NeuralAmpModelerCore) by Steven Atkinson (MIT), with [Eigen](https://eigen.tuxfamily.org) (MPL-2.0) and [nlohmann/json](https://github.com/nlohmann/json) (MIT). They're downloaded at build time. The example capture that comes with RiffForge is NeuralAmpModelerCore's own example model (MIT), in [Resources/Tones](Resources/Tones) with its licence.
 
-**TONE3000:** tones from [TONE3000](https://www.tone3000.com) are downloaded only when you ask, and stay under their creators' licences. RiffForge is an independent app that uses TONE3000's API.
+**TONE3000:** tones from [TONE3000](https://www.tone3000.com) are downloaded only when you ask, and stay under their creators' licences. RiffForge is an independent app that uses TONE3000's API. The TONE3000 logo and T3K mark in [Resources/TONE3000](Resources/TONE3000) are TONE3000's, used to credit them as their API guidelines ask; they aren't covered by RiffForge's licence.
 
 **Drum samples:** The Black Pearl and Red Zeppelin kits are the [AVL Drumkits](http://www.bandshed.net/avldrumkits/) by **Glen MacArthur**, licensed [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). They're bundled unmodified (a subset of the kit pieces) in [Resources/Kits/AVL-Drumkits](Resources/Kits/AVL-Drumkits), which also holds the licence. The samples stay under their own licence, not RiffForge's. Music you make with them is yours, and needs no credit.
 

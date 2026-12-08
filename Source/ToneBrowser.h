@@ -7,6 +7,15 @@
 #include "ToneLibrary.h"
 #include "Tone3000.h"
 
+// TONE3000's official logo (for entry points and list headers) and T3K mark (compact places).
+namespace T3kBrand
+{
+    juce::Image logo();
+    juce::Image mark();
+    // Draws an image to fit inside r, keeping its shape (left-aligned unless centred).
+    void draw (juce::Graphics&, const juce::Image&, juce::Rectangle<float> r, bool centred = false);
+}
+
 // =====================================================================================
 // The "Tones" window (AMP RACK > BROWSE TONES...): your tone library (NAM captures and
 // cab IRs, your own and downloaded), and TONE3000's catalogue to browse by genre,
@@ -55,11 +64,18 @@ private:
     juce::OwnedArray<TabButton> tabs;
     juce::OwnedArray<Row> rows;
     juce::Viewport view; juce::Component list;
+    // a button with the T3K mark before its text (it opens TONE3000's own picker)
+    struct MarkButton : juce::TextButton
+    {
+        using juce::TextButton::TextButton;
+        void paintButton (juce::Graphics&, bool over, bool down) override;
+    };
+    MarkButton pickerBtn { "MORE ON TONE3000..." };
     juce::TextButton signInBtn { "SIGN IN TO TONE3000" }, codeBtn { "Sign in with a code" }, signOutBtn { "Sign out" },
                      addBtn { "ADD FILES..." }, starterBtn { "GET STARTER TONES" }, prevBtn { "<  PREV" }, nextBtn { "NEXT  >" },
-                     pickerBtn { "MORE ON TONE3000..." }, folderBtn { "OPEN FOLDER" }, closeBtn { "CLOSE" }, splashSignIn { "SIGN IN WITH TONE3000" };
+                     folderBtn { "OPEN FOLDER" }, closeBtn { "CLOSE" }, splashSignIn { "SIGN IN WITH TONE3000" };
     juce::ComboBox arch;
-    juce::HyperlinkButton powered { "Powered by TONE3000", juce::URL (T3k::siteUrl) };
+    juce::HyperlinkButton powered { {}, juce::URL (T3k::siteUrl) };   // "Powered by" + the logo, drawn in paint
     juce::Image avatar;
     juce::String codeShown;        // a sign-in code waiting for approval
     std::unique_ptr<juce::FileChooser> chooser;
