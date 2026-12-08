@@ -11,16 +11,23 @@ constexpr int kMaxTracks = 16;   // layers per project
 
 namespace Lane { enum { crash, ride, ohh, chh, tom, snare, kick, count }; }
 
+// Drum steps: off, hit, accent, ghost (a quiet hit)
+namespace Step { enum : uint8_t { off = 0, hit = 1, accent = 2, ghost = 3 }; }
+
 struct DrumPart
 {
     bool enabled = true;
-    juce::String style = "Rock";
+    juce::String style = "Rock";        // the pattern's name, as shown ("Custom" once edited)
+    juce::String patternId = "rf:rock"; // where it came from in the pattern library (see DrumPatterns.h)
+    juce::String genre = "Rock";
     float swing = 0.0f;
     int unit = 16;             // 16 = 16th swing, 8 = 8th-note shuffle
     bool crashOnStart = true;
     bool fill = false;
-    std::array<std::vector<uint8_t>, Lane::count> pattern;  // one bar; 0 off, 1 hit, 2 accent
-    int steps() const { return (int) pattern[0].size(); }
+    int bars = 1;              // the pattern's length: 1, 2 or 4 bars, looped through the riff
+    std::array<std::vector<uint8_t>, Lane::count> pattern;  // 16th steps for all its bars (Step::)
+    int length() const { return (int) pattern[0].size(); }
+    int stepsPerBar() const { return bars > 0 ? length() / bars : length(); }
 };
 
 // A layer's mix in one riff. Every riff has its own (so a guitar can sit left in the verse

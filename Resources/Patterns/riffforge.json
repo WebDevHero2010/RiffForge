@@ -1,0 +1,594 @@
+{
+ "about": "RiffForge's own drum patterns. Part of RiffForge (AGPL-3.0-or-later). Lanes: one character per 16th: . off, x hit, X accent, g ghost.",
+ "version": 1,
+ "patterns": [
+  {
+   "id": "rf:rock",
+   "name": "Rock",
+   "genre": "Rock",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 4,
+   "bars": 1,
+   "lanes": {
+    "chh": "X.x.X.x.X.x.X.x.",
+    "snare": "....X.......X...",
+    "kick": "x.......x.x....."
+   }
+  },
+  {
+   "id": "rf:hard-rock",
+   "name": "Hard Rock",
+   "genre": "Rock",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 4,
+   "bars": 1,
+   "lanes": {
+    "chh": "X.X.X.X.X.X.X.X.",
+    "snare": "....X.......X...",
+    "kick": "x.....x.x.x....."
+   }
+  },
+  {
+   "id": "rf:half-time",
+   "name": "Half-Time",
+   "genre": "Rock",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 4,
+   "bars": 1,
+   "lanes": {
+    "chh": "X.x.X.x.X.x.X.x.",
+    "snare": "........X.......",
+    "kick": "x.....x...x....."
+   }
+  },
+  {
+   "id": "rf:funk",
+   "name": "Funk",
+   "genre": "Funk",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 4,
+   "bars": 1,
+   "lanes": {
+    "ohh": "..............x.",
+    "chh": "XxxxXxxxXxxxXxxx",
+    "snare": "....X..x.x..X...",
+    "kick": "x..x..x...x..x.."
+   },
+   "swing": 0.25,
+   "unit": 16
+  },
+  {
+   "id": "rf:blues-shuffle",
+   "name": "Blues Shuffle",
+   "genre": "Blues",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 4,
+   "bars": 1,
+   "lanes": {
+    "chh": "X.x.X.x.X.x.X.x.",
+    "snare": "....X.......X...",
+    "kick": "x.......x......."
+   },
+   "swing": 1.0,
+   "unit": 8
+  },
+  {
+   "id": "rf:metal",
+   "name": "Metal",
+   "genre": "Metal",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 4,
+   "bars": 1,
+   "lanes": {
+    "ride": "X...X...X...X...",
+    "snare": "....X.......X...",
+    "kick": "xxxxxxxxxxxxxxxx"
+   }
+  },
+  {
+   "id": "rf:punk",
+   "name": "Punk",
+   "genre": "Punk",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 4,
+   "bars": 1,
+   "lanes": {
+    "chh": "x.x.x.x.x.x.x.x.",
+    "snare": "..X...X...X...X.",
+    "kick": "x...x...x...x..."
+   }
+  },
+  {
+   "id": "rf:ballad",
+   "name": "Ballad",
+   "genre": "Pop",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 4,
+   "bars": 1,
+   "lanes": {
+    "ride": "x...x...x...x...",
+    "snare": "....X.......X...",
+    "kick": "x.......x..x...."
+   }
+  },
+  {
+   "id": "rf:disco",
+   "name": "Disco",
+   "genre": "Dance",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 4,
+   "bars": 1,
+   "lanes": {
+    "ohh": "..x...x...x...x.",
+    "chh": "x...x...x...x...",
+    "snare": "....X.......X...",
+    "kick": "x...x...x...x..."
+   }
+  },
+  {
+   "id": "rf:reggae",
+   "name": "Reggae",
+   "genre": "Reggae",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 4,
+   "bars": 1,
+   "lanes": {
+    "chh": "x.x.x.x.x.x.x.x.",
+    "snare": "........X.......",
+    "kick": "........x......."
+   },
+   "swing": 0.5,
+   "unit": 8
+  },
+  {
+   "id": "rf:country-train",
+   "name": "Country Train",
+   "genre": "Country",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 4,
+   "bars": 1,
+   "lanes": {
+    "snare": "xxXxxxXxxxXxxxXx",
+    "kick": "x.......x......."
+   }
+  },
+  {
+   "id": "rf:thrash-skank",
+   "name": "Thrash Skank",
+   "genre": "Metal",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 4,
+   "bars": 1,
+   "lanes": {
+    "crash": "X...............",
+    "ride": "....x...x...x...",
+    "snare": "..X...X...X...X.",
+    "kick": "X...x...x...x..."
+   }
+  },
+  {
+   "id": "rf:gallop",
+   "name": "Gallop",
+   "genre": "Metal",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 4,
+   "bars": 1,
+   "lanes": {
+    "crash": "X...............",
+    "ride": "....x...x...x...",
+    "snare": "....X.......X...",
+    "kick": "X.xxx.xxx.xxx.xx"
+   }
+  },
+  {
+   "id": "rf:double-kick-crash",
+   "name": "Double Kick & Crash",
+   "genre": "Metal",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 4,
+   "bars": 1,
+   "lanes": {
+    "crash": "X...x...x...x...",
+    "snare": "....X.......X...",
+    "kick": "xxxxxxxxxxxxxxxx"
+   }
+  },
+  {
+   "id": "rf:blast-beat",
+   "name": "Blast Beat",
+   "genre": "Metal",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 4,
+   "bars": 1,
+   "lanes": {
+    "crash": "X...............",
+    "ride": "x.x.x.x.x.x.x.x.",
+    "snare": ".X.X.X.X.X.X.X.X",
+    "kick": "x.x.x.x.x.x.x.x."
+   }
+  },
+  {
+   "id": "rf:hammer-blast",
+   "name": "Hammer Blast",
+   "genre": "Metal",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 4,
+   "bars": 1,
+   "lanes": {
+    "crash": "X.x.x.x.x.x.x.x.",
+    "snare": "X.x.x.x.x.x.x.x.",
+    "kick": "x.x.x.x.x.x.x.x."
+   }
+  },
+  {
+   "id": "rf:breakdown",
+   "name": "Breakdown",
+   "genre": "Metal",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 4,
+   "bars": 2,
+   "lanes": {
+    "crash": "X.......X.......",
+    "snare": "........X.......",
+    "kick": "X..X..X...X..X..X..X..X...XX.X.."
+   }
+  },
+  {
+   "id": "rf:djent-groove",
+   "name": "Djent Groove",
+   "genre": "Metal",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 4,
+   "bars": 2,
+   "lanes": {
+    "ride": "X...X...X...X...",
+    "snare": "........X.......",
+    "kick": "X..X.X..X..X.X..X.X..X..X..X..XX"
+   }
+  },
+  {
+   "id": "rf:half-time-metal",
+   "name": "Half-Time Metal",
+   "genre": "Metal",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 4,
+   "bars": 1,
+   "lanes": {
+    "crash": "X...x...x...x...",
+    "snare": "........X.......",
+    "kick": "XX..xx..XX..xx.."
+   }
+  },
+  {
+   "id": "rf:d-beat",
+   "name": "D-Beat",
+   "genre": "Punk",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 4,
+   "bars": 1,
+   "lanes": {
+    "crash": "X.x.x.x.x.x.x.x.",
+    "snare": "....X.......X...",
+    "kick": "X.....x.X.....x."
+   }
+  },
+  {
+   "id": "rf:pop-punk",
+   "name": "Pop Punk",
+   "genre": "Punk",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 4,
+   "bars": 1,
+   "lanes": {
+    "chh": "X.x.X.x.X.x.X.x.",
+    "snare": "....X.......X...",
+    "kick": "X.x...x.X.x...x."
+   }
+  },
+  {
+   "id": "rf:hardcore-half-time",
+   "name": "Hardcore Half-Time",
+   "genre": "Punk",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 4,
+   "bars": 1,
+   "lanes": {
+    "crash": "X...x...x...x...",
+    "snare": "........X.......",
+    "kick": "X.....x...x....."
+   }
+  },
+  {
+   "id": "rf:two-step",
+   "name": "Two-Step",
+   "genre": "Country",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 4,
+   "bars": 1,
+   "lanes": {
+    "chh": "x.x.x.x.x.x.x.x.",
+    "snare": "....x.......x...",
+    "kick": "X.......X......."
+   }
+  },
+  {
+   "id": "rf:country-shuffle",
+   "name": "Country Shuffle",
+   "genre": "Country",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 4,
+   "bars": 1,
+   "lanes": {
+    "chh": "X.x.X.x.X.x.X.x.",
+    "snare": "....X.......X...",
+    "kick": "X.....x.X.....x."
+   },
+   "swing": 1.0,
+   "unit": 8
+  },
+  {
+   "id": "rf:country-waltz",
+   "name": "Country Waltz",
+   "genre": "Country",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 3,
+   "bars": 1,
+   "lanes": {
+    "chh": "X...x...x...",
+    "snare": "....x...x...",
+    "kick": "X..........."
+   }
+  },
+  {
+   "id": "rf:slow-blues",
+   "name": "Slow Blues",
+   "genre": "Blues",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 4,
+   "bars": 1,
+   "lanes": {
+    "ride": "X.x.X.x.X.x.X.x.",
+    "snare": "....X.......X...",
+    "kick": "X.......X.....x."
+   },
+   "swing": 1.0,
+   "unit": 8
+  },
+  {
+   "id": "rf:texas-shuffle",
+   "name": "Texas Shuffle",
+   "genre": "Blues",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 4,
+   "bars": 1,
+   "lanes": {
+    "chh": "X.x.X.x.X.x.X.x.",
+    "snare": "..g.X.g...g.X.g.",
+    "kick": "X.......X......."
+   },
+   "swing": 1.0,
+   "unit": 8
+  },
+  {
+   "id": "rf:swing-ride",
+   "name": "Swing Ride",
+   "genre": "Jazz",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 4,
+   "bars": 1,
+   "lanes": {
+    "ride": "X...X.x.X...X.x.",
+    "chh": "....x.......x...",
+    "kick": "g...g...g...g..."
+   },
+   "swing": 1.0,
+   "unit": 8
+  },
+  {
+   "id": "rf:jazz-waltz",
+   "name": "Jazz Waltz",
+   "genre": "Jazz",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 3,
+   "bars": 1,
+   "lanes": {
+    "ride": "X...X.x.X.x.",
+    "chh": "....x...x...",
+    "kick": "g..........."
+   },
+   "swing": 1.0,
+   "unit": 8
+  },
+  {
+   "id": "rf:jazz-ballad",
+   "name": "Jazz Ballad",
+   "genre": "Jazz",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 4,
+   "bars": 1,
+   "lanes": {
+    "ride": "X...x.x.X...x.x.",
+    "chh": "....x.......x...",
+    "kick": "g.......g......."
+   },
+   "swing": 1.0,
+   "unit": 8
+  },
+  {
+   "id": "rf:four-on-the-floor",
+   "name": "Four on the Floor",
+   "genre": "Pop",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 4,
+   "bars": 1,
+   "lanes": {
+    "chh": "x.x.x.x.x.x.x.x.",
+    "snare": "....X.......X...",
+    "kick": "X...X...X...X..."
+   }
+  },
+  {
+   "id": "rf:pop-rock",
+   "name": "Pop Rock",
+   "genre": "Pop",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 4,
+   "bars": 1,
+   "lanes": {
+    "chh": "X.x.X.x.X.x.X.x.",
+    "snare": "....X.......X...",
+    "kick": "X......xX.x....."
+   }
+  },
+  {
+   "id": "rf:pop-waltz",
+   "name": "Pop Waltz",
+   "genre": "Pop",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 3,
+   "bars": 1,
+   "lanes": {
+    "chh": "X.x.x.x.x.x.",
+    "snare": "....x...x...",
+    "kick": "X..........."
+   }
+  },
+  {
+   "id": "rf:boom-bap",
+   "name": "Boom Bap",
+   "genre": "Hip-Hop",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 4,
+   "bars": 1,
+   "lanes": {
+    "chh": "x.x.x.x.x.x.x.x.",
+    "snare": "....X.......X...",
+    "kick": "X.....x...X..x.."
+   },
+   "swing": 0.4,
+   "unit": 16
+  },
+  {
+   "id": "rf:trap",
+   "name": "Trap",
+   "genre": "Hip-Hop",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 4,
+   "bars": 1,
+   "lanes": {
+    "chh": "x.x.x.x.x.x.xxxx",
+    "snare": "........X.......",
+    "kick": "X......X..X....."
+   }
+  },
+  {
+   "id": "rf:steppers",
+   "name": "Steppers",
+   "genre": "Reggae",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 4,
+   "bars": 1,
+   "lanes": {
+    "chh": "..x...x...x...x.",
+    "snare": "........x.......",
+    "kick": "X...X...X...X..."
+   },
+   "swing": 0.5,
+   "unit": 8
+  },
+  {
+   "id": "rf:rockers",
+   "name": "Rockers",
+   "genre": "Reggae",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 4,
+   "bars": 1,
+   "lanes": {
+    "chh": "x.x.x.x.x.x.x.x.",
+    "snare": "....x.......x...",
+    "kick": "X.....x.X.....x."
+   },
+   "swing": 0.5,
+   "unit": 8
+  },
+  {
+   "id": "rf:bossa-nova",
+   "name": "Bossa Nova",
+   "genre": "Latin",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 4,
+   "bars": 2,
+   "lanes": {
+    "chh": "x.x.x.x.x.x.x.x.",
+    "snare": "x..x..x...x..x....x..x...x..x...",
+    "kick": "X..xX..xX..xX..x"
+   }
+  },
+  {
+   "id": "rf:motown",
+   "name": "Motown",
+   "genre": "Soul & R&B",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 4,
+   "bars": 1,
+   "lanes": {
+    "chh": "x.x.x.x.x.x.x.x.",
+    "snare": "X...X...X...X...",
+    "kick": "X.......X......."
+   }
+  },
+  {
+   "id": "rf:breakbeat",
+   "name": "Breakbeat",
+   "genre": "Dance",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 4,
+   "bars": 1,
+   "lanes": {
+    "chh": "x.x.x.x.x.x.x.x.",
+    "snare": "....X..x.x..X...",
+    "kick": "X.X.......X....."
+   }
+  }
+ ]
+}

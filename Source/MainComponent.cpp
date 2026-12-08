@@ -971,7 +971,12 @@ void MainComponent::timerCallback()
     progress.set (here ? pos.progress : -1, engine.isRecording(), false);
     lanes.setPlayhead (here ? pos.progress : -1, engine.isRecording());
     grid.setLive (pos.riffId);
-    drumPanel->setPlayStep (here ? pos.step : -1);
+    {
+        // where in the (1, 2 or 4 bar) pattern the drummer is
+        const auto& d = st.riff().drums;
+        const int bars = juce::jmax (1, d.bars);
+        drumPanel->setPlayStep (here ? ((pos.bar - 1) % bars) * d.stepsPerBar() + pos.step : -1);
+    }
     if (engine.mode() == PlayMode::song)
     {
         double t = 0;

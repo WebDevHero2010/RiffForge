@@ -8,12 +8,15 @@
 #include "SampleKit.h"
 #include "SfzKit.h"
 
-struct DrumStyle { const char* name; float swing; int unit; const char* lanes[Lane::count]; };
-const std::vector<DrumStyle>& drumStyles();
 const char* laneLabel (int lane);
 
-void setPatternFromStyle (DrumPart&, const juce::String& style, int steps);
-void resizePattern (DrumPart&, int steps);
+// Puts a pattern from the library (DrumPatterns.h) in a part, by name ("Rock", "Funk"...);
+// unknown names get Rock. stepsPerBar: the riff's (beats per bar x 4).
+void setPatternFromStyle (DrumPart&, const juce::String& style, int stepsPerBar);
+// Fits a part to a new time signature, keeping its number of bars.
+void resizePattern (DrumPart&, int stepsPerBar);
+// How loud each kind of step plays.
+inline float stepVelocity (int v) { return v == Step::accent ? 1.0f : v == Step::ghost ? 0.35f : 0.7f; }
 DrumPart defaultDrums (int beatsPerBar);
 double swingOffset (int step, double stepDur, float swing, int unit);
 

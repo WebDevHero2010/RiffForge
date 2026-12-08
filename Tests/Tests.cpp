@@ -19,6 +19,7 @@
 #include "NamAmp.h"
 #include "ToneLibrary.h"
 #include "Tone3000.h"
+#include "DrumPatterns.h"
 
 static int failures = 0;
 #define CHECK(cond, msg) do { if (cond) std::cout << "PASS  " << msg << "\n"; else { std::cout << "FAIL  " << msg << "\n"; ++failures; } } while (0)
@@ -146,13 +147,15 @@ int main (int argc, char** argv)
         CHECK (inStep && q.riffs[1].mix[0].pan == 0.0f, "riffs: layer mixes follow added and removed layers");
     }
 
-    // every drum style renders
-    for (auto& st : drumStyles())
+    // every one of RiffForge's own drum patterns renders
+    for (auto& st : DrumPatterns::get().all())
     {
+        if (st.source != "riffforge") continue;
         Project q = Project::createDemo();
-        setPatternFromStyle (q.riffs[0].drums, st.name, q.beatsPerBar * 4);
+        q.riffs[0].beatsPerBar = st.beats;
+        st.applyTo (q.riffs[0].drums, st.beats);
         juce::AudioBuffer<float> b; renderOffline (q, { q.riffs[0].id }, -1, 48000, b);
-        CHECK (peakOf (b) > 0.05f, juce::String ("style ") + st.name);
+        CHECK (peakOf (b) > 0.05f, juce::String ("pattern ") + st.name);
     }
     // 3/4 time
     {
@@ -240,7 +243,6 @@ int main (int argc, char** argv)
                     auto& r = q.riffs[0];
                     r.bars = 4; r.bpm = juce::String (style) == "Ballad" ? 76 : juce::String (style) == "Metal" ? 150 : 104; r.beatsPerBar = 4;
                     r.drums.style = style; setPatternFromStyle (r.drums, style, 16);
-                    const auto& st = drumStyles(); for (auto& x : st) if (juce::String (x.name) == style) { r.drums.swing = x.swing; r.drums.unit = x.unit; }
                     r.drums.crashOnStart = true; r.drums.fill = true;
                     juce::AudioBuffer<float> b;
                     renderOffline (q, { r.id }, -2, 44100, b);
@@ -627,7 +629,6 @@ int main (int argc, char** argv)
                     auto& r = q.riffs[0];
                     r.bars = 4; r.bpm = juce::String (style) == "Ballad" ? 76 : juce::String (style) == "Metal" ? 150 : 104; r.beatsPerBar = 4;
                     r.drums.style = style; setPatternFromStyle (r.drums, style, 16);
-                    for (auto& x : drumStyles()) if (juce::String (x.name) == style) { r.drums.swing = x.swing; r.drums.unit = x.unit; }
                     r.drums.crashOnStart = true; r.drums.fill = true;
                     juce::AudioBuffer<float> b;
                     renderOffline (q, { r.id }, -2, 44100, b);
@@ -684,7 +685,7 @@ int main (int argc, char** argv)
         juce::String err; saveProjectFile (q, f, err);
         Project r2; loadProjectFile (r2, f, err);
         CHECK (r2.riffs[0].bpm == 120 && r2.riffs[0].beatsPerBar == 4 && r2.riffs[1].bpm == 150 && r2.riffs[1].beatsPerBar == 3
-               && r2.riffs[1].drums.steps() == 12, "each riff's tempo and time signature save and load");
+               && r2.riffs[1].drums.length() == 12, "each riff's tempo and time signature save and load");
     }
 
     // amp rack: every preset processes a guitar-ish signal without blowing up
@@ -1688,6 +1689,182 @@ int main (int argc, char** argv)
         ToneLibrary::get().setRoot ({});
         tmp.deleteRecursively();
         irFile.deleteFile();
+    }
+
+
+    // ---- 1.9.5: drum patterns by genre, Groove MIDI Dataset grooves, importing MIDI
+    {
+        auto& lib = DrumPatterns::get();
+        const auto all = lib.all();
+        std::set<juce::String> ids; bool lengthsOk = true, unique = true;
+        int groove = 0, own = 0;
+        for (auto& p : all)
+        {
+            unique = unique && ids.insert (p.id).second;
+            for (auto& l : p.steps) lengthsOk = lengthsOk && (int) l.size() == p.stepsPerBar() * p.bars;
+            lengthsOk = lengthsOk && (p.bars == 1 || p.bars == 2 || p.bars == 4) && p.hitCount() > 0;
+            groove += p.source == "groove"; own += p.source == "riffforge";
+        }
+        CHECK (groove >= 150 && own >= 35 && unique && lengthsOk,
+               "patterns: " + juce::String (groove) + " Groove MIDI Dataset grooves and " + juce::String (own) + " of RiffForge's own, all well-formed");
+        juce::StringArray thin;
+        for (auto& g : DrumPatterns::genres())
+            if (g != "My Patterns" && lib.count (g, 4) < 3) thin.add (g);
+        CHECK (thin.isEmpty(), "patterns: every genre has at least 3 patterns in 4/4 " + thin.joinIntoString (", "));
+        bool credited = true;
+        for (auto& p : all) if (p.source == "groove") credited = credited && p.credit.contains ("Groove MIDI Dataset") && p.credit.contains ("CC BY 4.0");
+        CHECK (credited, "patterns: every Groove MIDI Dataset groove credits the dataset and its licence");
+        bool oldNames = true;
+        for (auto n : { "Rock", "Hard Rock", "Funk", "Blues Shuffle", "Metal", "Punk", "Half-Time", "Ballad", "Disco", "Reggae", "Country Train" })
+            oldNames = oldNames && lib.findByName (n).has_value();
+        CHECK (oldNames && lib.count ("Metal", 4) >= 8 && lib.count ("Jazz", 4) >= 10 && lib.count ("Country", 3) >= 1, "patterns: the old styles are still there; Metal, Jazz and 3/4 have patterns");
+
+        // a two-bar pattern loops through a four-bar riff, and comes back after save/load
+        {
+            Project q = Project::createDemo();
+            auto& r = q.riffs[0];
+            auto br = lib.find ("rf:breakdown");
+            CHECK (br.has_value() && br->bars == 2, "patterns: Breakdown is two bars");
+            if (br)
+            {
+                br->applyTo (r.drums, r.beatsPerBar);
+                r.drums.pattern[Lane::snare][1] = Step::ghost;
+                auto f = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("rf_patterns.riffforge");
+                juce::String err; saveProjectFile (q, f, err);
+                Project back; loadProjectFile (back, f, err);
+                const auto& d = back.riffs[0].drums;
+                CHECK (d.bars == 2 && d.length() == 32 && d.patternId == "rf:breakdown" && d.genre == "Metal" && d.pattern == r.drums.pattern
+                       && d.pattern[Lane::snare][1] == Step::ghost, "patterns: two-bar patterns and ghost notes save and load");
+                f.deleteFile();
+                // the second bar's kicks are heard in bars 2 and 4
+                r.bpm = 120; r.bars = 4;
+                juce::AudioBuffer<float> b; renderOffline (q, { r.id }, -1, 48000, b);
+                CHECK (peakOf (b) > 0.05f && b.getNumSamples() >= 48000 * 8, "patterns: a two-bar pattern plays through a four-bar riff");
+                // 3/4: each bar is cut to fit
+                resizePattern (r.drums, 12);
+                CHECK (r.drums.bars == 2 && r.drums.length() == 24 && r.drums.pattern[Lane::kick][12] == br->steps[Lane::kick][16], "patterns: changing the time signature keeps both bars");
+            }
+        }
+
+        // round trip: a pattern written as MIDI imports back the same
+        auto tmp = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("rf-pat-" + juce::String (juce::Random::getSystemRandom().nextInt (1 << 30)));
+        tmp.createDirectory();
+        auto writeMidi = [&] (const juce::MidiFile& mf, const juce::String& name)
+        {
+            auto f = tmp.getChildFile (name);
+            juce::FileOutputStream out (f);
+            mf.writeTo (out);
+            return f;
+        };
+        for (auto id : { "rf:funk", "rf:breakdown", "rf:blues-shuffle", "rf:texas-shuffle", "rf:country-waltz" })
+        {
+            auto p = lib.find (id);
+            if (! p) { CHECK (false, juce::String ("patterns: missing ") + id); continue; }
+            p->bpm = 100;
+            const auto f = writeMidi (MidiDrums::toMidi (*p, 4 / p->bars), juce::String (id).fromFirstOccurrenceOf (":", false, false) + ".mid");
+            juce::String err, note;
+            auto back = MidiDrums::importFile (f, err, note);
+            bool same = back.has_value() && back->bars == p->bars && back->beats == p->beats && back->unit == p->unit
+                        && std::abs (back->swing - p->swing) < 0.15f;
+            if (same)
+                for (int l = 0; l < Lane::count; ++l)
+                    for (int i = 0; i < p->length(); ++i)
+                        same = same && (back->steps[(size_t) l][(size_t) i] != 0) == (p->steps[(size_t) l][(size_t) i] != 0);
+            CHECK (same, juce::String ("patterns: ") + p->name + " exports to MIDI and imports back the same "
+                   + (back ? "(bars " + juce::String (back->bars) + ", swing " + juce::String (back->swing, 2) + "/" + juce::String (back->unit) + ")" : err));
+        }
+
+        // a played performance: a bar of silence, humanised timing, fills every 4th bar, played on channel 10
+        {
+            juce::MidiMessageSequence seq;
+            seq.addEvent (juce::MidiMessage::timeSignatureMetaEvent (4, 4), 0);
+            seq.addEvent (juce::MidiMessage::tempoMetaEvent (500000), 0);
+            juce::Random rnd (11);
+            const double tpq = 960;
+            auto hit = [&] (double beat, int note, int vel)
+            {
+                const double t = (beat + (rnd.nextDouble() - 0.5) * 0.06) * tpq;   // +-15 ms at 120 BPM
+                seq.addEvent (juce::MidiMessage::noteOn (10, note, (juce::uint8) vel), juce::jmax (0.0, t));
+                seq.addEvent (juce::MidiMessage::noteOff (10, note), juce::jmax (0.0, t) + 60);
+            };
+            for (int bar = 1; bar <= 12; ++bar)
+            {
+                const double b0 = bar * 4.0;
+                if (bar % 4 == 0)
+                {
+                    for (int k = 0; k < 16; ++k) hit (b0 + k * 0.25, k < 8 ? 38 : 45, 90);   // a fill
+                    continue;
+                }
+                for (int e = 0; e < 8; ++e) hit (b0 + e * 0.5, 42, e % 2 == 0 ? 100 : 70);
+                hit (b0, 36, 110); hit (b0 + 2.5, 36, 100); hit (b0 + 2.0, 36, 105);
+                hit (b0 + 1, 38, 115); hit (b0 + 3, 38, 112);
+                hit (b0 + 3.75, 38, 35);   // a ghost note
+                hit (b0 + 1, 81, 80);      // a triangle: not a drum we play
+            }
+            juce::MidiFile mf; mf.setTicksPerQuarterNote ((int) tpq); mf.addTrack (seq);
+            juce::String err, note;
+            auto p = MidiDrums::importFile (writeMidi (mf, "performance.mid"), err, note);
+            const auto lane = [&] (int l) { return p ? PatternText::encode (p->steps[(size_t) l]) : juce::String(); };
+            CHECK (p && p->bars == 1 && p->swing == 0 && lane (Lane::kick) == "X.......x.x....." && lane (Lane::chh).removeCharacters ("xXg") == "........"
+                   && lane (Lane::snare) == "....X.......X..g" && note.contains ("bars") && note.contains ("weren't drums"),
+                   "patterns: a played MIDI groove imports as its main loop (kick " + lane (Lane::kick) + ", snare " + lane (Lane::snare) + ") " + note);
+        }
+        // a shuffle: off-beats on the last triplet
+        {
+            juce::MidiMessageSequence seq;
+            for (int bar = 0; bar < 4; ++bar)
+                for (int beat = 0; beat < 4; ++beat)
+                {
+                    const double b = (bar * 4 + beat) * 480.0;
+                    seq.addEvent (juce::MidiMessage::noteOn (10, 42, (juce::uint8) 100), b);
+                    seq.addEvent (juce::MidiMessage::noteOn (10, 42, (juce::uint8) 80), b + 320);   // 2/3 of a beat
+                    if (beat % 2 == 0) seq.addEvent (juce::MidiMessage::noteOn (10, 36, (juce::uint8) 100), b);
+                    else seq.addEvent (juce::MidiMessage::noteOn (10, 38, (juce::uint8) 100), b);
+                }
+            juce::MidiFile mf; mf.setTicksPerQuarterNote (480); mf.addTrack (seq);
+            juce::String err, note;
+            auto p = MidiDrums::importFile (writeMidi (mf, "shuffle.mid"), err, note);
+            CHECK (p && p->unit == 8 && p->swing > 0.85f && PatternText::encode (p->steps[Lane::chh]).replaceCharacter ('X', 'x') == "x.x.x.x.x.x.x.x.",
+                   "patterns: a shuffle is heard as one (8th shuffle, swing " + (p ? juce::String (p->swing, 2) : err) + ")");
+        }
+        // what can't be imported says why
+        {
+            juce::MidiMessageSequence seq;
+            seq.addEvent (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 100), 0);
+            seq.addEvent (juce::MidiMessage::noteOn (1, 64, (juce::uint8) 100), 480);
+            juce::MidiFile mf; mf.setTicksPerQuarterNote (480); mf.addTrack (seq);
+            juce::String err, note;
+            CHECK (! MidiDrums::importFile (writeMidi (mf, "piano.mid"), err, note) && err.contains ("General MIDI"), "patterns: a piano part is refused (" + err + ")");
+            juce::MidiMessageSequence s58;
+            s58.addEvent (juce::MidiMessage::timeSignatureMetaEvent (5, 8), 0);
+            s58.addEvent (juce::MidiMessage::noteOn (10, 36, (juce::uint8) 100), 0);
+            juce::MidiFile m58; m58.setTicksPerQuarterNote (480); m58.addTrack (s58);
+            juce::String e2;
+            CHECK (! MidiDrums::importFile (writeMidi (m58, "five-eight.mid"), e2, note) && e2.contains ("5/8"), "patterns: 5/8 is refused (" + e2 + ")");
+            juce::String e3;
+            CHECK (! MidiDrums::importFile (tmp.getChildFile ("nope.mid"), e3, note) && e3.isNotEmpty(), "patterns: a missing file is refused");
+        }
+        // My Patterns: kept next to the settings
+        {
+            const auto folder = tmp.getChildFile ("Patterns");
+            lib.setUserFolder (folder);
+            auto p = *lib.find ("rf:rock");
+            p.name = "My Beat"; p.genre = "Punk";
+            juce::String err;
+            const auto id = lib.addUser (p, err);
+            CHECK (id.startsWith ("user:") && lib.find (id) && lib.inGenre ("Punk", 4).back().id == id && lib.inGenre ("My Patterns").size() == 1,
+                   "patterns: your own show in their genre and in My Patterns");
+            lib.setUserFolder (folder);   // as on the next start
+            CHECK (lib.find (id) && lib.find (id)->name == "My Beat" && lib.renameUser (id, "Better Beat", "Rock") && lib.find (id)->genre == "Rock",
+                   "patterns: your own are saved, renamed and re-filed");
+            CHECK (lib.removeUser (id) && ! lib.find (id) && lib.inGenre ("My Patterns").empty(), "patterns: deleting one of yours");
+            DrumPattern empty; empty.name = "Nothing";
+            for (auto& l : empty.steps) l.assign (16, 0);
+            juce::String e;
+            CHECK (lib.addUser (empty, e).isEmpty() && e.isNotEmpty(), "patterns: an empty pattern isn't saved");
+            lib.setUserFolder ({});
+        }
+        tmp.deleteRecursively();
     }
 
     std::cout << (failures ? "\nSOME TESTS FAILED\n" : "\nALL TESTS PASSED\n");

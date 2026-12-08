@@ -617,7 +617,15 @@ DrumPanel::DrumPanel (AppState& s) : st (s)
 {
     swing = std::make_unique<Knob> ("Swing", 0.0, 1.0, 0.05, 0.0, [] (double v) { return juce::String ((int) std::lround (v * 100)) + "%"; }, Knob::black);
     volume = std::make_unique<Knob> ("Volume", 0.0, 1.2, 0.01, 0.8, [] (double v) { return juce::String (20 * std::log10 (juce::jmax (v, 0.001)), 1) + " dB"; }, Knob::black);
-    for (auto* c : std::initializer_list<juce::Component*> { &enabled, &style, &unit, &kit, swing.get(), volume.get(), &crash, &fill, &reset, &copyAll, &moreKits, &grid }) addAndMakeVisible (c);
+    for (auto* c : std::initializer_list<juce::Component*> { &enabled, &style, &unit, &kit, &length, &importBtn, swing.get(), volume.get(), &crash, &fill, &reset, &copyAll, &moreKits, &grid }) addAndMakeVisible (c);
+    DrumPatterns::get().addChangeListener (this);
+    style.setTooltip ("Pick a pattern by genre. Real drummers' grooves (Groove MIDI Dataset) and RiffForge's own; numbers show the tempo they were played at");
+    length.getProperties().set ("lcd", true);
+    length.addItem ("1 BAR", 1); length.addItem ("2 BARS", 2); length.addItem ("4 BARS", 4);
+    length.setTooltip ("How long the pattern is before it repeats");
+    length.onChange = [this] { setLength (length.getSelectedId()); };
+    importBtn.setTooltip ("Add your own MIDI drum grooves (.mid). General MIDI drum notes; the main groove is found and looped");
+    importBtn.onClick = [this] { importMidi(); };
     kit.getProperties().set ("lcd", true);
     kit.setTooltip ("The drum kit the Virtual Drummer plays, for the whole song");
     moreKits.setTooltip ("Download more drum kits, or delete ones you don't use");
@@ -671,23 +679,44 @@ DrumPanel::DrumPanel (AppState& s) : st (s)
     enabled.onClick = [this] { st.riff().drums.enabled = enabled.getToggleState(); st.changed (R_EDITOR); repaint(); };
     style.onChange = [this]
     {
-        if (style.getSelectedId() <= 0 || style.getSelectedId() == 999) return;
-        auto& d = st.riff().drums;
-        const auto& stl = drumStyles()[(size_t) style.getSelectedId() - 1];
-        d.style = stl.name; d.swing = stl.swing; d.unit = stl.unit;
-        setPatternFromStyle (d, d.style, st.riff().beatsPerBar * 4);
-        st.changed (R_DRUMS | R_EDITOR);
+        const int id = style.getSelectedId();
+        auto later = [this] (std::function<void (DrumPanel&)> f)
+        {
+            // menu actions run after the combo has closed (they can open windows)
+            juce::MessageManager::callAsync ([sp = juce::Component::SafePointer<DrumPanel> (this), f] { if (sp) { sp->fillPatternList(); f (*sp); } });
+        };
+        if (id >= 1 && id <= (int) shownPatterns.size()) { choosePattern (shownPatterns[(size_t) id - 1]); return; }
+        if (id == 9001) later ([] (DrumPanel& p) { p.importMidi(); });
+        else if (id == 9002) later ([] (DrumPanel& p) { p.saveAsMine(); });
+        else if (id == 9003) later ([] (DrumPanel& p) { p.exportMidi(); });
+        else if (id == 9004)
+        {
+            const auto pid = st.riff().drums.patternId, name = st.riff().drums.style;
+            later ([pid, name] (DrumPanel& p)
+            {
+                juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::QuestionIcon, "Delete \"" + name + "\"?",
+                    "It's removed from My Patterns. Riffs that use it keep playing it.", "DELETE", "KEEP", &p,
+                    juce::ModalCallbackFunction::create ([sp = juce::Component::SafePointer<DrumPanel> (&p), pid, name] (int r)
+                    {
+                        if (r == 1 && DrumPatterns::get().removeUser (pid) && sp) sp->st.say ("Deleted " + name + " from My Patterns");
+                    }));
+            });
+        }
+        else if (id != 9999) fillPatternList();
     };
     swing->onChange = [this] (double v) { st.riff().drums.swing = (float) v; st.changed (0); };
     volume->onChange = [this] (double v) { st.riff().drumVolume = (float) v; st.changed (0); };
     unit.onChange = [this] { st.riff().drums.unit = unit.getSelectedId(); st.changed (0); };
     crash.onClick = [this] { st.riff().drums.crashOnStart = crash.getToggleState(); st.changed (0); };
     fill.onClick = [this] { st.riff().drums.fill = fill.getToggleState(); st.changed (0); };
+    reset.setTooltip ("Undo your edits: back to the pattern as it came");
     reset.onClick = [this]
     {
         auto& d = st.riff().drums;
-        if (d.style == "Custom") d.style = "Rock";
-        setPatternFromStyle (d, d.style, st.riff().beatsPerBar * 4);
+        auto p = DrumPatterns::get().find (d.patternId);
+        if (! p) p = DrumPatterns::get().findByName (d.style);
+        if (! p) p = DrumPatterns::get().find ("rf:rock");
+        if (p) p->applyTo (d, st.riff().beatsPerBar);
         st.changed (R_DRUMS | R_EDITOR);
     };
     copyAll.onClick = [this]
@@ -699,9 +728,7 @@ DrumPanel::DrumPanel (AppState& s) : st (s)
     };
     grid.onEdit = [this]
     {
-        st.riff().drums.style = "Custom";
-        if (style.getNumItems() == (int) drumStyles().size()) style.addItem ("Custom", 999);
-        style.setSelectedId (999, juce::dontSendNotification);
+        if (st.riff().drums.style != "Custom") { st.riff().drums.style = "Custom"; fillPatternList(); }
         st.changed (R_EDITOR);
         repaint();
     };
@@ -713,11 +740,8 @@ void DrumPanel::rebuild()
     auto& d = st.riff().drums;
     enabled.setToggleState (d.enabled, juce::dontSendNotification);
     fillKitList();
-    style.clear (juce::dontSendNotification);
-    for (size_t i = 0; i < drumStyles().size(); ++i) style.addItem (drumStyles()[i].name, (int) i + 1);
-    if (d.style == "Custom") style.addItem ("Custom", 999);
-    for (size_t i = 0; i < drumStyles().size(); ++i) if (d.style == drumStyles()[i].name) style.setSelectedId ((int) i + 1, juce::dontSendNotification);
-    if (d.style == "Custom") style.setSelectedId (999, juce::dontSendNotification);
+    fillPatternList();
+    length.setSelectedId (d.bars == 2 || d.bars == 4 ? d.bars : 1, juce::dontSendNotification);
     swing->setValue (d.swing);
     volume->setValue (st.riff().drumVolume);
     unit.setSelectedId (d.unit == 8 ? 8 : 16, juce::dontSendNotification);
@@ -727,7 +751,178 @@ void DrumPanel::rebuild()
     repaint();
 }
 
-DrumPanel::~DrumPanel() { KitLibrary::get().removeChangeListener (this); }
+DrumPanel::~DrumPanel()
+{
+    KitLibrary::get().removeChangeListener (this);
+    DrumPatterns::get().removeChangeListener (this);
+}
+
+void DrumPanel::fillPatternList()
+{
+    // Genres as sub-menus, each with the patterns that fit this riff's time signature
+    auto& d = st.riff().drums;
+    const int beats = st.riff().beatsPerBar;
+    style.clear (juce::dontSendNotification);
+    shownPatterns.clear();
+    auto* root = style.getRootMenu();
+    int selected = 0, g = 0;
+    for (auto& genre : DrumPatterns::genres())
+    {
+        ++g;
+        auto list = DrumPatterns::get().inGenre (genre, beats);
+        if (genre == "My Patterns" && list.empty()) continue;
+        juce::PopupMenu sub;
+        for (auto& p : list)
+        {
+            shownPatterns.push_back (p);
+            juce::PopupMenu::Item it (p.name);
+            it.itemID = (int) shownPatterns.size();
+            juce::StringArray info;
+            if (p.bpm > 0) info.add (juce::String (p.bpm) + " BPM");
+            if (p.bars > 1) info.add (juce::String (p.bars) + " bars");
+            if (p.swing > 0.05f) info.add (p.unit == 8 ? "shuffle" : "swing");
+            it.shortcutKeyDescription = info.joinIntoString ("  ");
+            if (p.id == d.patternId && d.style != "Custom") { it.isTicked = true; selected = it.itemID; }
+            sub.addItem (it);
+        }
+        if (list.empty())
+            sub.addItem (juce::PopupMenu::Item ("No " + juce::String (beats) + "/4 patterns here yet").setID (8000 + g).setEnabled (false));
+        const bool current = d.genre == genre && d.style != "Custom";
+        root->addSubMenu (genre + "  (" + juce::String ((int) list.size()) + ")", sub, true, nullptr, current);
+    }
+    root->addSeparator();
+    if (d.style == "Custom") root->addItem (9999, "Custom (your edits)");
+    root->addItem (9001, "Import MIDI patterns...");
+    root->addItem (9002, "Save this pattern to My Patterns...");
+    root->addItem (9003, "Export this pattern as MIDI...");
+    if (d.patternId.startsWith ("user:") && DrumPatterns::get().find (d.patternId)) root->addItem (9004, "Delete \"" + d.style + "\" from My Patterns");
+    if (d.style == "Custom") style.setSelectedId (9999, juce::dontSendNotification);
+    else if (selected > 0) style.setSelectedId (selected, juce::dontSendNotification);
+    else style.setText (d.style, juce::dontSendNotification);   // e.g. a pattern from another computer's library
+}
+
+void DrumPanel::choosePattern (const DrumPattern& p)
+{
+    auto& d = st.riff().drums;
+    p.applyTo (d, st.riff().beatsPerBar);
+    st.changed (R_DRUMS | R_EDITOR);
+    if (p.bpm > 0 && std::abs (p.bpm - st.riff().bpm) > 25)
+        st.say (p.name + " was played at " + juce::String (p.bpm) + " BPM; this riff is at " + juce::String (st.riff().bpm));
+}
+
+void DrumPanel::setLength (int bars)
+{
+    auto& d = st.riff().drums;
+    if (bars < 1 || bars == d.bars) return;
+    const int spb = d.stepsPerBar();
+    for (auto& lane : d.pattern)
+    {
+        std::vector<uint8_t> n ((size_t) (spb * bars), 0);
+        for (int i = 0; i < (int) n.size() && ! lane.empty(); ++i) n[(size_t) i] = lane[(size_t) i % lane.size()];   // longer: repeats
+        lane = std::move (n);
+    }
+    d.bars = bars;
+    d.style = "Custom";
+    st.changed (R_DRUMS | R_EDITOR);
+}
+
+void DrumPanel::importMidi()
+{
+    chooser = std::make_unique<juce::FileChooser> ("Import MIDI drum patterns", juce::File::getSpecialLocation (juce::File::userHomeDirectory), "*.mid;*.midi;*.smf");
+    chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::canSelectMultipleItems,
+        [sp = juce::Component::SafePointer<DrumPanel> (this)] (const juce::FileChooser& fc)
+        {
+            if (sp == nullptr || fc.getResults().isEmpty()) return;
+            std::vector<DrumPattern> got; juce::StringArray notes, problems;
+            for (auto& f : fc.getResults())
+            {
+                juce::String err, note;
+                if (auto p = MidiDrums::importFile (f, err, note)) { got.push_back (*p); if (note.isNotEmpty()) notes.add (f.getFileName() + ": " + note); }
+                else problems.add (f.getFileName() + ": " + err);
+            }
+            if (got.empty())
+            {
+                juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Nothing imported", problems.joinIntoString ("\n"));
+                return;
+            }
+            // which genre (and, for one file, what name)
+            auto* aw = new juce::AlertWindow (got.size() == 1 ? "Import \"" + got[0].name + "\"" : "Import " + juce::String ((int) got.size()) + " patterns",
+                                              "They go into My Patterns, and into the genre you pick." + (notes.isEmpty() ? juce::String() : "\n\n" + notes.joinIntoString ("\n"))
+                                              + (problems.isEmpty() ? juce::String() : "\n\nSkipped:\n" + problems.joinIntoString ("\n")),
+                                              juce::MessageBoxIconType::NoIcon, sp.getComponent());
+            if (got.size() == 1) aw->addTextEditor ("name", got[0].name, "Name");
+            juce::StringArray genreNames = DrumPatterns::genres();
+            aw->addComboBox ("genre", genreNames, "Genre");
+            if (auto* cb = aw->getComboBoxComponent ("genre")) cb->setText ("My Patterns", juce::dontSendNotification);
+            aw->addButton ("IMPORT", 1, juce::KeyPress (juce::KeyPress::returnKey));
+            aw->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+            aw->enterModalState (true, juce::ModalCallbackFunction::create ([sp, aw, got] (int r) mutable
+            {
+                if (r != 1 || sp == nullptr) return;
+                const auto genre = aw->getComboBoxComponent ("genre") != nullptr ? aw->getComboBoxComponent ("genre")->getText() : juce::String ("My Patterns");
+                if (got.size() == 1 && aw->getTextEditorContents ("name").trim().isNotEmpty()) got[0].name = aw->getTextEditorContents ("name").trim();
+                juce::String firstId, err;
+                for (auto& p : got)
+                {
+                    p.genre = genre;
+                    const auto id = DrumPatterns::get().addUser (p, err);
+                    if (firstId.isEmpty()) firstId = id;
+                }
+                if (auto first = DrumPatterns::get().find (firstId))
+                {
+                    sp->choosePattern (*first);
+                    sp->st.say (got.size() == 1 ? "Imported " + first->name + " - it's playing in this riff"
+                                                : "Imported " + juce::String ((int) got.size()) + " patterns into " + genre);
+                }
+            }), true);
+        });
+}
+
+void DrumPanel::saveAsMine()
+{
+    auto& d = st.riff().drums;
+    auto* aw = new juce::AlertWindow ("Save to My Patterns", "Keep this riff's drum part as a pattern you can use in any song.", juce::MessageBoxIconType::NoIcon, this);
+    aw->addTextEditor ("name", d.style == "Custom" ? st.riff().name + " groove" : d.style, "Name");
+    aw->addComboBox ("genre", DrumPatterns::genres(), "Genre");
+    if (auto* cb = aw->getComboBoxComponent ("genre")) cb->setText (DrumPatterns::genres().contains (d.genre) ? d.genre : juce::String ("My Patterns"), juce::dontSendNotification);
+    aw->addButton ("SAVE", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    aw->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    aw->enterModalState (true, juce::ModalCallbackFunction::create ([this, aw] (int r)
+    {
+        if (r != 1) return;
+        auto p = DrumPattern::fromPart (st.riff().drums, st.riff().beatsPerBar);
+        p.name = aw->getTextEditorContents ("name").trim();
+        p.genre = aw->getComboBoxComponent ("genre")->getText();
+        p.bpm = st.riff().bpm;
+        juce::String err;
+        const auto id = DrumPatterns::get().addUser (p, err);
+        if (id.isEmpty()) { st.say (err); return; }
+        auto& d = st.riff().drums;
+        d.style = p.name.isNotEmpty() ? p.name : juce::String ("My pattern"); d.patternId = id; d.genre = p.genre;
+        st.changed (R_EDITOR);
+        st.say ("Saved " + d.style + " to My Patterns");
+    }), true);
+}
+
+void DrumPanel::exportMidi()
+{
+    const auto p = DrumPattern::fromPart (st.riff().drums, st.riff().beatsPerBar);
+    auto pat = p; pat.bpm = st.riff().bpm;
+    const auto name = juce::File::createLegalFileName ((st.riff().drums.style == "Custom" ? st.riff().name + " drums" : st.riff().drums.style) + ".mid");
+    chooser = std::make_unique<juce::FileChooser> ("Export drum pattern as MIDI", juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile (name), "*.mid");
+    chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting,
+        [sp = juce::Component::SafePointer<DrumPanel> (this), pat] (const juce::FileChooser& fc)
+        {
+            auto f = fc.getResult();
+            if (sp == nullptr || f == juce::File()) return;
+            if (! f.hasFileExtension ("mid;midi")) f = f.withFileExtension ("mid");
+            auto mf = MidiDrums::toMidi (pat, 4 / juce::jmax (1, pat.bars));
+            f.deleteFile();
+            juce::FileOutputStream out (f);
+            if (out.openedOk() && mf.writeTo (out)) sp->st.say ("Exported " + f.getFileName() + " (General MIDI drums)");
+            else sp->st.say ("Couldn't write " + f.getFullPathName());
+        });
+}
 
 void DrumPanel::fillKitList()
 {
@@ -811,6 +1006,24 @@ void DrumPanel::setPlayStep (int s)
 juce::Rectangle<int> DrumPanel::faceplate() const { return getLocalBounds().withTrimmedLeft (150).reduced (12, 10).withHeight (118); }
 juce::Rectangle<int> DrumPanel::screen() const { return faceplate().withTrimmedLeft (180).withWidth (300).reduced (0, 18).translated (0, 4); }
 
+juce::String DrumPanel::patternLine() const
+{
+    // genre, length and who played it (Groove MIDI Dataset grooves are credited, CC BY 4.0)
+    const auto& d = st.riff().drums;
+    const auto dot = juce::String (juce::CharPointer_UTF8 ("  \xc2\xb7  "));
+    juce::StringArray bits;
+    if (d.style == "Custom") bits.add ("Your edits");
+    else if (d.genre.isNotEmpty()) bits.add (d.genre);
+    bits.add (juce::String (d.bars) + (d.bars == 1 ? " bar" : " bars"));
+    if (d.style != "Custom")
+        if (auto p = DrumPatterns::get().find (d.patternId))
+        {
+            if (p->source == "groove") bits.add ("Groove MIDI Dataset, CC BY 4.0");
+            else if (p->source == "user") bits.add ("My Patterns");
+        }
+    return bits.joinIntoString (dot);
+}
+
 juce::String DrumPanel::kitLine() const
 {
     const auto& k = st.project.drumKit;
@@ -846,7 +1059,7 @@ void DrumPanel::paint (juce::Graphics& g)
         g.setColour (Theme::line2); g.drawRoundedRectangle (f, 12, 1);
         g.setColour (Theme::muted); g.setFont (juce::FontOptions (11.0f, juce::Font::bold).withKerningFactor (0.15f));
         auto lab = [&] (juce::Component& c, const char* t) { g.drawText (t, c.getBounds().translated (0, -18).withHeight (16), juce::Justification::centredLeft); };
-        lab (style, "STYLE"); lab (unit, "FEEL");
+        lab (style, "PATTERN"); lab (unit, "FEEL");
         g.drawText ("ON", enabled.getBounds().translated (0, -14), juce::Justification::centred);
         auto sc = screen().toFloat();
         g.setColour (Theme::screen); g.fillRoundedRectangle (sc, 8);
@@ -854,10 +1067,9 @@ void DrumPanel::paint (juce::Graphics& g)
         auto in = sc.reduced (10);
         const auto& d = st.riff().drums;
         g.setColour (Theme::accent); g.setFont (juce::FontOptions (20.0f, juce::Font::bold));
-        g.drawText (d.enabled ? d.style : juce::String ("Drums off"), in.removeFromTop (in.getHeight() * 0.55f), juce::Justification::bottomLeft);
+        g.drawFittedText (d.enabled ? d.style : juce::String ("Drums off"), in.removeFromTop (in.getHeight() * 0.55f).toNearestInt(), juce::Justification::bottomLeft, 1, 0.7f);
         g.setColour (Theme::muted); g.setFont (juce::FontOptions (12.0f));
-        g.drawText ("Riff \"" + st.riff().name + "\"   " + juce::String (st.riff().bars) + " bars   " + juce::String (st.riff().bpm) + " BPM   "
-                    + juce::String (st.riff().beatsPerBar) + "/4", in.removeFromTop (16), juce::Justification::topLeft);
+        g.drawFittedText (patternLine(), in.removeFromTop (16).toNearestInt(), juce::Justification::topLeft, 1, 0.85f);
         g.setFont (juce::FontOptions (10.5f));
         g.drawFittedText (kitLine(), in.toNearestInt(), juce::Justification::topLeft, 1, 0.9f);
         auto gb = grid.getBounds().toFloat().expanded (6, 6);
@@ -891,7 +1103,7 @@ void DrumPanel::paint (juce::Graphics& g)
         g.setColour (juce::Colour (0xff1d1b18)); g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
         g.drawText (t, r.withHeight (16).translated (8, 2), juce::Justification::centredLeft);
     };
-    plate (style.getBounds().expanded (8, 0).withTop (style.getY() - 20).withBottom (style.getBottom() + 8), "STYLE");
+    plate (style.getBounds().expanded (8, 0).withTop (style.getY() - 20).withBottom (style.getBottom() + 8), "PATTERN");
     plate (unit.getBounds().expanded (8, 0).withTop (unit.getY() - 20).withBottom (unit.getBottom() + 8), "FEEL");
     // display screen
     auto sc = screen().toFloat();
@@ -906,12 +1118,11 @@ void DrumPanel::paint (juce::Graphics& g)
     const auto& d = st.riff().drums;
     g.setColour (juce::Colour (0xff111111));
     g.setFont (juce::FontOptions (16.0f, juce::Font::bold));
-    g.drawText (d.enabled ? d.style : juce::String ("Drums off"), in.removeFromTop (in.getHeight() * 0.5f).reduced (8, 0), juce::Justification::bottomLeft);
+    g.drawFittedText (d.enabled ? d.style : juce::String ("Drums off"), in.removeFromTop (in.getHeight() * 0.5f).reduced (8, 0).toNearestInt(), juce::Justification::bottomLeft, 1, 0.7f);
     g.setFont (juce::FontOptions (11.5f));
     g.setColour (juce::Colour (0xff444444));
     auto info = in.reduced (8, 0);
-    g.drawText ("Riff \"" + st.riff().name + "\"   " + juce::String (st.riff().bars) + " bars   " + juce::String (st.riff().bpm) + " BPM   "
-                + juce::String (st.riff().beatsPerBar) + "/4", info.removeFromTop (15), juce::Justification::topLeft);
+    g.drawFittedText (patternLine(), info.removeFromTop (15).toNearestInt(), juce::Justification::topLeft, 1, 0.85f);
     g.setFont (juce::FontOptions (10.0f));
     g.drawFittedText (kitLine(), info.toNearestInt(), juce::Justification::topLeft, 1, 0.9f);
     // power label
@@ -943,7 +1154,9 @@ void DrumPanel::resized()
     reset.setBounds (col.removeFromTop (24)); col.removeFromTop (8);
     copyAll.setBounds (col.removeFromTop (24)); col.removeFromTop (16);
     crash.setBounds (col.removeFromTop (24)); col.removeFromTop (8);
-    fill.setBounds (col.removeFromTop (24));
+    fill.setBounds (col.removeFromTop (24)); col.removeFromTop (16);
+    length.setBounds (col.removeFromTop (24)); col.removeFromTop (8);
+    importBtn.setBounds (col.removeFromTop (24));
 
     auto f = faceplate();
     auto inner = f.withTrimmedLeft (40).reduced (8, 0);
@@ -961,7 +1174,7 @@ void DrumPanel::resized()
 void DrumPanel::Grid::paint (juce::Graphics& g)
 {
     const auto& d = st.riff().drums;
-    const int steps = d.steps();
+    const int steps = d.length(), spb = juce::jmax (1, d.stepsPerBar());
     if (steps <= 0) return;
     auto area = cellArea();
     const float rowH = (float) area.getHeight() / Lane::count;
@@ -974,10 +1187,21 @@ void DrumPanel::Grid::paint (juce::Graphics& g)
         g.drawText (juce::String (laneLabel (l)).toUpperCase(), 0, (int) y, 64, (int) rowH, juce::Justification::centredRight);
         for (int i = 0; i < steps; ++i)
         {
-            auto cell = juce::Rectangle<float> ((float) area.getX() + i * colW, y, colW, rowH).reduced (1.5f);
+            auto cell = juce::Rectangle<float> ((float) area.getX() + i * colW, y, colW, rowH).reduced (colW > 14 ? 1.5f : 1.0f);
             const int v = d.pattern[(size_t) l][(size_t) i];
-            if (v && Theme::modern()) { g.setColour (v == 2 ? Theme::accent : Theme::stepSoft); g.fillRoundedRectangle (cell, 4); }
-            else if (v) { Skin::led (g, cell.reduced (1), true, v == 2 ? Theme::rec : juce::Colour (0xffff8a3d)); }
+            const bool barStart = i % spb == 0 && i > 0;
+            if (barStart) cell.removeFromLeft (2.0f);   // a gap between bars
+            if (v == Step::ghost)
+            {
+                // a ghost note: a small, dim mark
+                auto c = cell.withSizeKeepingCentre (cell.getWidth() * 0.6f, cell.getHeight() * 0.5f);
+                g.setColour (Theme::modern() ? (i % 4 == 0 ? Theme::stepOffBeat : Theme::stepOff) : juce::Colour (0xff22263a));
+                g.fillRoundedRectangle (cell, 2);
+                g.setColour ((Theme::modern() ? Theme::stepSoft : juce::Colour (0xffff8a3d)).withAlpha (0.55f));
+                g.fillRoundedRectangle (c, 2);
+            }
+            else if (v && Theme::modern()) { g.setColour (v == Step::accent ? Theme::accent : Theme::stepSoft); g.fillRoundedRectangle (cell, 4); }
+            else if (v) { Skin::led (g, cell.reduced (1), true, v == Step::accent ? Theme::rec : juce::Colour (0xffff8a3d)); }
             else
             {
                 g.setColour (Theme::modern() ? (i % 4 == 0 ? Theme::stepOffBeat : Theme::stepOff) : (i % 4 == 0 ? juce::Colour (0xff2c3044) : juce::Colour (0xff22263a)));
@@ -986,19 +1210,51 @@ void DrumPanel::Grid::paint (juce::Graphics& g)
             if (i == playStep) { g.setColour (Theme::isLight ? Theme::text : juce::Colours::white); g.drawRoundedRectangle (cell, 2, 1.5f); }
         }
     }
+    // bar lines, and bar numbers when the pattern is longer than a bar
+    if (d.bars > 1)
+        for (int b = 0; b < d.bars; ++b)
+        {
+            const float x = (float) area.getX() + b * spb * colW;
+            if (b > 0) { g.setColour ((Theme::modern() ? Theme::accent : juce::Colour (0xfff1e9d2)).withAlpha (0.7f)); g.fillRect (x - 1.0f, (float) area.getY(), 2.0f, (float) area.getHeight()); }
+            g.setColour (Theme::muted);
+            g.setFont (juce::FontOptions (9.5f, juce::Font::bold));
+            g.drawText ("BAR " + juce::String (b + 1), juce::Rectangle<float> (x + 3, (float) area.getY() - 13, 60, 12), juce::Justification::centredLeft);
+        }
+}
+
+bool DrumPanel::Grid::cellAt (juce::Point<float> pt, int& lane, int& step) const
+{
+    const auto& d = st.riff().drums;
+    const int steps = d.length();
+    auto area = cellArea();
+    if (steps <= 0 || ! area.toFloat().contains (pt)) return false;
+    lane = (int) ((pt.y - (float) area.getY()) / ((float) area.getHeight() / Lane::count));
+    step = (int) ((pt.x - (float) area.getX()) / ((float) area.getWidth() / steps));
+    return lane >= 0 && lane < Lane::count && step >= 0 && step < steps;
 }
 
 void DrumPanel::Grid::mouseDown (const juce::MouseEvent& e)
 {
-    auto& d = st.riff().drums;
-    const int steps = d.steps();
-    auto area = cellArea();
-    const float rowH = (float) area.getHeight() / Lane::count;
-    const int lane = (int) ((e.position.y - (float) area.getY()) / rowH);
-    const int step = (int) ((e.position.x - (float) area.getX()) / ((float) area.getWidth() / steps));
-    if (lane < 0 || lane >= Lane::count || step < 0 || step >= steps || e.position.x < (float) area.getX()) return;
-    auto& v = d.pattern[(size_t) lane][(size_t) step];
-    v = (uint8_t) ((v + 1) % 3);
+    // click: off > hit > accent > off. Right-click (or Alt/Option-click): a ghost note.
+    // Drag along to paint the same step into the next cells.
+    int lane, step;
+    dragValue = -1;
+    if (! cellAt (e.position, lane, step)) return;
+    auto& v = st.riff().drums.pattern[(size_t) lane][(size_t) step];
+    if (e.mods.isPopupMenu() || e.mods.isAltDown()) v = v == Step::ghost ? Step::off : Step::ghost;
+    else v = (uint8_t) (v == Step::off ? Step::hit : v == Step::hit ? Step::accent : Step::off);
+    dragValue = v; lastLane = lane; lastStep = step;
+    repaint();
+    if (onEdit) onEdit();
+}
+
+void DrumPanel::Grid::mouseDrag (const juce::MouseEvent& e)
+{
+    int lane, step;
+    if (dragValue < 0 || ! cellAt (e.position, lane, step) || lane != lastLane || step == lastStep) return;
+    auto& lanePat = st.riff().drums.pattern[(size_t) lane];
+    for (int i = juce::jmin (step, lastStep); i <= juce::jmax (step, lastStep); ++i) lanePat[(size_t) i] = (uint8_t) dragValue;
+    lastStep = step;
     repaint();
     if (onEdit) onEdit();
 }

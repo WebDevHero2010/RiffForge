@@ -9,6 +9,7 @@
 #include "StartScreen.h"
 #include "TapTempoWindow.h"
 #include "ToneLibrary.h"
+#include "DrumPatterns.h"
 #include "Tone3000.h"
 #include "AppLinks.h"
 #include "ToneBrowser.h"
@@ -47,6 +48,7 @@ public:
         T3k::Session::get().setSettings (props.getUserSettings());
         KitLibrary::get().setRoot (props.getUserSettings()->getFile().getParentDirectory().getChildFile ("Kits"));
         ToneLibrary::get().setRoot (props.getUserSettings()->getFile().getParentDirectory().getChildFile ("Tones"));
+        DrumPatterns::get().setUserFolder (props.getUserSettings()->getFile().getParentDirectory().getChildFile ("Patterns"));
 
         engine = std::make_unique<AudioEngine>();
         engine->loadSettings (props.getUserSettings());
@@ -65,7 +67,8 @@ public:
         {
             if (arg.startsWith ("--pretend-version=")) Update::versionOverride = arg.fromFirstOccurrenceOf ("=", false, false);
             if (arg == "--auto-install-update") Update::autoInstallForTesting = true;
-            if (arg == "--tone-example") toneExampleForScreenshots = true;   // the AMP RACK shot plays the example NAM capture
+            if (arg == "--tone-example") toneExampleForScreenshots = true;
+            if (arg.startsWith ("--drum-pattern=")) drumPatternForScreenshots = arg.fromFirstOccurrenceOf ("=", false, false);   // the AMP RACK shot plays the example NAM capture
         }
         if (! openedFile && ! screenshotMode && ! Update::autoInstallForTesting)
             juce::MessageManager::callAsync ([this] { if (window && window->main) window->main->showStartWindow(); });
@@ -259,6 +262,12 @@ public:
         }
         if (! window || tab >= names.size()) { quit(); return; }
         juce::Desktop::getInstance().setMousePosition ({ 1, 1 });       // no hover highlights in the shots
+        if (tab == 1 && drumPatternForScreenshots.isNotEmpty())
+            if (auto p = DrumPatterns::get().find (drumPatternForScreenshots))
+            {
+                p->applyTo (window->main->stateForTesting().riff().drums, window->main->stateForTesting().riff().beatsPerBar);
+                window->main->stateForTesting().changed (R_ALL);
+            }
         if (tab == 2 && toneExampleForScreenshots)
             if (auto nams = ToneLibrary::get().list ("nam"); ! nams.empty()) window->main->useTone (nams.front(), "amp");
         window->main->showTab (names[tab]);
@@ -355,6 +364,7 @@ private:
     juce::File inbox;
     std::unique_ptr<LinkPoller> linkPoller;
     bool toneExampleForScreenshots = false;
+    juce::String drumPatternForScreenshots;
     std::unique_ptr<AudioEngine> engine;
     std::unique_ptr<MainWindow> window;
 };

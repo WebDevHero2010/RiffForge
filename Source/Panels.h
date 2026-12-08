@@ -4,6 +4,7 @@
 
 #pragma once
 #include "AppState.h"
+#include "DrumPatterns.h"
 
 // ---------------------------------------------------------------- amp + effects rack
 class AmpPanel : public juce::Component, private juce::ChangeListener
@@ -79,19 +80,32 @@ private:
         Grid (AppState& s) : st (s) {}
         void paint (juce::Graphics&) override;
         void mouseDown (const juce::MouseEvent&) override;
+        void mouseDrag (const juce::MouseEvent&) override;
+        bool cellAt (juce::Point<float>, int& lane, int& step) const;
         AppState& st; int playStep = -1;
+        int dragValue = -1, lastLane = -1, lastStep = -1;   // painting along a lane by dragging
         std::function<void()> onEdit;
-        juce::Rectangle<int> cellArea() const { return getLocalBounds().withTrimmedLeft (70); }
+        juce::Rectangle<int> cellArea() const { return getLocalBounds().withTrimmedLeft (70).withTrimmedTop (st.riff().drums.bars > 1 ? 14 : 0); }
     };
     juce::Rectangle<int> faceplate() const;
     juce::Rectangle<int> screen() const;
     juce::String kitLine() const;
+    juce::String patternLine() const;
     void fillKitList();
-    void changeListenerCallback (juce::ChangeBroadcaster*) override { fillKitList(); repaint(); }
+    void changeListenerCallback (juce::ChangeBroadcaster*) override { fillKitList(); fillPatternList(); repaint(); }
+    void fillPatternList();
+    void choosePattern (const DrumPattern&);
+    void importMidi();
+    void saveAsMine();
+    void exportMidi();
+    void setLength (int bars);
     juce::StringArray kitIds;             // combo item id n -> kitIds[n - 1]
+    std::vector<DrumPattern> shownPatterns;   // pattern combo item id n -> shownPatterns[n - 1]
+    std::unique_ptr<juce::FileChooser> chooser;
     AppState& st;
     LedToggle enabled;
-    juce::ComboBox style, unit, kit;
+    juce::ComboBox style, unit, kit, length;
+    juce::TextButton importBtn { "IMPORT MIDI..." };
     std::unique_ptr<Knob> swing, volume;
     juce::TextButton crash { "CRASH ON 1" }, fill { "FILL LAST BAR" }, reset { "RESET PATTERN" }, copyAll { "COPY TO ALL RIFFS" };
     juce::TextButton moreKits { "MORE KITS..." };

@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "Project.h"
+#include "DrumPatterns.h"
 #include "Drums.h"
 
 static const char* laneKeys[] = { "crash", "ride", "ohh", "chh", "tom", "snare", "kick" };
@@ -120,6 +121,7 @@ static juce::var drumsToVar (const DrumPart& d)
     auto* o = new juce::DynamicObject();
     o->setProperty ("enabled", d.enabled); o->setProperty ("style", d.style); o->setProperty ("swing", d.swing);
     o->setProperty ("unit", d.unit); o->setProperty ("crashOnStart", d.crashOnStart); o->setProperty ("fill", d.fill);
+    o->setProperty ("patternId", d.patternId); o->setProperty ("genre", d.genre); o->setProperty ("bars", d.bars);
     auto* pat = new juce::DynamicObject();
     for (int l = 0; l < Lane::count; ++l)
     {
@@ -141,13 +143,23 @@ static DrumPart drumsFromVar (const juce::var& v, int steps)
     d.unit = (int) v.getProperty ("unit", 16);
     d.crashOnStart = v.getProperty ("crashOnStart", true);
     d.fill = v.getProperty ("fill", false);
+    // from 1.9.5: patterns can be 1, 2 or 4 bars long and have ghost notes
+    d.bars = juce::jlimit (1, 8, (int) v.getProperty ("bars", 1));
+    d.patternId = v.getProperty ("patternId", {}).toString();
+    d.genre = v.getProperty ("genre", {}).toString();
+    if (d.patternId.isEmpty() && d.style != "Custom") d.patternId = "rf:" + d.style.toLowerCase().replace (" ", "-");
+    if (d.genre.isEmpty()) if (auto p = DrumPatterns::get().findByName (d.style)) d.genre = p->genre;
     auto pat = v["pattern"];
+    int stored = 0;
+    for (int l = 0; l < Lane::count; ++l)
+        if (auto* a = pat[laneKeys[l]].getArray()) stored = juce::jmax (stored, a->size());
+    const int oldSpb = stored > 0 && stored % d.bars == 0 ? stored / d.bars : steps;
     for (int l = 0; l < Lane::count; ++l)
     {
         auto& p = d.pattern[(size_t) l];
-        p.assign ((size_t) steps, 0);
+        p.assign ((size_t) (oldSpb * d.bars), 0);
         if (auto* a = pat[laneKeys[l]].getArray())
-            for (int i = 0; i < steps && i < a->size(); ++i) p[(size_t) i] = (uint8_t) juce::jlimit (0, 2, (int) (*a)[i]);
+            for (int i = 0; i < (int) p.size() && i < a->size(); ++i) p[(size_t) i] = (uint8_t) juce::jlimit (0, 3, (int) (*a)[i]);
     }
     resizePattern (d, steps);
     return d;

@@ -86,16 +86,16 @@ struct DrumRow : RowBase
     {
         const auto& d = st.riff().drums;
         if (! d.enabled) return;
-        const int steps = d.steps(), total = steps * st.riff().bars;
+        const int steps = d.stepsPerBar(), total = steps * st.riff().bars, patLen = juce::jmax (1, d.length());
         const int lanes[] = { Lane::kick, Lane::snare, Lane::chh };
         const juce::Colour cols[] = { Theme::accent, juce::Colour (0xffff6b9a), Theme::muted };
         for (int k = 0; k < 3; ++k)
             for (int i = 0; i < total; ++i)
             {
-                const int v = d.pattern[(size_t) lanes[k]][(size_t) (i % steps)];
-                if (! v) continue;
+                const int v = d.pattern[(size_t) lanes[k]][(size_t) (i % patLen)];
+                if (! v || steps <= 0) continue;
                 const float x = body.getX() + (float) i / total * body.getWidth();
-                g.setColour (cols[k].withAlpha (v == 2 ? 1.0f : 0.6f));
+                g.setColour (cols[k].withAlpha (v == Step::accent ? 1.0f : v == Step::ghost ? 0.3f : 0.6f));
                 g.fillRect (x + 1, (float) body.getY() + 9 + k * 12, juce::jmax (2.0f, (float) body.getWidth() / total - 2), 7.0f);
             }
     }

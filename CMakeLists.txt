@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(RiffForge VERSION 1.9.0 LANGUAGES C CXX)
+project(RiffForge VERSION 1.9.5 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -54,6 +54,8 @@ file(GLOB RIFFFORGE_KIT_FILES CONFIGURE_DEPENDS
      "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Kits/AVL-Drumkits/Samples/*.flac")
 juce_add_binary_data(RiffForgeKits HEADER_NAME KitData.h NAMESPACE KitData SOURCES ${RIFFFORGE_KIT_FILES})
 juce_add_binary_data(RiffForgeTones HEADER_NAME ToneData.h NAMESPACE ToneData SOURCES Resources/Tones/NAM_Example_A2.nam)
+# Virtual Drummer patterns: RiffForge's own, and grooves from the Groove MIDI Dataset (CC BY 4.0, see Resources/Patterns)
+juce_add_binary_data(RiffForgePatterns HEADER_NAME PatternData.h NAMESPACE PatternData SOURCES Resources/Patterns/riffforge.json Resources/Patterns/groove.json)
 
 target_sources(RiffForge PRIVATE
     Source/Main.cpp
@@ -81,7 +83,8 @@ target_sources(RiffForge PRIVATE
     Source/Tone3000.cpp
     Source/Http.cpp
     Source/AppLinks.cpp
-    Source/ToneBrowser.cpp)
+    Source/ToneBrowser.cpp
+    Source/DrumPatterns.cpp)
 
 target_compile_definitions(RiffForge PRIVATE
     DONT_SET_USING_JUCE_NAMESPACE=1
@@ -125,6 +128,7 @@ target_link_libraries(RiffForge
         RiffForgeData
         RiffForgeKits
         RiffForgeTones
+        RiffForgePatterns
         sfizz::sfizz
         riffforge_nam
         juce::juce_cryptography
@@ -137,17 +141,27 @@ target_link_libraries(RiffForge
         juce::juce_recommended_lto_flags
         juce::juce_recommended_warning_flags)
 
+# --- Tools/MakePatterns: rebuilds Resources/Patterns/groove.json from the Groove MIDI Dataset (not built by default)
+juce_add_console_app(MakePatterns PRODUCT_NAME "MakePatterns")
+set_target_properties(MakePatterns PROPERTIES EXCLUDE_FROM_ALL TRUE)
+juce_generate_juce_header(MakePatterns)
+target_sources(MakePatterns PRIVATE Tools/MakePatterns.cpp Source/DrumPatterns.cpp)
+target_include_directories(MakePatterns PRIVATE Source)
+target_compile_definitions(MakePatterns PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 DONT_SET_USING_JUCE_NAMESPACE=1 JUCE_MODAL_LOOPS_PERMITTED=1)
+target_link_libraries(MakePatterns PRIVATE RiffForgePatterns sfizz::sfizz riffforge_nam juce::juce_cryptography juce::juce_audio_utils juce::juce_audio_processors juce::juce_dsp
+    PUBLIC juce::juce_recommended_config_flags)
+
 # --- Headless engine tests (optional) -------------------------------------------
 option(RIFFFORGE_TESTS "Build the headless engine test program" OFF)
 if(RIFFFORGE_TESTS)
     juce_add_console_app(RiffForgeTests PRODUCT_NAME "RiffForgeTests")
     juce_generate_juce_header(RiffForgeTests)
-    target_sources(RiffForgeTests PRIVATE Tests/Tests.cpp Source/Project.cpp Source/Drums.cpp Source/AmpRack.cpp Source/Engine.cpp Source/Updater.cpp Source/Ambient.cpp Source/AmbientSky.cpp Source/PluginScanner.cpp Source/SampleKit.cpp Source/SfzKit.cpp Source/KitLibrary.cpp Source/NamAmp.cpp Source/ToneLibrary.cpp Source/Tone3000.cpp Source/Http.cpp)
+    target_sources(RiffForgeTests PRIVATE Tests/Tests.cpp Source/Project.cpp Source/Drums.cpp Source/AmpRack.cpp Source/Engine.cpp Source/Updater.cpp Source/Ambient.cpp Source/AmbientSky.cpp Source/PluginScanner.cpp Source/SampleKit.cpp Source/SfzKit.cpp Source/KitLibrary.cpp Source/NamAmp.cpp Source/ToneLibrary.cpp Source/Tone3000.cpp Source/Http.cpp Source/DrumPatterns.cpp)
     riffforge_add_codecs(RiffForgeTests)
     target_include_directories(RiffForgeTests PRIVATE Source)
     target_compile_definitions(RiffForgeTests PRIVATE JUCE_USE_MP3AUDIOFORMAT=1 JUCE_USE_WINDOWS_MEDIA_FORMAT=1 JUCE_MODAL_LOOPS_PERMITTED=1 DONT_SET_USING_JUCE_NAMESPACE=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_PLUGINHOST_VST3=1 JUCE_PLUGINHOST_LV2=0
         JUCE_USE_FLAC=1 JUCE_USE_OGGVORBIS=1)
-    target_link_libraries(RiffForgeTests PRIVATE RiffForgeKits RiffForgeTones sfizz::sfizz riffforge_nam juce::juce_cryptography juce::juce_audio_utils juce::juce_audio_processors juce::juce_audio_formats juce::juce_dsp
+    target_link_libraries(RiffForgeTests PRIVATE RiffForgeKits RiffForgeTones RiffForgePatterns sfizz::sfizz riffforge_nam juce::juce_cryptography juce::juce_audio_utils juce::juce_audio_processors juce::juce_audio_formats juce::juce_dsp
         PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
 
     # A tiny real VST3 so the tests can prove plugin hosting end to end

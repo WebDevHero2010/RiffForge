@@ -90,7 +90,7 @@ RiffForge has to be able to write to the folder it's installed in. On macOS, kee
 - **Song timeline:** drag riffs from the riff bank onto the timeline, reorder blocks, set repeats, and play from any block.
 - **Your plugins:** hosts VST3 (and Audio Units on macOS) after the built-in rack. Plugin settings are saved inside the project.
 - **Amp Rack:** play through **NAM and NAM2 captures** (Neural Amp Modeler, A1 and A2) and **cab impulse responses**, your own or downloaded from [TONE3000](https://www.tone3000.com) inside RiffForge, or the 4 classic amp models (4x oversampled) and 3 classic cabs. Plus gate, compressor, chorus, tempo-synced delay and reverb, 7 factory presets, your own presets, and A/B tone slots. See [Amp Rack: NAM captures, IRs and TONE3000](#amp-rack-nam-captures-irs-and-tone3000).
-- **Virtual Drummer:** two real, sampled acoustic kits (**Black Pearl** and **Red Zeppelin**, from Glen MacArthur's AVL Drumkits) with five velocity layers per drum, plus the original synthesized **Classic** kit. Three bigger kits are free optional downloads: the **Muldjord Kit**, the **Salamander Drumkit** and the **DRS Kit** (see [Downloadable drum kits](#downloadable-drum-kits)). Includes 11 styles, a step editor, swing, crash on beat one, a fill on the last bar, and a metronome. Hits vary slightly the way a real drummer's do, and the closed hi-hat cuts off a ringing open one.
+- **Virtual Drummer:** two real, sampled acoustic kits (**Black Pearl** and **Red Zeppelin**, from Glen MacArthur's AVL Drumkits) with five velocity layers per drum, plus the original synthesized **Classic** kit. Three bigger kits are free optional downloads: the **Muldjord Kit**, the **Salamander Drumkit** and the **DRS Kit** (see [Downloadable drum kits](#downloadable-drum-kits)). Includes **over 200 drum patterns sorted by genre** (Rock, Metal, Punk, Blues, Jazz, Country, Funk, Pop, Soul & R&B, Hip-Hop, Reggae, Latin, World and Dance), from real drummers' grooves and RiffForge's own, plus **your own MIDI drum patterns**. Also a step editor with ghost notes and 1, 2 or 4-bar patterns, swing, crash on beat one, a fill on the last bar, and a metronome. See [Drum patterns](#drum-patterns). Hits vary slightly the way a real drummer's do, and the closed hi-hat cuts off a ringing open one.
 - **Low latency:** ASIO (optional), WASAPI exclusive mode, CoreAudio and ALSA/JACK. Takes are automatically shifted to make up for driver, amp and plugin latency.
 - **Export:** WAV (24/16-bit), FLAC, MP3, Opus, OGG Vorbis and AAC/M4A (AAC on Windows and macOS), for full songs or single riffs, with optional per-layer stems.
 - **Sharing:** export a single riff file for a bandmate to add a part to, then import it back.
@@ -164,7 +164,7 @@ The window follows the classic RiffWorks layout: three hardware-style sections, 
 - The tape across the top shows bars and beats with the playhead.
 - Tabs:
   - **LAYERS:** the recorded layers, with mute, solo, volume and pan for this riff.
-  - **VIRTUAL DRUMMER:** RiffForge's built-in drums. Pick a **KIT** (Black Pearl, Red Zeppelin, Classic, or a kit you've downloaded) for the whole song, then a style and the step grid for each riff. **MORE KITS...** opens the Drum Kits window, where you download, use and delete the optional kits. To play your own drum plugin instead (Kontakt, EZdrummer, Superior Drummer, Addictive Drums...), see [Drum plugins](#drum-plugins). New songs start with Black Pearl; songs made before 1.8.0 keep the Classic kit until you change it.
+  - **VIRTUAL DRUMMER:** RiffForge's built-in drums. Pick a **KIT** (Black Pearl, Red Zeppelin, Classic, or a kit you've downloaded) for the whole song, then a **PATTERN** (by genre) and the step grid for each riff. **MORE KITS...** opens the Drum Kits window, where you download, use and delete the optional kits. To play your own drum plugin instead (Kontakt, EZdrummer, Superior Drummer, Addictive Drums...), see [Drum plugins](#drum-plugins). New songs start with Black Pearl; songs made before 1.8.0 keep the Classic kit until you change it.
   - **AMP RACK:** this riff's guitar tone: a classic amp or a NAM capture, a classic cab or an IR, and effects, with presets and A/B tone slots. **BROWSE TONE3000** and **MY TONES...** open the Tones window.
   - **PLUGINS:** your VST3/AU chain.
   - **TUNER**
@@ -187,7 +187,7 @@ The window follows the classic RiffWorks layout: three hardware-style sections, 
 **Getting started**
 1. **Settings:** pick your interface and a buffer of 64–256 samples, then turn **INPUT** on (use headphones).
 2. Dial in a tone on **AMP RACK** (pick a classic amp, the example NAM capture, or get captures from TONE3000), or add plugin amps on **PLUGINS**. Click **Scan for plugins...** once first.
-3. Pick a drum style on **VIRTUAL DRUMMER**.
+3. Pick a drum pattern on **VIRTUAL DRUMMER** (open **PATTERN** and choose a genre).
 4. Choose a layer with **ARM** (or keys 1–8) and press the red record button.
 5. Drag riffs onto the song timeline and press the song play button.
 6. Use **MIX DOWN** to export.
@@ -217,6 +217,17 @@ The **AMP RACK** tab plays your guitar through a **NAM capture** ([Neural Amp Mo
 3. Click **GET** to download a tone into your library (RiffForge picks the NAM2 standard size when there is one), then **USE AS AMP** or **USE AS CAB**. **MORE ON TONE3000...** opens TONE3000's full catalogue in your browser; pick a tone there and it's sent back to RiffForge.
 
 Every downloaded tone keeps its creator's name, its licence and a link to its TONE3000 page, shown in the Tones window. Tones are only downloaded when you ask, and they're the creators' work under their own licences, not part of RiffForge. RiffForge only ever holds TONE3000's public app key; your sign-in stays between you and TONE3000, and **Sign out** forgets it.
+
+### Drum patterns
+Open **PATTERN** on **VIRTUAL DRUMMER** and pick a genre: **Rock, Metal, Punk, Blues, Jazz, Country, Funk, Pop, Soul & R&B, Hip-Hop, Reggae, Latin, World** or **Dance**. Each genre lists the patterns that fit the riff's time signature, with the tempo they were played at.
+
+- **Real drummers' grooves.** About 180 come from the [Groove MIDI Dataset](https://magenta.tensorflow.org/datasets/groove) by Google Magenta: professional drummers playing along to a click on an electronic kit. RiffForge turned each performance into a loop of its main groove (1, 2 or 4 bars), leaving out the fills, and kept the feel: accents, quiet ghost notes, and swing or shuffle where they played it.
+- **RiffForge's own** patterns fill in the rest, including all of the Metal ones (blast beats, gallops, double kick, breakdowns), the D-beat, train beats, waltzes and the styles from earlier versions.
+- **Import your own:** **IMPORT MIDI...** (or **Import MIDI patterns...** in the PATTERN list) reads `.mid` files with General MIDI drum notes, the kind drum plugins, DAWs and MIDI groove packs export. RiffForge finds the main groove (leaving out a silent lead-in and the fills), works out the swing, and asks which genre to put it in. Your patterns are in **My Patterns** as well as their genre. Notes that aren't drums the Virtual Drummer plays (cowbell, tambourine...) are skipped, and it says how many.
+- **Save this pattern to My Patterns...** keeps the riff's drum part (after your edits) for use in any song, and **Export this pattern as MIDI...** writes it as a General MIDI drum file for other apps.
+- **Editing:** click a step for a hit, again for an accent, and again to clear it. Right-click (or Option/Alt-click) for a ghost note. Drag along a row to paint. **1 BAR / 2 BARS / 4 BARS** sets how long the pattern is before it repeats; **RESET PATTERN** puts it back as it came.
+
+A riff keeps its own copy of its pattern, so songs sound the same on a computer that doesn't have your imported patterns.
 
 ### Downloadable drum kits
 The Virtual Drummer can download three larger multi-sampled acoustic kits. They're free, and they come straight from their authors' GitHub repositories (pinned to a tested version), so nothing extra is bundled with RiffForge.
@@ -253,7 +264,7 @@ cmake -S . -B build -DRIFFFORGE_TESTS=ON
 cmake --build build --config Release --target RiffForgeTests
 build/RiffForgeTests_artefacts/Release/RiffForgeTests
 ```
-The tests are headless. They cover song and stem rendering, every drum style, odd time signatures, every amp preset staying within full scale, and save/load (including Share Riff files and Electron-version files). They play NAM and NAM2 captures at 48 and 44.1 kHz, run the Amp Rack with a capture into an IR cab, check every path through the rack has the same latency, and read canned TONE3000 answers (sign-in links, PKCE, tone lists, model choice). They also check the live record path against a simulated audio device, to confirm latency compensation lands a note exactly on the beat. They install a small SFZ drum kit to check downloadable kits (unpacking, playing, choke groups, deleting, and falling back to Black Pearl). Finally, they build a small real VST3 plugin and use it to check that RiffForge can scan, load, process audio through, bypass, and save and restore a plugin.
+The tests are headless. They cover song and stem rendering, every one of RiffForge's own drum patterns, the pattern library, importing MIDI drum grooves (played, swung, too long, and files that can't be used), odd time signatures, every amp preset staying within full scale, and save/load (including Share Riff files and Electron-version files). They play NAM and NAM2 captures at 48 and 44.1 kHz, run the Amp Rack with a capture into an IR cab, check every path through the rack has the same latency, and read canned TONE3000 answers (sign-in links, PKCE, tone lists, model choice). They also check the live record path against a simulated audio device, to confirm latency compensation lands a note exactly on the beat. They install a small SFZ drum kit to check downloadable kits (unpacking, playing, choke groups, deleting, and falling back to Black Pearl). Finally, they build a small real VST3 plugin and use it to check that RiffForge can scan, load, process audio through, bypass, and save and restore a plugin.
 
 ## Code layout
 ```
@@ -270,7 +281,9 @@ Source/Tone3000.*         TONE3000 sign-in (OAuth with PKCE), browsing and downl
 Source/ToneBrowser.*      The Tones window
 Source/AppLinks.*         riffforge:// links (TONE3000 sends you back to RiffForge with one)
 Source/Http.*             Small HTTPS client
-Source/Drums.*            Drum styles, sampled-kit voices and the classic synthesized kit
+Source/Drums.*            Sampled-kit voices and the classic synthesized kit
+Source/DrumPatterns.*     The drum pattern library, and reading and writing MIDI drum files
+Tools/MakePatterns.cpp    Makes Resources/Patterns/groove.json from the Groove MIDI Dataset
 Source/SampleKit.*        Reads the built-in SFZ drum kits
 Source/SfzKit.*           Plays downloaded drum kits through sfizz
 Source/KitLibrary.*       The downloadable kit catalogue: download, unpack, check and delete
@@ -292,6 +305,8 @@ RiffForge is built on [JUCE](https://juce.com), which is used under its AGPLv3 o
 **Amp modeling:** NAM captures are played by [NeuralAmpModelerCore](https://github.com/sdatkinson/NeuralAmpModelerCore) by Steven Atkinson (MIT), with [Eigen](https://eigen.tuxfamily.org) (MPL-2.0) and [nlohmann/json](https://github.com/nlohmann/json) (MIT). They're downloaded at build time. The example capture that comes with RiffForge is NeuralAmpModelerCore's own example model (MIT), in [Resources/Tones](Resources/Tones) with its licence.
 
 **TONE3000:** tones from [TONE3000](https://www.tone3000.com) are downloaded only when you ask, and stay under their creators' licences. RiffForge is an independent app that uses TONE3000's API. The TONE3000 logo and T3K mark in [Resources/TONE3000](Resources/TONE3000) are TONE3000's, used to credit them as their API guidelines ask; they aren't covered by RiffForge's licence.
+
+**Drum patterns:** the grooves marked "Groove MIDI Dataset" are from the [Groove MIDI Dataset](https://magenta.tensorflow.org/datasets/groove) by Google Magenta (Gillick et al., "Learning to Groove with Inverse Sequence Transformations", 2019), made available by Google LLC under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). RiffForge changed them: it quantised each performance and cut it into a loop ([Tools/MakePatterns.cpp](Tools/MakePatterns.cpp)). They're in [Resources/Patterns](Resources/Patterns) with the licence. RiffForge's own patterns are part of RiffForge.
 
 **Drum samples:** The Black Pearl and Red Zeppelin kits are the [AVL Drumkits](http://www.bandshed.net/avldrumkits/) by **Glen MacArthur**, licensed [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). They're bundled unmodified (a subset of the kit pieces) in [Resources/Kits/AVL-Drumkits](Resources/Kits/AVL-Drumkits), which also holds the licence. The samples stay under their own licence, not RiffForge's. Music you make with them is yours, and needs no credit.
 

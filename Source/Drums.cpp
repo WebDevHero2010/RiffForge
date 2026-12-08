@@ -3,58 +3,37 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "Drums.h"
+#include "DrumPatterns.h"
 
 using namespace rf;
 
 // x = hit, X = accent, . = rest. 16 steps = one bar of 16ths in 4/4.
 // Lane order: crash, ride, ohh, chh, tom, snare, kick
-const std::vector<DrumStyle>& drumStyles()
-{
-    static const std::vector<DrumStyle> s {
-        { "Rock",          0.0f,  16, { "", "", "", "X.x.X.x.X.x.X.x.", "", "....X.......X...", "x.......x.x....." } },
-        { "Hard Rock",     0.0f,  16, { "", "", "", "X.X.X.X.X.X.X.X.", "", "....X.......X...", "x.....x.x.x....." } },
-        { "Funk",          0.25f, 16, { "", "", "..............x.", "XxxxXxxxXxxxXxxx", "", "....X..x.x..X...", "x..x..x...x..x.." } },
-        { "Blues Shuffle", 1.0f,  8,  { "", "", "", "X.x.X.x.X.x.X.x.", "", "....X.......X...", "x.......x......." } },
-        { "Metal",         0.0f,  16, { "", "X...X...X...X...", "", "", "", "....X.......X...", "xxxxxxxxxxxxxxxx" } },
-        { "Punk",          0.0f,  16, { "", "", "", "x.x.x.x.x.x.x.x.", "", "..X...X...X...X.", "x...x...x...x..." } },
-        { "Half-Time",     0.0f,  16, { "", "", "", "X.x.X.x.X.x.X.x.", "", "........X.......", "x.....x...x....." } },
-        { "Ballad",        0.0f,  16, { "", "x...x...x...x...", "", "", "", "....X.......X...", "x.......x..x...." } },
-        { "Disco",         0.0f,  16, { "", "", "..x...x...x...x.", "x...x...x...x...", "", "....X.......X...", "x...x...x...x..." } },
-        { "Reggae",        0.5f,  8,  { "", "", "", "x.x.x.x.x.x.x.x.", "", "........X.......", "........x......." } },
-        { "Country Train", 0.0f,  16, { "", "", "", "", "", "xxXxxxXxxxXxxxXx", "x.......x......." } } };
-    return s;
-}
-
 const char* laneLabel (int lane)
 {
     static const char* names[] = { "Crash", "Ride", "Open Hat", "Hi-Hat", "Tom", "Snare", "Kick" };
     return names[juce::jlimit (0, Lane::count - 1, lane)];
 }
 
-void setPatternFromStyle (DrumPart& d, const juce::String& style, int steps)
+void setPatternFromStyle (DrumPart& d, const juce::String& style, int stepsPerBar)
 {
-    const DrumStyle* st = &drumStyles()[0];
-    for (auto& s : drumStyles()) if (style == s.name) st = &s;
-    for (int l = 0; l < Lane::count; ++l)
-    {
-        const char* src = st->lanes[l];
-        const int len = (int) strlen (src);
-        auto& p = d.pattern[(size_t) l];
-        p.assign ((size_t) steps, 0);
-        for (int i = 0; i < steps && len > 0; ++i)
-        {
-            const char c = src[i % 16 < len ? i % 16 : 0];
-            p[(size_t) i] = c == 'X' ? 2 : c == 'x' ? 1 : 0;
-        }
-    }
+    auto p = DrumPatterns::get().findByName (style);
+    if (! p) p = DrumPatterns::get().find ("rf:rock");
+    if (p) p->applyTo (d, stepsPerBar / 4);
 }
 
-void resizePattern (DrumPart& d, int steps)
+void resizePattern (DrumPart& d, int stepsPerBar)
 {
+    const int bars = juce::jmax (1, d.bars), oldSpb = d.stepsPerBar();
     for (auto& p : d.pattern)
     {
-        std::vector<uint8_t> n ((size_t) steps, 0);
-        for (int i = 0; i < steps && ! p.empty(); ++i) n[(size_t) i] = p[(size_t) i % p.size()];
+        std::vector<uint8_t> n ((size_t) (stepsPerBar * bars), 0);
+        for (int b = 0; b < bars && oldSpb > 0; ++b)
+            for (int i = 0; i < stepsPerBar; ++i)
+            {
+                const size_t from = (size_t) (b * oldSpb + i % oldSpb);
+                if (from < p.size()) n[(size_t) (b * stepsPerBar + i)] = p[from];
+            }
         p = std::move (n);
     }
 }
@@ -69,7 +48,9 @@ DrumPart defaultDrums (int beatsPerBar)
 double swingOffset (int i, double stepDur, float swing, int unit)
 {
     if (swing <= 0) return 0;
-    if (unit == 8) return (i % 4 == 2) ? swing * stepDur * 0.667 : 0;
+    // 8th shuffle: the off-beat 8th moves towards the last triplet, and the 16ths either side
+    // of it to the triplet grid too (so a "1-trip-let" played into a pattern lands right)
+    if (unit == 8) { static const double k[] = { 0, 0.333, 0.667, 0.333 }; return swing * stepDur * k[i % 4]; }
     return (i % 2 == 1) ? swing * stepDur * 0.333 : 0;
 }
 

@@ -215,8 +215,9 @@ void SongRenderer::renderSegmentChunk (const Snapshot& s, Transport& t, const Ri
     const int steps = r.beatsPerBar * 4;
     const double stepDur = s.sr * 60.0 / r.bpm / 4.0;
     const auto& d = r.drums;
-    if (d.enabled && r.drumGain > 0 && d.steps() == steps)
+    if (d.enabled && r.drumGain > 0 && d.stepsPerBar() == steps && d.length() > 0)
     {
+        const int patLen = d.length();   // the pattern loops through the riff (1, 2 or 4 bars)
         const juce::int64 total = (juce::int64) steps * r.bars;
         const juce::int64 k0 = std::max<juce::int64> (0, (juce::int64) std::floor ((t.pos - stepDur) / stepDur));
         const juce::int64 k1 = (juce::int64) std::floor ((t.pos + n) / stepDur);
@@ -228,7 +229,7 @@ void SongRenderer::renderSegmentChunk (const Snapshot& s, Transport& t, const Ri
             const bool inFill = d.fill && bar == r.bars - 1 && i >= steps - 4;
             for (int lane = 0; lane < Lane::count && ne < 500; ++lane)
             {
-                int v = d.pattern[(size_t) lane][(size_t) i];
+                int v = d.pattern[(size_t) lane][(size_t) (k % patLen)];
                 if (inFill)
                 {
                     if (lane == Lane::snare) v = (i % 2 == 0) ? 2 : 1;
@@ -236,7 +237,7 @@ void SongRenderer::renderSegmentChunk (const Snapshot& s, Transport& t, const Ri
                     else if (lane != Lane::kick) v = 0;
                 }
                 if (lane == Lane::crash && bar == 0 && i == 0 && d.crashOnStart && t.prevRiff != t.curRiff) v = 2;
-                if (v) ev[ne++] = { (int) (e - t.pos), lane, v == 2 ? 1.0f : 0.7f, (float) i / (float) steps };
+                if (v) ev[ne++] = { (int) (e - t.pos), lane, stepVelocity (v), (float) i / (float) steps };
             }
         }
     }
