@@ -171,6 +171,7 @@ int main (int argc, char** argv)
         auto loud = [] (const juce::String& kitName, const juce::String& style, float& peak)
         {
             Project q = Project::createDemo();
+            q.drumRoom = "dry";   // the kits themselves, without the room
             q.drumKit = kitName;
             auto& r = q.riffs[0];
             r.bars = 4; r.bpm = 120; r.beatsPerBar = 4;
