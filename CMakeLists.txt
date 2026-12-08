@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(RiffForge VERSION 1.9.5 LANGUAGES C CXX)
+project(RiffForge VERSION 1.9.6 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -84,7 +84,8 @@ target_sources(RiffForge PRIVATE
     Source/Http.cpp
     Source/AppLinks.cpp
     Source/ToneBrowser.cpp
-    Source/DrumPatterns.cpp)
+    Source/DrumPatterns.cpp
+    Source/DrumRoom.cpp)
 
 target_compile_definitions(RiffForge PRIVATE
     DONT_SET_USING_JUCE_NAMESPACE=1
@@ -145,7 +146,7 @@ target_link_libraries(RiffForge
 juce_add_console_app(MakePatterns PRODUCT_NAME "MakePatterns")
 set_target_properties(MakePatterns PROPERTIES EXCLUDE_FROM_ALL TRUE)
 juce_generate_juce_header(MakePatterns)
-target_sources(MakePatterns PRIVATE Tools/MakePatterns.cpp Source/DrumPatterns.cpp)
+target_sources(MakePatterns PRIVATE Tools/MakePatterns.cpp Source/DrumPatterns.cpp Source/DrumRoom.cpp)
 target_include_directories(MakePatterns PRIVATE Source)
 target_compile_definitions(MakePatterns PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 DONT_SET_USING_JUCE_NAMESPACE=1 JUCE_MODAL_LOOPS_PERMITTED=1)
 target_link_libraries(MakePatterns PRIVATE RiffForgePatterns sfizz::sfizz riffforge_nam juce::juce_cryptography juce::juce_audio_utils juce::juce_audio_processors juce::juce_dsp
@@ -156,7 +157,7 @@ option(RIFFFORGE_TESTS "Build the headless engine test program" OFF)
 if(RIFFFORGE_TESTS)
     juce_add_console_app(RiffForgeTests PRODUCT_NAME "RiffForgeTests")
     juce_generate_juce_header(RiffForgeTests)
-    target_sources(RiffForgeTests PRIVATE Tests/Tests.cpp Source/Project.cpp Source/Drums.cpp Source/AmpRack.cpp Source/Engine.cpp Source/Updater.cpp Source/Ambient.cpp Source/AmbientSky.cpp Source/PluginScanner.cpp Source/SampleKit.cpp Source/SfzKit.cpp Source/KitLibrary.cpp Source/NamAmp.cpp Source/ToneLibrary.cpp Source/Tone3000.cpp Source/Http.cpp Source/DrumPatterns.cpp)
+    target_sources(RiffForgeTests PRIVATE Tests/Tests.cpp Source/Project.cpp Source/Drums.cpp Source/AmpRack.cpp Source/Engine.cpp Source/Updater.cpp Source/Ambient.cpp Source/AmbientSky.cpp Source/PluginScanner.cpp Source/SampleKit.cpp Source/SfzKit.cpp Source/KitLibrary.cpp Source/NamAmp.cpp Source/ToneLibrary.cpp Source/Tone3000.cpp Source/Http.cpp Source/DrumPatterns.cpp Source/DrumRoom.cpp)
     riffforge_add_codecs(RiffForgeTests)
     target_include_directories(RiffForgeTests PRIVATE Source)
     target_compile_definitions(RiffForgeTests PRIVATE JUCE_USE_MP3AUDIOFORMAT=1 JUCE_USE_WINDOWS_MEDIA_FORMAT=1 JUCE_MODAL_LOOPS_PERMITTED=1 DONT_SET_USING_JUCE_NAMESPACE=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_PLUGINHOST_VST3=1 JUCE_PLUGINHOST_LV2=0

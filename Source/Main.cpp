@@ -68,7 +68,8 @@ public:
             if (arg.startsWith ("--pretend-version=")) Update::versionOverride = arg.fromFirstOccurrenceOf ("=", false, false);
             if (arg == "--auto-install-update") Update::autoInstallForTesting = true;
             if (arg == "--tone-example") toneExampleForScreenshots = true;
-            if (arg.startsWith ("--drum-pattern=")) drumPatternForScreenshots = arg.fromFirstOccurrenceOf ("=", false, false);   // the AMP RACK shot plays the example NAM capture
+            if (arg.startsWith ("--drum-pattern=")) drumPatternForScreenshots = arg.fromFirstOccurrenceOf ("=", false, false);
+            if (arg.startsWith ("--drum-room=")) drumRoomForScreenshots = arg.fromFirstOccurrenceOf ("=", false, false);   // the AMP RACK shot plays the example NAM capture
         }
         if (! openedFile && ! screenshotMode && ! Update::autoInstallForTesting)
             juce::MessageManager::callAsync ([this] { if (window && window->main) window->main->showStartWindow(); });
@@ -262,6 +263,11 @@ public:
         }
         if (! window || tab >= names.size()) { quit(); return; }
         juce::Desktop::getInstance().setMousePosition ({ 1, 1 });       // no hover highlights in the shots
+        if (tab == 1 && drumRoomForScreenshots.isNotEmpty())
+        {
+            window->main->stateForTesting().project.drumRoom = drumRoomForScreenshots;
+            window->main->stateForTesting().changed (R_ALL);
+        }
         if (tab == 1 && drumPatternForScreenshots.isNotEmpty())
             if (auto p = DrumPatterns::get().find (drumPatternForScreenshots))
             {
@@ -364,7 +370,7 @@ private:
     juce::File inbox;
     std::unique_ptr<LinkPoller> linkPoller;
     bool toneExampleForScreenshots = false;
-    juce::String drumPatternForScreenshots;
+    juce::String drumPatternForScreenshots, drumRoomForScreenshots;
     std::unique_ptr<AudioEngine> engine;
     std::unique_ptr<MainWindow> window;
 };

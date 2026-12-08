@@ -6,6 +6,7 @@
 #include "KitLibrary.h"
 #include "Drums.h"
 #include "ToneLibrary.h"
+#include "DrumRoom.h"
 #include "ToneBrowser.h"
 
 static void styleHeading (juce::Label& l, const juce::String& t)
@@ -625,7 +626,7 @@ DrumPanel::DrumPanel (AppState& s) : st (s)
                            "no open hats or toms); up for louder, busier drums (accents on the beat, fuller hats, a crash on every bar). "
                            "In the middle the pattern plays as written. Double-click to go back to the middle.");
     volume = std::make_unique<Knob> ("Volume", 0.0, 1.2, 0.01, 0.8, [] (double v) { return juce::String (20 * std::log10 (juce::jmax (v, 0.001)), 1) + " dB"; }, Knob::black);
-    for (auto* c : std::initializer_list<juce::Component*> { &enabled, &style, &unit, &kit, &length, &importBtn, swing.get(), intensity.get(), volume.get(), &crash, &fill, &reset, &copyAll, &moreKits, &grid }) addAndMakeVisible (c);
+    for (auto* c : std::initializer_list<juce::Component*> { &enabled, &style, &unit, &kit, &length, &importBtn, &room, &roomLevel, swing.get(), intensity.get(), volume.get(), &crash, &fill, &reset, &copyAll, &moreKits, &grid }) addAndMakeVisible (c);
     DrumPatterns::get().addChangeListener (this);
     style.setTooltip ("Pick a pattern by genre. Real drummers' grooves (Groove MIDI Dataset) and RiffForge's own; numbers show the tempo they were played at");
     length.getProperties().set ("lcd", true);
@@ -634,6 +635,32 @@ DrumPanel::DrumPanel (AppState& s) : st (s)
     length.onChange = [this] { setLength (length.getSelectedId()); };
     importBtn.setTooltip ("Add your own MIDI drum grooves (.mid). General MIDI drum notes; the main groove is found and looped");
     importBtn.onClick = [this] { importMidi(); };
+    // the room the drummer plays in (for the whole song)
+    room.getProperties().set ("lcd", true);
+    for (int i = 0; i < (int) DrumRoom::rooms().size(); ++i)
+    {
+        const auto& d = DrumRoom::rooms()[(size_t) i];
+        juce::PopupMenu::Item it (d.name);
+        it.itemID = i + 1;
+        it.shortcutKeyDescription = d.about;
+        room.getRootMenu()->addItem (it);
+    }
+    room.setTooltip ("The room the drums are played in: a garage rings, a booth is tight, a hall is big. For the whole song. "
+                     "(A drum plugin uses its own rooms.)");
+    room.onChange = [this]
+    {
+        const int i = room.getSelectedId() - 1;
+        if (i < 0 || i >= (int) DrumRoom::rooms().size()) return;
+        st.project.drumRoom = DrumRoom::rooms()[(size_t) i].id;
+        roomLevel.setEnabled (st.project.drumRoom != juce::String ("dry"));
+        st.changed (R_DRUMS);
+    };
+    roomLevel.setSliderStyle (juce::Slider::LinearHorizontal);
+    roomLevel.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+    roomLevel.setRange (0.0, 1.0, 0.01);
+    roomLevel.setDoubleClickReturnValue (true, 0.35);
+    roomLevel.setTooltip ("How much of the room you hear (double-click for the default)");
+    roomLevel.onValueChange = [this] { st.project.drumRoomLevel = (float) roomLevel.getValue(); st.changed (0); };
     kit.getProperties().set ("lcd", true);
     kit.setTooltip ("The drum kit the Virtual Drummer plays, for the whole song");
     moreKits.setTooltip ("Download more drum kits, or delete ones you don't use");
@@ -750,6 +777,10 @@ void DrumPanel::rebuild()
     enabled.setToggleState (d.enabled, juce::dontSendNotification);
     fillKitList();
     fillPatternList();
+    for (int i = 0; i < (int) DrumRoom::rooms().size(); ++i)
+        if (st.project.drumRoom == DrumRoom::rooms()[(size_t) i].id) room.setSelectedId (i + 1, juce::dontSendNotification);
+    roomLevel.setValue (st.project.drumRoomLevel, juce::dontSendNotification);
+    roomLevel.setEnabled (st.project.drumRoom != juce::String ("dry"));
     length.setSelectedId (d.bars == 2 || d.bars == 4 ? d.bars : 1, juce::dontSendNotification);
     swing->setValue (d.swing);
     intensity->setValue (d.intensity);
@@ -1066,6 +1097,8 @@ void DrumPanel::paint (juce::Graphics& g)
         g.setColour (Theme::modern() ? Theme::muted : juce::Colour (0xff2e2a24));
         g.setFont (juce::FontOptions (10.5f, juce::Font::bold).withKerningFactor (0.15f));
         g.drawText ("KIT", kit.getBounds().translated (0, -16).withHeight (14), juce::Justification::centredLeft);
+        g.setColour (Theme::modern() ? Theme::muted : juce::Colour (0xffd9d0b8));
+        g.drawText ("ROOM", room.getBounds().withWidth (44).translated (-48, 0), juce::Justification::centredRight);
     }
     auto f = faceplate().toFloat();
     const bool md = Theme::modern();
@@ -1166,13 +1199,19 @@ void DrumPanel::resized()
         col.removeFromTop (6);
         testBtn.setBounds (col.removeFromTop (22));
     }
-    col.removeFromTop (16);
-    reset.setBounds (col.removeFromTop (24)); col.removeFromTop (8);
-    copyAll.setBounds (col.removeFromTop (24)); col.removeFromTop (16);
-    crash.setBounds (col.removeFromTop (24)); col.removeFromTop (8);
-    fill.setBounds (col.removeFromTop (24)); col.removeFromTop (16);
-    length.setBounds (col.removeFromTop (24)); col.removeFromTop (8);
-    importBtn.setBounds (col.removeFromTop (24));
+    col.removeFromTop (12);
+    reset.setBounds (col.removeFromTop (24)); col.removeFromTop (6);
+    copyAll.setBounds (col.removeFromTop (24)); col.removeFromTop (12);
+    crash.setBounds (col.removeFromTop (24)); col.removeFromTop (6);
+    fill.setBounds (col.removeFromTop (24));
+
+    // above the grid: the pattern's length and importing on the left, the room on the right
+    auto tb = toolbar();
+    length.setBounds (tb.removeFromLeft (96)); tb.removeFromLeft (8);
+    importBtn.setBounds (tb.removeFromLeft (124));
+    roomLevel.setBounds (tb.removeFromRight (juce::jmin (130, juce::jmax (60, tb.getWidth() / 4))));
+    tb.removeFromRight (6);
+    room.setBounds (tb.removeFromRight (170));
 
     auto f = faceplate();
     auto inner = f.withTrimmedLeft (40).reduced (8, 0);
@@ -1186,7 +1225,12 @@ void DrumPanel::resized()
     intensity->setBounds (knobs.removeFromLeft (slot).withSizeKeepingCentre (kw, 98));
     volume->setBounds (knobs.removeFromLeft (slot).withSizeKeepingCentre (kw, 98));
     enabled.setBounds (knobs.removeFromLeft (60).withSizeKeepingCentre (26, 16));
-    grid.setBounds (getLocalBounds().withTrimmedLeft (150).reduced (18, 0).withTrimmedTop (f.getBottom() + 14).withTrimmedBottom (14));
+    grid.setBounds (getLocalBounds().withTrimmedLeft (150).reduced (18, 0).withTrimmedTop (toolbar().getBottom() + 8).withTrimmedBottom (14));
+}
+
+juce::Rectangle<int> DrumPanel::toolbar() const
+{
+    return getLocalBounds().withTrimmedLeft (150).reduced (18, 0).withTrimmedTop (faceplate().getBottom() + 10).withHeight (24);
 }
 
 void DrumPanel::Grid::paint (juce::Graphics& g)
@@ -1197,7 +1241,7 @@ void DrumPanel::Grid::paint (juce::Graphics& g)
     auto area = cellArea();
     const float rowH = (float) area.getHeight() / Lane::count;
     const float colW = (float) area.getWidth() / steps;
-    g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
+    g.setFont (juce::FontOptions (juce::jlimit (7.5f, 11.0f, rowH * 0.85f), juce::Font::bold));   // smaller rows, smaller labels
     for (int l = 0; l < Lane::count; ++l)
     {
         const float y = (float) area.getY() + l * rowH;

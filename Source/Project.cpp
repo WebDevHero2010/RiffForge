@@ -173,6 +173,7 @@ static juce::var projectToVar (const Project& p, const juce::StringArray* only)
     o->setProperty ("format", "riffforge"); o->setProperty ("version", 2);
     o->setProperty ("name", p.name); o->setProperty ("bpm", p.bpm); o->setProperty ("beatsPerBar", p.beatsPerBar);
     o->setProperty ("drumKit", p.drumKit);
+    o->setProperty ("drumRoom", p.drumRoom); o->setProperty ("drumRoomLevel", p.drumRoomLevel);
     o->setProperty ("metronome", p.metronome); o->setProperty ("countIn", p.countIn); o->setProperty ("latencyOffsetMs", p.latencyOffsetMs);
     // Mix, drum lane and tone are kept per riff. The song-level copies (from the first riff) are
     // only there so versions before 1.8.8 can still open the file.
@@ -263,6 +264,9 @@ static void projectFromVar (Project& p, const juce::var& v)
     p.metronome = v.getProperty ("metronome", true);
     // Songs saved before the sampled kits keep the drums they were made with.
     p.drumKit = v.getProperty ("drumKit", "Classic").toString();
+    // Songs from before 1.9.5 had no room: they stay dry.
+    p.drumRoom = v.getProperty ("drumRoom", "dry").toString();
+    p.drumRoomLevel = juce::jlimit (0.0f, 1.0f, (float) (double) v.getProperty ("drumRoomLevel", 0.35));
     p.countIn = v.getProperty ("countIn", true);
     p.latencyOffsetMs = (int) v.getProperty ("latencyOffsetMs", 0);
     if (auto* a = v["tracks"].getArray(); a && ! a->isEmpty())

@@ -43,7 +43,8 @@ public:
     void trigger (int lane, float velocity, float barPos = 0.0f);
     void click (bool downbeat);
     // Adds into L/R
-    void render (float* L, float* R, int n, float gain, float clickGain);
+    // clickL/clickR: where the metronome goes (default: with the drums)
+    void render (float* L, float* R, int n, float gain, float clickGain, float* clickL = nullptr, float* clickR = nullptr);
 
 private:
     struct Voice

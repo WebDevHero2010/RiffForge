@@ -104,8 +104,10 @@ private:
     std::unique_ptr<juce::FileChooser> chooser;
     AppState& st;
     LedToggle enabled;
-    juce::ComboBox style, unit, kit, length;
+    juce::ComboBox style, unit, kit, length, room;
     juce::TextButton importBtn { "IMPORT MIDI..." };
+    juce::Slider roomLevel;
+    juce::Rectangle<int> toolbar() const;   // the row above the step grid
     std::unique_ptr<Knob> swing, intensity, volume;
     juce::TextButton crash { "CRASH ON 1" }, fill { "FILL LAST BAR" }, reset { "RESET PATTERN" }, copyAll { "COPY TO ALL RIFFS" };
     juce::TextButton moreKits { "MORE KITS..." };

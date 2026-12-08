@@ -91,6 +91,10 @@ struct Project
     PluginSlotState drumPlugin;
     KitLaneMap drumNotes;
     int drumMidiChannel = 1;              // 1-16; the channel the drum plugin listens on
+    // The room the Virtual Drummer plays in (DrumRoom.h) and how much of it is heard (0..1).
+    // Not added to a drum plugin, which has rooms of its own.
+    juce::String drumRoom = "studio";
+    float drumRoomLevel = 0.35f;
     std::map<juce::String, Take> takes;
 
     Riff* findRiff (const juce::String& id);

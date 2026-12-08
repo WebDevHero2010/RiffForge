@@ -20,6 +20,7 @@
 #include "ToneLibrary.h"
 #include "Tone3000.h"
 #include "DrumPatterns.h"
+#include "DrumRoom.h"
 
 static int failures = 0;
 #define CHECK(cond, msg) do { if (cond) std::cout << "PASS  " << msg << "\n"; else { std::cout << "FAIL  " << msg << "\n"; ++failures; } } while (0)
@@ -1935,6 +1936,101 @@ int main (int argc, char** argv)
             juce::String err; saveProjectFile (q, f, err);
             Project back; loadProjectFile (back, f, err);
             CHECK (std::abs (back.riffs[1].drums.intensity - 0.8f) < 1e-4f && back.riffs[0].drums.intensity == 0.5f, "intensity: each riff's is saved with the song");
+            f.deleteFile();
+        }
+    }
+
+
+    // ---- 1.9.5: the room the drummer plays in
+    {
+        auto rt60 = [] (const juce::AudioBuffer<float>& ir, double sr)
+        {
+            // Schroeder backward integration, T30 (from -5 to -35 dB) doubled
+            std::vector<double> e ((size_t) ir.getNumSamples() + 1, 0.0);
+            for (int i = ir.getNumSamples() - 1; i >= 0; --i) e[(size_t) i] = e[(size_t) i + 1] + (double) ir.getSample (0, i) * ir.getSample (0, i);
+            int a = -1, b = -1;
+            for (int i = 0; i < ir.getNumSamples(); ++i)
+            {
+                const double db = 10.0 * std::log10 (e[(size_t) i] / e[0] + 1e-30);
+                if (a < 0 && db <= -5) a = i;
+                if (b < 0 && db <= -35) { b = i; break; }
+            }
+            return a >= 0 && b > a ? 2.0 * (b - a) / sr : 0.0;
+        };
+        bool ok = true; double last = 0; juce::String rts;
+        for (auto& d : DrumRoom::rooms())
+        {
+            const auto ir = DrumRoom::impulse (d);
+            double energy = 0; bool finite = true;
+            for (int i = 0; i < ir.getNumSamples(); ++i) { const float x = ir.getSample (0, i); finite = finite && std::isfinite (x); energy += x * x; }
+            ok = ok && finite && std::abs (energy - 1.0) < 1e-3;
+            if (juce::String (d.id) == "dry") continue;
+            const double t = rt60 (ir, 48000.0);
+            rts << d.id << " " << juce::String (t, 2) << "s  ";
+            ok = ok && t > d.rtMid * 0.5 && t < d.rtMid * 1.6;
+            if (juce::String (d.id) == "booth" || juce::String (d.id) == "bedroom" || juce::String (d.id) == "studio" || juce::String (d.id) == "hall" || juce::String (d.id) == "arena")
+            { ok = ok && t > last; last = t; }
+        }
+        CHECK (ok && DrumRoom::rooms().size() >= 8 && juce::String (DrumRoom::rooms().front().id) == "dry",
+               "room: every room's impulse is sound, evened out, and rings about as long as it should (" + rts + ")");
+        {
+            // the biggest room is cheap enough to play live (256-sample blocks at 48 kHz)
+            DrumRoom room;
+            room.prepare (48000.0, 256);
+            room.setRoom ("arena");
+            room.waitUntilLoaded (5000);
+            std::vector<float> l (256, 0.1f), r (256, 0.1f);
+            const auto t0 = juce::Time::getMillisecondCounterHiRes();
+            for (int i = 0; i < 48000 * 10 / 256; ++i) room.process (l.data(), r.data(), 256, 0.5f);
+            const double ms = juce::Time::getMillisecondCounterHiRes() - t0;
+            CHECK (ms < 10000.0 * 0.25, "room: the arena takes " + juce::String (ms / 100.0, 2) + "% of one core");
+        }
+        // dry vs. a hall: the hits ring on after the drummer stops
+        auto tail = [] (const juce::String& id, float level, juce::AudioBuffer<float>& b)
+        {
+            Project q = Project::createDemo();
+            q.drumRoom = id; q.drumRoomLevel = level;
+            q.drumKit = "Classic";
+            auto& r = q.riffs[0];
+            r.bars = 1;
+            renderOffline (q, { r.id }, -2, 48000, b);
+            const int end = (int) (48000.0 * 60.0 / r.bpm * r.beatsPerBar) + 48000 / 4;   // a quarter second after the bar
+            return b.getRMSLevel (0, juce::jmin (end, b.getNumSamples() - 1), juce::jmin (24000, b.getNumSamples() - end - 1));
+        };
+        juce::AudioBuffer<float> dryB, hallB, studioB, offB;
+        const float dry = tail ("dry", 0.5f, dryB), hall = tail ("hall", 0.5f, hallB), studio = tail ("studio", 0.5f, studioB), off = tail ("hall", 0.0f, offB);
+        CHECK (hall > dry * 4 + 1e-5f && hall > studio && std::abs (off - dry) < 1e-5f,
+               "room: a hall rings on after the last hit, more than the studio; at 0 it's dry (" + juce::String (dry, 5) + " / " + juce::String (studio, 5) + " / " + juce::String (hall, 5) + ")");
+        CHECK (peakOf (hallB) < 1.2f && peakOf (hallB) > 0.05f, "room: the room adds to the drums without blowing them up (peak " + juce::String (peakOf (hallB), 2) + ")");
+        // new songs have a studio; songs from before 1.9.5 stay dry; it's saved
+        {
+            Project q = Project::createDemo();
+            CHECK (q.drumRoom == "studio", "room: new songs start in the studio live room");
+            q.drumRoom = "garage"; q.drumRoomLevel = 0.6f;
+            auto f = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("rf_room.riffforge");
+            juce::String err; saveProjectFile (q, f, err);
+            Project back; loadProjectFile (back, f, err);
+            CHECK (back.drumRoom == "garage" && std::abs (back.drumRoomLevel - 0.6f) < 1e-4f, "room: the room and its level are saved with the song");
+            // the same song as an older RiffForge would have saved it (no room in it)
+            juce::var v;
+            {
+                juce::ZipFile zf (f);
+                if (auto* e = zf.getEntry ("project.json"))
+                    if (std::unique_ptr<juce::InputStream> in (zf.createStreamForEntry (*e)); in != nullptr) v = juce::JSON::parse (in->readEntireStreamAsString());
+            }
+            if (auto* o = v.getDynamicObject()) { o->removeProperty ("drumRoom"); o->removeProperty ("drumRoomLevel"); }
+            auto oldFile = f.getSiblingFile ("rf_room_old.riffforge");
+            {
+                juce::ZipFile::Builder zb;
+                const auto json = juce::JSON::toString (v);
+                zb.addEntry (new juce::MemoryInputStream (json.toRawUTF8(), json.getNumBytesAsUTF8(), true), 6, "project.json", juce::Time::getCurrentTime());
+                oldFile.deleteFile();
+                juce::FileOutputStream os (oldFile);
+                zb.writeToStream (os, nullptr);
+            }
+            Project oldSong; loadProjectFile (oldSong, oldFile, err);
+            oldFile.deleteFile();
+            CHECK (oldSong.drumRoom == "dry", "room: songs from before 1.9.5 keep their dry drums");
             f.deleteFile();
         }
     }

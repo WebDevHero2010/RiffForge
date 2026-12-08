@@ -270,8 +270,9 @@ void DrumSynth::click (bool downbeat)
     v.length = (int) (0.08 * sr);
 }
 
-void DrumSynth::render (float* L, float* R, int n, float gain, float clickGain)
+void DrumSynth::render (float* L, float* R, int n, float gain, float clickGain, float* clickL, float* clickR)
 {
+    if (clickL == nullptr) { clickL = L; clickR = R; }   // the metronome can go elsewhere (not into the drum room)
     if (sfzKit != nullptr) sfzKit->render (L, R, n, gain * sfzKit->laneMap().trim);
     renderSamples (L, R, n, gain);
     gain *= 0.56f;   // kit trim (-5 dB): the raw voices peak above full scale
@@ -303,7 +304,8 @@ void DrumSynth::render (float* L, float* R, int n, float gain, float clickGain)
                 v.noiseAmp *= v.noiseDecay;
             }
             s *= g;
-            L[i] += s; R[i] += s;
+            if (v.lane == Lane::count) { clickL[i] += s; clickR[i] += s; }
+            else { L[i] += s; R[i] += s; }
         }
         v.age += todo;
         if (v.age >= v.length) v.lane = -1;

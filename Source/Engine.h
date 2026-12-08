@@ -5,6 +5,7 @@
 #pragma once
 #include "Project.h"
 #include "Drums.h"
+#include "DrumRoom.h"
 #include "AmpRack.h"
 
 // Immutable, audio-thread-friendly copy of everything playback needs.
@@ -27,6 +28,7 @@ struct Snapshot
     const SampleKit* drumKit = nullptr;   // Virtual Drummer kit (null = classic synth); lives for the app's lifetime
     std::shared_ptr<SfzKitPlayer> sfzKit; // a downloaded kit, when the song uses one and it's loaded
     bool metronome = true;
+    float roomLevel = 0.0f;               // how much of the drum room to add (the room itself: SongRenderer::room)
     bool drumPlugin = false;              // the drums go out as MIDI to the instrument plugin
     KitLaneMap drumNotes;
     int drumChannel = 1;
@@ -61,8 +63,15 @@ struct Transport
 class SongRenderer
 {
 public:
-    void prepare (double sr) { drums.prepare (sr); }
-    void reset() { drums.reset(); }
+    void prepare (double sr)
+    {
+        drums.prepare (sr);
+        room.prepare (sr, busSize);
+        busL.assign ((size_t) busSize, 0.0f); busR.assign ((size_t) busSize, 0.0f);
+    }
+    void reset() { drums.reset(); room.reset(); }
+    // The room the drummer plays in (set from the message thread: room.setRoom).
+    DrumRoom room;
     // Adds n samples of playback into L/R and advances the transport.
     void render (const Snapshot&, Transport&, float* L, float* R, int n, int muteTrack = -1, bool clicks = false);
     float clickGain = 0.5f;
@@ -86,6 +95,12 @@ private:
     bool pendingAllOff = false;
     juce::Random rng;
     void renderSegmentChunk (const Snapshot&, Transport&, const RiffSnap&, float* L, float* R, int n, int muteTrack, bool clicks);
+    // The drums go to a bus (for the room); the metronome goes straight to L/R.
+    void renderDrums (float* L, float* R, int n, float gain);
+    static constexpr int busSize = 16384;
+    std::vector<float> busL, busR;
+    float* blockL = nullptr; float* blockR = nullptr;
+    bool useBus = false;
     DrumSynth drums;
 };
 
