@@ -92,7 +92,7 @@ Response send (const juce::String& method, const juce::String& url, const juce::
         if (r.status == 0) r.error = "Couldn't reach " + u.getDomain() + ". Are you online?";
         return r;
     }
-    in->readIntoMemoryBlock (r.body, (ssize_t) maxBytes);
+    in->readIntoMemoryBlock (r.body, (juce::pointer_sized_int) maxBytes);
     if (r.status == 0) r.status = 200;
     return r;
 }
