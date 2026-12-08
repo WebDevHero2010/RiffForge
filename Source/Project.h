@@ -25,6 +25,7 @@ struct DrumPart
     bool crashOnStart = true;
     bool fill = false;
     int bars = 1;              // the pattern's length: 1, 2 or 4 bars, looped through the riff
+    float intensity = 0.5f;    // how hard the drummer plays it: 0 calm, 0.5 as written, 1 all-out
     std::array<std::vector<uint8_t>, Lane::count> pattern;  // 16th steps for all its bars (Step::)
     int length() const { return (int) pattern[0].size(); }
     int stepsPerBar() const { return bars > 0 ? length() / bars : length(); }

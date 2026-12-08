@@ -616,8 +616,16 @@ void PluginPanel::openProcessorEditor (juce::AudioProcessor* p)
 DrumPanel::DrumPanel (AppState& s) : st (s)
 {
     swing = std::make_unique<Knob> ("Swing", 0.0, 1.0, 0.05, 0.0, [] (double v) { return juce::String ((int) std::lround (v * 100)) + "%"; }, Knob::black);
+    intensity = std::make_unique<Knob> ("Intensity", 0.0, 1.0, 0.01, 0.5, [] (double v)
+    {
+        const int n = (int) std::lround ((v - 0.5) * 10.0);   // -5 .. +5
+        return n == 0 ? juce::String ("As written") : n < 0 ? "Softer " + juce::String (n) : "Harder +" + juce::String (n);
+    }, Knob::black);
+    intensity->slider.setTooltip ("How hard the drummer plays this riff. Turn it down for softer, simpler drums (no ghost notes, 8ths on the hats, "
+                           "no open hats or toms); up for louder, busier drums (accents on the beat, fuller hats, a crash on every bar). "
+                           "In the middle the pattern plays as written. Double-click to go back to the middle.");
     volume = std::make_unique<Knob> ("Volume", 0.0, 1.2, 0.01, 0.8, [] (double v) { return juce::String (20 * std::log10 (juce::jmax (v, 0.001)), 1) + " dB"; }, Knob::black);
-    for (auto* c : std::initializer_list<juce::Component*> { &enabled, &style, &unit, &kit, &length, &importBtn, swing.get(), volume.get(), &crash, &fill, &reset, &copyAll, &moreKits, &grid }) addAndMakeVisible (c);
+    for (auto* c : std::initializer_list<juce::Component*> { &enabled, &style, &unit, &kit, &length, &importBtn, swing.get(), intensity.get(), volume.get(), &crash, &fill, &reset, &copyAll, &moreKits, &grid }) addAndMakeVisible (c);
     DrumPatterns::get().addChangeListener (this);
     style.setTooltip ("Pick a pattern by genre. Real drummers' grooves (Groove MIDI Dataset) and RiffForge's own; numbers show the tempo they were played at");
     length.getProperties().set ("lcd", true);
@@ -706,6 +714,7 @@ DrumPanel::DrumPanel (AppState& s) : st (s)
     };
     swing->onChange = [this] (double v) { st.riff().drums.swing = (float) v; st.changed (0); };
     volume->onChange = [this] (double v) { st.riff().drumVolume = (float) v; st.changed (0); };
+    intensity->onChange = [this] (double v) { st.riff().drums.intensity = (float) v; st.changed (R_EDITOR); };
     unit.onChange = [this] { st.riff().drums.unit = unit.getSelectedId(); st.changed (0); };
     crash.onClick = [this] { st.riff().drums.crashOnStart = crash.getToggleState(); st.changed (0); };
     fill.onClick = [this] { st.riff().drums.fill = fill.getToggleState(); st.changed (0); };
@@ -743,6 +752,7 @@ void DrumPanel::rebuild()
     fillPatternList();
     length.setSelectedId (d.bars == 2 || d.bars == 4 ? d.bars : 1, juce::dontSendNotification);
     swing->setValue (d.swing);
+    intensity->setValue (d.intensity);
     volume->setValue (st.riff().drumVolume);
     unit.setSelectedId (d.unit == 8 ? 8 : 16, juce::dontSendNotification);
     crash.setToggleState (d.crashOnStart, juce::dontSendNotification);
@@ -1004,7 +1014,13 @@ void DrumPanel::setPlayStep (int s)
 }
 
 juce::Rectangle<int> DrumPanel::faceplate() const { return getLocalBounds().withTrimmedLeft (150).reduced (12, 10).withHeight (118); }
-juce::Rectangle<int> DrumPanel::screen() const { return faceplate().withTrimmedLeft (180).withWidth (300).reduced (0, 18).translated (0, 4); }
+juce::Rectangle<int> DrumPanel::screen() const
+{
+    // the display gives up width first when the window is narrow, so the three knobs still fit
+    const auto f = faceplate();
+    const int w = juce::jlimit (140, 300, f.getWidth() - 180 - 20 - (3 * 84 + 60));
+    return f.withTrimmedLeft (180).withWidth (w).reduced (0, 18).translated (0, 4);
+}
 
 juce::String DrumPanel::patternLine() const
 {
@@ -1165,8 +1181,10 @@ void DrumPanel::resized()
     unit.setBounds (left.withSizeKeepingCentre (110, 24).translated (0, 30));
     auto sc = screen();
     auto knobs = f.withTrimmedLeft (sc.getRight() - f.getX() + 20).reduced (0, 8);
-    swing->setBounds (knobs.removeFromLeft (84).withSizeKeepingCentre (76, 98));
-    volume->setBounds (knobs.removeFromLeft (84).withSizeKeepingCentre (76, 98));
+    const int slot = juce::jlimit (60, 84, (knobs.getWidth() - 60) / 3), kw = slot - 6;
+    swing->setBounds (knobs.removeFromLeft (slot).withSizeKeepingCentre (kw, 98));
+    intensity->setBounds (knobs.removeFromLeft (slot).withSizeKeepingCentre (kw, 98));
+    volume->setBounds (knobs.removeFromLeft (slot).withSizeKeepingCentre (kw, 98));
     enabled.setBounds (knobs.removeFromLeft (60).withSizeKeepingCentre (26, 16));
     grid.setBounds (getLocalBounds().withTrimmedLeft (150).reduced (18, 0).withTrimmedTop (f.getBottom() + 14).withTrimmedBottom (14));
 }

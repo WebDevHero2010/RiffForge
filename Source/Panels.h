@@ -106,7 +106,7 @@ private:
     LedToggle enabled;
     juce::ComboBox style, unit, kit, length;
     juce::TextButton importBtn { "IMPORT MIDI..." };
-    std::unique_ptr<Knob> swing, volume;
+    std::unique_ptr<Knob> swing, intensity, volume;
     juce::TextButton crash { "CRASH ON 1" }, fill { "FILL LAST BAR" }, reset { "RESET PATTERN" }, copyAll { "COPY TO ALL RIFFS" };
     juce::TextButton moreKits { "MORE KITS..." };
     juce::TextButton openPlugin { "OPEN" }, notesBtn { "NOTES..." }, testBtn { "TEST SOUND" };

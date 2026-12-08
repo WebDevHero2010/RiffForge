@@ -38,6 +38,57 @@ void resizePattern (DrumPart& d, int stepsPerBar)
     }
 }
 
+PlayedStep playedStep (const DrumPart& d, int lane, int k)
+{
+    const auto& L = d.pattern[(size_t) lane];
+    const int len = (int) L.size();
+    if (len == 0) return {};
+    k = ((k % len) + len) % len;
+    const int spb = juce::jmax (1, d.stepsPerBar()), i = k % spb;
+    int v = L[(size_t) k];
+    const float x = juce::jlimit (0.0f, 1.0f, d.intensity);
+    const bool timeLane = lane == Lane::chh || lane == Lane::ride;
+
+    if (x < 0.5f)
+    {
+        const float calm = (0.5f - x) * 2.0f;   // 0..1
+        if (v == Step::ghost && calm > 0.3f) v = Step::off;
+        if (v == Step::accent && calm > 0.5f) v = Step::hit;
+        if (timeLane && v && i % 2 == 1 && calm > 0.4f)
+        {
+            // 16ths on the hats or ride thin to 8ths, if the 8ths are there to keep time
+            bool eighths = false;
+            for (int j = 0; j < len && ! eighths; j += 2) eighths = L[(size_t) j] != 0;
+            if (eighths) v = Step::off;
+        }
+        if (lane == Lane::tom && calm > 0.8f) v = Step::off;
+        // open hats close up
+        if (calm > 0.6f)
+        {
+            if (lane == Lane::ohh) v = Step::off;
+            else if (lane == Lane::chh && ! v && d.pattern[Lane::ohh][(size_t) k] != 0) v = Step::hit;
+        }
+    }
+    else if (x > 0.5f)
+    {
+        const float hard = (x - 0.5f) * 2.0f;   // 0..1
+        if (v == Step::hit && i % 4 == 0 && (timeLane || lane == Lane::snare || lane == Lane::kick) && hard > 0.5f) v = Step::accent;
+        if (v == Step::ghost && hard > 0.8f) v = Step::hit;
+        if (lane == Lane::chh && v == Step::off && i % 2 == 0 && hard > 0.4f)
+        {
+            // hats on the beat only: fill them in to 8ths (unless an open hat or the ride is there)
+            bool onBeatsOnly = true, any = false;
+            for (int j = 0; j < len; ++j) if (L[(size_t) j]) { any = true; onBeatsOnly = onBeatsOnly && (j % spb) % 4 == 0; }
+            if (any && onBeatsOnly && ! d.pattern[Lane::ohh][(size_t) k] && ! d.pattern[Lane::ride][(size_t) k]) v = Step::hit;
+        }
+        if (lane == Lane::crash && i == 0 && hard > 0.8f) v = Step::accent;   // a crash on every bar
+    }
+    if (! v) return {};
+    // softer or harder overall (which also picks quieter or harder samples)
+    const float vel = juce::jlimit (0.05f, 1.0f, stepVelocity (v) * (0.6f + 0.8f * x));
+    return { v, vel };
+}
+
 DrumPart defaultDrums (int beatsPerBar)
 {
     DrumPart d;

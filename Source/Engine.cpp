@@ -229,7 +229,9 @@ void SongRenderer::renderSegmentChunk (const Snapshot& s, Transport& t, const Ri
             const bool inFill = d.fill && bar == r.bars - 1 && i >= steps - 4;
             for (int lane = 0; lane < Lane::count && ne < 500; ++lane)
             {
-                int v = d.pattern[(size_t) lane][(size_t) (k % patLen)];
+                const auto played = playedStep (d, lane, (int) (k % patLen));   // at this riff's intensity
+                int v = played.value;
+                float vel = played.velocity;
                 if (inFill)
                 {
                     if (lane == Lane::snare) v = (i % 2 == 0) ? 2 : 1;
@@ -237,7 +239,8 @@ void SongRenderer::renderSegmentChunk (const Snapshot& s, Transport& t, const Ri
                     else if (lane != Lane::kick) v = 0;
                 }
                 if (lane == Lane::crash && bar == 0 && i == 0 && d.crashOnStart && t.prevRiff != t.curRiff) v = 2;
-                if (v) ev[ne++] = { (int) (e - t.pos), lane, stepVelocity (v), (float) i / (float) steps };
+                if (v && (inFill || vel <= 0 || lane == Lane::crash)) vel = juce::jlimit (0.05f, 1.0f, stepVelocity (v) * (0.6f + 0.8f * d.intensity));
+                if (v) ev[ne++] = { (int) (e - t.pos), lane, vel, (float) i / (float) steps };
             }
         }
     }

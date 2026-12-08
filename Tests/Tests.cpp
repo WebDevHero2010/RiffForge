@@ -1867,6 +1867,78 @@ int main (int argc, char** argv)
         tmp.deleteRecursively();
     }
 
+
+    // ---- 1.9.5: drummer intensity
+    {
+        auto& lib = DrumPatterns::get();
+        DrumPart d;
+        lib.find ("rf:funk")->applyTo (d, 4);
+        d.pattern[Lane::snare][1] = Step::ghost;
+        bool asWritten = true;
+        for (int l = 0; l < Lane::count; ++l)
+            for (int k = 0; k < d.length(); ++k)
+            {
+                const auto p = playedStep (d, l, k);
+                const int v = d.pattern[(size_t) l][(size_t) k];
+                asWritten = asWritten && p.value == v && (v == 0 || std::abs (p.velocity - stepVelocity (v)) < 1e-5f);
+            }
+        CHECK (asWritten && d.intensity == 0.5f, "intensity: in the middle the pattern plays exactly as written");
+
+        d.intensity = 0.0f;
+        int ghosts = 0, oddHats = 0, open = 0, accents = 0; float loudest = 0;
+        for (int k = 0; k < d.length(); ++k)
+        {
+            ghosts += playedStep (d, Lane::snare, k).value == Step::ghost;
+            oddHats += k % 2 == 1 && playedStep (d, Lane::chh, k).value != 0;
+            open += playedStep (d, Lane::ohh, k).value != 0;
+            for (int l = 0; l < Lane::count; ++l) { accents += playedStep (d, l, k).value == Step::accent; loudest = juce::jmax (loudest, playedStep (d, l, k).velocity); }
+        }
+        CHECK (ghosts == 0 && oddHats == 0 && open == 0 && accents == 0 && playedStep (d, Lane::chh, 14).value != 0 && loudest < 0.71f,
+               "intensity: turned down, no ghost notes, 8ths on the hats, open hats closed, softer (loudest " + juce::String (loudest, 2) + ")");
+
+        DrumPart disco;
+        lib.find ("rf:disco")->applyTo (disco, 4);
+        disco.intensity = 1.0f;
+        int hats = 0, onBeatAccents = 0;
+        for (int k = 0; k < disco.length(); ++k)
+        {
+            hats += playedStep (disco, Lane::chh, k).value != 0;
+            onBeatAccents += k % 4 == 0 && playedStep (disco, Lane::kick, k).value == Step::accent;
+        }
+        CHECK (hats == 4 && onBeatAccents == 4 && playedStep (disco, Lane::crash, 0).value == Step::accent,
+               "intensity: turned up, accents on the beat and a crash on every bar (disco's open hats stay as they are)");
+        DrumPart ballad;
+        lib.find ("rf:rock")->applyTo (ballad, 4);
+        for (auto& v : ballad.pattern[Lane::chh]) v = 0;
+        for (int k = 0; k < 16; k += 4) ballad.pattern[Lane::chh][(size_t) k] = Step::hit;
+        ballad.intensity = 1.0f;
+        int filled = 0;
+        for (int k = 0; k < 16; ++k) filled += playedStep (ballad, Lane::chh, k).value != 0;
+        CHECK (filled == 8, "intensity: turned up, quarter-note hats fill in to 8ths");
+
+        // louder overall, and saved with the song
+        auto level = [&] (float x)
+        {
+            Project q = Project::createDemo();
+            lib.find ("rf:rock")->applyTo (q.riffs[0].drums, q.riffs[0].beatsPerBar);
+            q.riffs[0].drums.intensity = x;
+            q.riffs[0].drums.crashOnStart = false;
+            juce::AudioBuffer<float> b; renderOffline (q, { q.riffs[0].id }, -1, 48000, b);
+            return b.getRMSLevel (0, 0, b.getNumSamples());
+        };
+        const float soft = level (0.0f), mid = level (0.5f), hard = level (1.0f);
+        CHECK (soft < mid * 0.9f && hard > mid * 1.1f, "intensity: the drums get quieter and louder (rms " + juce::String (soft, 3) + " / " + juce::String (mid, 3) + " / " + juce::String (hard, 3) + ")");
+        {
+            Project q = Project::createDemo();
+            q.riffs[1].drums.intensity = 0.8f;
+            auto f = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("rf_intensity.riffforge");
+            juce::String err; saveProjectFile (q, f, err);
+            Project back; loadProjectFile (back, f, err);
+            CHECK (std::abs (back.riffs[1].drums.intensity - 0.8f) < 1e-4f && back.riffs[0].drums.intensity == 0.5f, "intensity: each riff's is saved with the song");
+            f.deleteFile();
+        }
+    }
+
     std::cout << (failures ? "\nSOME TESTS FAILED\n" : "\nALL TESTS PASSED\n");
     return failures ? 1 : 0;
 }

@@ -17,6 +17,13 @@ void setPatternFromStyle (DrumPart&, const juce::String& style, int stepsPerBar)
 void resizePattern (DrumPart&, int stepsPerBar);
 // How loud each kind of step plays.
 inline float stepVelocity (int v) { return v == Step::accent ? 1.0f : v == Step::ghost ? 0.35f : 0.7f; }
+
+// What the drummer plays at step k of the pattern (k: 0..length-1) at the part's INTENSITY.
+// Below the middle they play softer and simpler (no ghost notes, 8ths instead of 16ths on the
+// hats, closed instead of open hats, no toms); above it louder and busier (accents on the
+// beat, hats filled in to 8ths, a crash on every bar). In the middle: exactly as written.
+struct PlayedStep { int value = 0; float velocity = 0; };
+PlayedStep playedStep (const DrumPart&, int lane, int k);
 DrumPart defaultDrums (int beatsPerBar);
 double swingOffset (int step, double stepDur, float swing, int unit);
 

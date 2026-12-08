@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "Lanes.h"
+#include "Drums.h"
 
 static constexpr int kPeakBin = 256;
 
@@ -92,7 +93,7 @@ struct DrumRow : RowBase
         for (int k = 0; k < 3; ++k)
             for (int i = 0; i < total; ++i)
             {
-                const int v = d.pattern[(size_t) lanes[k]][(size_t) (i % patLen)];
+                const int v = playedStep (d, lanes[k], i % patLen).value;   // as played at the riff's intensity
                 if (! v || steps <= 0) continue;
                 const float x = body.getX() + (float) i / total * body.getWidth();
                 g.setColour (cols[k].withAlpha (v == Step::accent ? 1.0f : v == Step::ghost ? 0.3f : 0.6f));
