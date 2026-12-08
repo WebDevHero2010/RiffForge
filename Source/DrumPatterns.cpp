@@ -220,7 +220,7 @@ static double gridError (const Performance& p, const Feel& f, double shift = 0)
         const double s = placeOnGrid (h.beat + shift, f);
         e += (s - std::round (s)) * (s - std::round (s));
     }
-    return e / juce::jmax<size_t> (1, p.hits.size());
+    return e / (double) std::max<size_t> (1, p.hits.size());
 }
 
 Grid quantise (const Performance& p)
@@ -229,10 +229,9 @@ Grid quantise (const Performance& p)
     // (a swing has to fit clearly better than straight to be chosen). Recordings can also sit
     // a little early or late against the beat overall, so that's found too (less than a 16th).
     Feel best;
-    double shift = 0, bestErr = 1e9, straightErr = 1e9;
+    double shift = 0, straightErr = 1e9;
     for (double sh = -0.125; sh < 0.125; sh += 1.0 / 96.0)
         if (const double e = gridError (p, {}, sh); e < straightErr) { straightErr = e; shift = sh; }
-    bestErr = straightErr;
     double swungShift = shift; Feel swung;
     double swungErr = 1e9;
     for (int unit : { 8, 16 })
@@ -242,7 +241,7 @@ Grid quantise (const Performance& p)
                 const Feel f { unit, r };
                 if (const double e = gridError (p, f, sh); e < swungErr) { swungErr = e; swung = f; swungShift = sh; }
             }
-    if (swungErr < straightErr * 0.6 && straightErr - swungErr > 0.0003) { best = swung; shift = swungShift; bestErr = swungErr; }   // convincingly swung
+    if (swungErr < straightErr * 0.6 && straightErr - swungErr > 0.0003) { best = swung; shift = swungShift; }   // convincingly swung
 
     Grid g;
     g.beats = p.beats;
