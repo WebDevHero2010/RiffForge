@@ -81,6 +81,10 @@ namespace T3k
     struct Redirect { juce::String code, state, toneId, error; bool canceled = false; bool ok() const { return code.isNotEmpty(); } };
     std::optional<Redirect> parseRedirect (const juce::String& url);   // nullopt if it isn't riffforge://tone3000
 
+    // Browsing by genre uses TONE3000's search, which needs their approval for production.
+    // Off until they give it; flip this to show the genre tabs again.
+    constexpr bool genreBrowsing = false;
+
     // Genres the browser offers, and the search each one runs.
     const juce::StringArray& genres();
     juce::StringPairArray searchParams (const juce::String& genre, const juce::String& arch, int page);   // arch: "both", "1", "2"

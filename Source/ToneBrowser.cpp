@@ -282,7 +282,8 @@ ToneBrowserPanel::ToneBrowserPanel (AppState& s) : st (s)
     addTab ("my-ir", "Cabs (IR)");
     addTab ("t3k-trending", "Trending");
     addTab ("t3k-latest", "Latest");
-    for (auto& g : T3k::genres()) addTab ("genre-" + g, g);
+    if (T3k::genreBrowsing)
+        for (auto& g : T3k::genres()) addTab ("genre-" + g, g);
     addTab ("t3k-fav", "My favorites");
     addTab ("t3k-dl", "My downloads");
     addTab ("t3k-created", "My uploads");

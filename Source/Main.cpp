@@ -244,14 +244,14 @@ public:
                 auto* panel = dynamic_cast<ToneBrowserPanel*> (tb.get());
                 tb->setSize (980, 720);
                 save (*tb, "tones.png");
-                panel->showTab ("genre-Metal");
+                panel->showTab ("t3k-trending");
                 save (*tb, "tones_splash.png");
                 auto canned = juce::File (juce::SystemStats::getEnvironmentVariable ("RF_T3K_CANNED", {}));
                 if (canned.existsAsFile())
                 {
                     T3k::User u; u.username = "riffforge_dev";
                     panel->setUserForTesting (u);
-                    panel->showPageForTesting (T3k::parsePage (juce::JSON::parse (canned)), "genre-Metal");
+                    panel->showPageForTesting (T3k::parsePage (juce::JSON::parse (canned)), "t3k-trending");
                     save (*tb, "tones_t3k.png");
                 }
                 tb->setLookAndFeel (nullptr);

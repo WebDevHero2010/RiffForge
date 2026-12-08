@@ -211,7 +211,7 @@ The **AMP RACK** tab plays your guitar through a **NAM capture** ([Neural Amp Mo
 
 **TONE3000.** [TONE3000](https://www.tone3000.com) is a free community library of NAM captures and IRs. **BROWSE TONE3000** opens the Tones window, where you can:
 1. Sign in with your (free) TONE3000 account. Your browser opens TONE3000; approve RiffForge there and you come straight back. If your browser doesn't send you back, use **Sign in with a code** instead.
-2. Browse **Trending** and **Latest**, browse by genre (**Rock, Metal, Punk, Blues, Jazz, Country, Clean, Pop, Funk, Indie, Hard Rock, Djent, Ambient**), and see your own **favorites**, **downloads** and **uploads**. For genres, choose NAM2, NAM or both.
+2. Browse **Trending** and **Latest**, and see your own **favorites**, **downloads** and **uploads**. Browsing by genre (Rock, Metal, Punk, Blues, Jazz, Country, Clean, Pop...) is coming once TONE3000 switches it on for RiffForge.
 3. Click **GET** to download a tone into your library (RiffForge picks the NAM2 standard size when there is one), then **USE AS AMP** or **USE AS CAB**. **MORE ON TONE3000...** opens TONE3000's full catalogue in your browser; pick a tone there and it's sent back to RiffForge.
 
 Every downloaded tone keeps its creator's name, its licence and a link to its TONE3000 page, shown in the Tones window. Tones are only downloaded when you ask, and they're the creators' work under their own licences, not part of RiffForge. RiffForge only ever holds TONE3000's public app key; your sign-in stays between you and TONE3000, and **Sign out** forgets it.
