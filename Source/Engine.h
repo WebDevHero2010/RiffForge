@@ -112,7 +112,7 @@ public:
     // ---- project
     void setProject (Project* p);
     void projectChanged();       // call after any edit that affects playback
-    // RIFF EFFECTS belong to each riff. While stopped, the guitar goes through the tone of the
+    // AMP RACK tones belong to each riff. While stopped, the guitar goes through the tone of the
     // riff selected on screen; while playing, through the tone of the riff that's playing.
     void setRackRiff (const juce::String& riffId);
     void rackChanged();          // the shown riff's tone was edited: apply it now

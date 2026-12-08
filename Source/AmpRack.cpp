@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "AmpRack.h"
+#include "ToneLibrary.h"
 
 using namespace rf;
 
@@ -74,8 +75,12 @@ juce::var RackSettings::toVar() const
     auto* g = obj(); g->setProperty ("on", gate.on); g->setProperty ("threshold", gate.threshold); root->setProperty ("gate", g);
     auto* c = obj(); c->setProperty ("on", comp.on); c->setProperty ("amount", comp.amount); root->setProperty ("comp", c);
     auto* a = obj(); a->setProperty ("on", amp.on); a->setProperty ("model", amp.model); a->setProperty ("gain", amp.gain); a->setProperty ("bass", amp.bass);
-    a->setProperty ("mid", amp.mid); a->setProperty ("treble", amp.treble); a->setProperty ("presence", amp.presence); a->setProperty ("volume", amp.volume); root->setProperty ("amp", a);
-    auto* cb = obj(); cb->setProperty ("on", cab.on); cb->setProperty ("type", cab.type); root->setProperty ("cab", cb);
+    a->setProperty ("mid", amp.mid); a->setProperty ("treble", amp.treble); a->setProperty ("presence", amp.presence); a->setProperty ("volume", amp.volume);
+    a->setProperty ("source", amp.source); if (amp.nam.isNotEmpty()) { a->setProperty ("nam", amp.nam); a->setProperty ("namName", amp.namName); }
+    root->setProperty ("amp", a);
+    auto* cb = obj(); cb->setProperty ("on", cab.on); cb->setProperty ("type", cab.type);
+    cb->setProperty ("source", cab.source); if (cab.ir.isNotEmpty()) { cb->setProperty ("ir", cab.ir); cb->setProperty ("irName", cab.irName); }
+    root->setProperty ("cab", cb);
     auto* ch = obj(); ch->setProperty ("on", chorus.on); ch->setProperty ("rate", chorus.rate); ch->setProperty ("depth", chorus.depth); ch->setProperty ("mix", chorus.mix); root->setProperty ("chorus", ch);
     auto* d = obj(); d->setProperty ("on", delay.on); d->setProperty ("time", delay.time); d->setProperty ("feedback", delay.feedback); d->setProperty ("mix", delay.mix); d->setProperty ("sync", delay.sync); root->setProperty ("delay", d);
     auto* r = obj(); r->setProperty ("on", reverb.on); r->setProperty ("size", reverb.size); r->setProperty ("mix", reverb.mix); root->setProperty ("reverb", r);
@@ -93,8 +98,12 @@ RackSettings RackSettings::fromVar (const juce::var& v)
     auto a = v["amp"];    s.amp.on = b (a, "on", s.amp.on); s.amp.model = str (a, "model", s.amp.model); s.amp.gain = f (a, "gain", s.amp.gain);
     s.amp.bass = f (a, "bass", s.amp.bass); s.amp.mid = f (a, "mid", s.amp.mid); s.amp.treble = f (a, "treble", s.amp.treble);
     s.amp.presence = f (a, "presence", s.amp.presence); s.amp.volume = f (a, "volume", s.amp.volume);
+    s.amp.source = str (a, "source", "classic"); s.amp.nam = str (a, "nam", {}); s.amp.namName = str (a, "namName", {});
+    if (s.amp.source != "nam" || s.amp.nam.isEmpty()) s.amp.source = "classic";
     auto cb = v["cab"];   s.cab.on = b (cb, "on", s.cab.on); s.cab.type = str (cb, "type", s.cab.type);
     if (s.cab.type == "off") { s.cab.on = false; s.cab.type = "4x12"; }
+    s.cab.source = str (cb, "source", "classic"); s.cab.ir = str (cb, "ir", {}); s.cab.irName = str (cb, "irName", {});
+    if (s.cab.source != "ir" || s.cab.ir.isEmpty()) s.cab.source = "classic";
     auto ch = v["chorus"]; s.chorus.on = b (ch, "on", s.chorus.on); s.chorus.rate = f (ch, "rate", s.chorus.rate); s.chorus.depth = f (ch, "depth", s.chorus.depth); s.chorus.mix = f (ch, "mix", s.chorus.mix);
     auto d = v["delay"];  s.delay.on = b (d, "on", s.delay.on); s.delay.time = f (d, "time", s.delay.time); s.delay.feedback = f (d, "feedback", s.delay.feedback);
     s.delay.mix = f (d, "mix", s.delay.mix); s.delay.sync = str (d, "sync", s.delay.sync);
@@ -139,7 +148,23 @@ void AmpRackProcessor::prepareToPlay (double sampleRate, int maxBlock)
     mono.setSize (1, juce::jmax (maxBlock, 16));
     os->reset();
     os->initProcessing ((size_t) juce::jmax (maxBlock, 16));
-    setLatencySamples ((int) std::lround (os->getLatencyInSamples()));
+    osLatency = (int) std::lround (os->getLatencyInSamples());
+    {
+        // captures and IRs follow the device's rate and block size
+        const juce::ScopedLock sl (toneLock);
+        maxBlockSize = juce::jmax (maxBlock, 16);
+        const juce::dsp::ProcessSpec monoSpec { sr, (juce::uint32) maxBlockSize, 1 };
+        for (auto& t : loaded)
+        {
+            if (t->nam) t->nam->prepare (sr, maxBlockSize);
+            if (t->ir) t->ir->prepare (monoSpec);
+        }
+    }
+    rackLatency = fixedLatency();
+    setLatencySamples (rackLatency);
+    padBuf.assign (4096, 0.0f); padPos = 0;
+    resolvedGen = -1;
+    prepared.store (true);
     chBuf.assign ((size_t) (sr * 0.06) + 4, 0.0f); chPos = 0;
     dlBuf.assign ((size_t) (sr * 2.6) + 4, 0.0f); dlPos = 0;
     dlTime.reset (sr, 0.08);
@@ -168,6 +193,13 @@ float AmpRackProcessor::delaySeconds() const
     return cur.delay.time / 1000.0f;
 }
 
+int AmpRackProcessor::fixedLatency() const
+{
+    // Every path through the amp is padded to the same delay, so recordings line up the same
+    // whichever amp (or none) is on: the larger of the oversampler's and the capture resampler's.
+    return juce::jmax (osLatency, NamCapture::resampleLatency (sr, 48000.0));
+}
+
 void AmpRackProcessor::applySettings()
 {
     {
@@ -192,6 +224,9 @@ void AmpRackProcessor::applySettings()
     mid.set (Biquad::peaking, sr, 750, 0.8, (s.amp.mid - 5) * 2.4);
     treble.set (Biquad::highshelf, sr, 3000, 0.707, (s.amp.treble - 5) * 2.4);
     presence.set (Biquad::highshelf, sr, 6000, 0.707, (s.amp.presence - 5) * 1.8);
+    namIn = dbToGain ((s.amp.gain - 5.0f) * 2.4f);
+    namOut = dbToGain ((s.amp.volume - 6.0f) * 3.0f);
+    resolvedGen = -1;   // look the capture / IR up again
 
     const auto& c = cabFor (s.cab.type);
     cabHP.set (Biquad::highpass, sr, c.hp, 0.707);
@@ -228,6 +263,12 @@ void AmpRackProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     auto* m = mono.getWritePointer (0);
     const float* in = buffer.getReadPointer (0);
 
+    auto* table = live.load();
+    audioGen.store (table != nullptr ? table->gen : 0);
+    if (table == nullptr || table->gen != resolvedGen) resolveTones (table);
+    NamCapture* namAmp = (s.amp.on && s.amp.source == "nam") ? curNam : nullptr;   // null: classic (or still loading)
+    const bool classicAmp = s.amp.on && namAmp == nullptr;
+
     // 1. gate + compressor + pre-amp filters (mono)
     for (int i = 0; i < n; ++i)
     {
@@ -248,13 +289,21 @@ void AmpRackProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
             const float gr = over > 0 ? over * 0.75f : 0.0f;   // 4:1
             x *= dbToGain (-gr) * compMakeup;
         }
-        if (s.amp.on) x = preMid.process (preHP.process (x));
+        if (classicAmp) x = preMid.process (preHP.process (x));
+        else if (namAmp != nullptr) x *= namIn;
         m[i] = x;
     }
 
-    // 2. 4x oversampled drive stage
-    if (s.amp.on)
+    // 2. the amp: a NAM capture, or the classic 4x oversampled drive stage
+    int pathLatency = 0;
+    if (namAmp != nullptr)
     {
+        namAmp->process (m, n);
+        pathLatency = namAmp->latencySamples();
+    }
+    else if (classicAmp)
+    {
+        pathLatency = osLatency;
         juce::dsp::AudioBlock<float> block (mono);
         auto sub = block.getSubBlock (0, (size_t) n);
         auto up = os->processSamplesUp (sub);
@@ -268,20 +317,40 @@ void AmpRackProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         os->processSamplesDown (sub);
     }
 
-    // 3. tone stack + cab, then split to stereo
-    float* L = buffer.getWritePointer (0);
-    float* R = buffer.getNumChannels() > 1 ? buffer.getWritePointer (1) : nullptr;
+    // 3. tone stack (+ the padding that keeps every path at the same latency)
+    const int pad = juce::jlimit (0, (int) padBuf.size() - 1, rackLatency - pathLatency);
+    const int padMask = (int) padBuf.size() - 1;
+    const float level = namAmp != nullptr ? namOut : ampLevel;
     for (int i = 0; i < n; ++i)
     {
         float x = m[i];
-        if (s.amp.on) x = presence.process (treble.process (mid.process (bass.process (x)))) * ampLevel;
-        if (s.cab.on) x = cabLP2.process (cabLP.process (cabNotch.process (cabPeak.process (cabHP.process (x)))));
-        L[i] = x;
-        if (R) R[i] = x;
+        if (s.amp.on) x = presence.process (treble.process (mid.process (bass.process (x)))) * level;
+        padBuf[(size_t) padPos] = x;
+        m[i] = padBuf[(size_t) ((padPos - pad) & padMask)];
+        padPos = (padPos + 1) & padMask;
     }
+
+    // 4. the cab: an impulse response, or the classic voicing
+    if (s.cab.on && s.cab.source == "ir" && curIr != nullptr)
+    {
+        juce::dsp::AudioBlock<float> block (mono);
+        auto sub = block.getSubBlock (0, (size_t) n);
+        curIr->process (juce::dsp::ProcessContextReplacing<float> (sub));
+    }
+    else if (s.cab.on)
+    {
+        for (int i = 0; i < n; ++i)
+            m[i] = cabLP2.process (cabLP.process (cabNotch.process (cabPeak.process (cabHP.process (m[i])))));
+    }
+
+    // split to stereo
+    float* L = buffer.getWritePointer (0);
+    float* R = buffer.getNumChannels() > 1 ? buffer.getWritePointer (1) : nullptr;
+    juce::FloatVectorOperations::copy (L, m, n);
+    if (R) juce::FloatVectorOperations::copy (R, m, n);
     if (! R) return;
 
-    // 4. stereo chorus + delay
+    // 5. stereo chorus + delay
     const int chLen = (int) chBuf.size(), dlLen = (int) dlBuf.size();
     for (int i = 0; i < n; ++i)
     {
@@ -318,7 +387,7 @@ void AmpRackProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         L[i] = l; R[i] = r;
     }
 
-    // 5. reverb
+    // 6. reverb
     if (s.reverb.on)
     {
         juce::dsp::AudioBlock<float> block (buffer);
@@ -326,7 +395,7 @@ void AmpRackProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         reverb.process (juce::dsp::ProcessContextReplacing<float> (sub));
     }
 
-    // 6. soft safety clip so recorded takes never exceed full scale
+    // 7. soft safety clip so recorded takes never exceed full scale
     for (int c = 0; c < 2; ++c)
     {
         float* d = buffer.getWritePointer (c);
@@ -336,4 +405,136 @@ void AmpRackProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
             if (a > 0.9f) d[i] = std::copysign (0.9f + 0.1f * std::tanh ((a - 0.9f) / 0.1f), d[i]);
         }
     }
+}
+
+// ---------------------------------------------------------------- captures and IRs
+void AmpRackProcessor::resolveTones (const ToneTable* table)
+{
+    // audio thread: find this tone's capture and IR in the loaded set (no allocation)
+    curNam = nullptr; curIr = nullptr;
+    resolvedGen = table != nullptr ? table->gen : 0;
+    if (table == nullptr) return;
+    for (auto& t : table->tones)
+    {
+        if (cur.amp.source == "nam" && t->nam && t->id == cur.amp.nam) curNam = t->nam.get();
+        if (cur.cab.source == "ir" && t->ir && t->id == cur.cab.ir) curIr = t->ir.get();
+    }
+}
+
+void AmpRackProcessor::useTones (const std::vector<RackSettings>& tones)
+{
+    std::map<juce::String, juce::String> wanted;   // id -> "nam" / "ir"
+    for (auto& r : tones)
+    {
+        if (r.amp.source == "nam" && r.amp.nam.isNotEmpty()) wanted[r.amp.nam] = "nam";
+        if (r.cab.source == "ir" && r.cab.ir.isNotEmpty()) wanted[r.cab.ir] = "ir";
+    }
+    std::vector<std::pair<juce::String, juce::String>> toLoad;
+    {
+        const juce::ScopedLock sl (toneLock);
+        const auto before = loaded.size();
+        loaded.erase (std::remove_if (loaded.begin(), loaded.end(), [&] (auto& t) { return wanted.count (t->id) == 0; }), loaded.end());
+        for (auto it = states.begin(); it != states.end();)
+            it = wanted.count (it->first) == 0 && it->second.first != ToneState::loading ? states.erase (it) : std::next (it);
+        for (auto& [id, type] : wanted)
+        {
+            auto st = states.find (id);
+            if (st != states.end() && st->second.first != ToneState::missing && st->second.first != ToneState::failed) continue;
+            states[id] = { ToneState::loading, {} };
+            toLoad.push_back ({ id, type });
+        }
+        if (loaded.size() != before) publish();
+    }
+    for (auto& [id, type] : toLoad)
+    {
+        ++pendingJobs;
+        loader.addJob ([this, id = id, type = type] { loadTone (id, type); --pendingJobs; });
+    }
+}
+
+void AmpRackProcessor::loadTone (const juce::String& id, const juce::String& type)
+{
+    auto fail = [&] (ToneState st, const juce::String& why)
+    {
+        const juce::ScopedLock sl (toneLock);
+        states[id] = { st, why };
+    };
+    const auto file = ToneLibrary::get().fileFor (id);
+    if (! file.existsAsFile()) { fail (ToneState::missing, "This tone isn't in your tone library."); return; }
+
+    auto t = std::make_shared<LoadedTone>();
+    t->id = id;
+    if (type == "nam")
+    {
+        juce::String err;
+        t->nam = NamCapture::load (file, err);
+        if (t->nam == nullptr) { fail (ToneState::failed, err); return; }
+    }
+    else
+    {
+        juce::AudioFormatManager fm;
+        fm.registerBasicFormats();
+        std::unique_ptr<juce::AudioFormatReader> reader (fm.createReaderFor (file));
+        if (reader == nullptr || reader->lengthInSamples <= 0) { fail (ToneState::failed, "Couldn't read the impulse response " + file.getFileName()); return; }
+        const int len = (int) std::min<juce::int64> (reader->lengthInSamples, (juce::int64) (reader->sampleRate * 1.0));   // cabs are short; 1 s is plenty
+        juce::AudioBuffer<float> ir (1, len);
+        reader->read (&ir, 0, len, 0, true, false);
+        t->ir = std::make_unique<juce::dsp::Convolution> (convQueue);
+        t->ir->loadImpulseResponse (std::move (ir), reader->sampleRate, juce::dsp::Convolution::Stereo::no,
+                                    juce::dsp::Convolution::Trim::yes, juce::dsp::Convolution::Normalise::yes);
+    }
+
+    const juce::ScopedLock sl (toneLock);
+    auto st = states.find (id);
+    if (st == states.end()) return;       // no longer wanted
+    if (t->nam) t->nam->prepare (sr, maxBlockSize);
+    if (t->ir) t->ir->prepare ({ sr, (juce::uint32) maxBlockSize, 1 });
+    loaded.erase (std::remove_if (loaded.begin(), loaded.end(), [&] (auto& x) { return x->id == id; }), loaded.end());
+    loaded.push_back (t);
+    st->second = { ToneState::ready, {} };
+    publish();
+}
+
+void AmpRackProcessor::publish()
+{
+    auto table = std::make_shared<ToneTable>();
+    table->gen = nextGen++;
+    table->tones = loaded;
+    if (published) retired.push_back (published);
+    published = table;
+    live.store (table.get());
+}
+
+void AmpRackProcessor::collectGarbage()
+{
+    std::vector<std::shared_ptr<ToneTable>> drop;
+    {
+        const juce::ScopedLock sl (toneLock);
+        const int seen = audioGen.load();
+        // tables older than the one the audio thread last picked up are no longer in use
+        for (auto it = retired.begin(); it != retired.end();)
+            if ((*it)->gen < seen || ! isPrepared()) { drop.push_back (*it); it = retired.erase (it); }
+            else ++it;
+    }
+    // freed here, outside the lock
+}
+
+bool AmpRackProcessor::isPrepared() const { return prepared.load(); }
+
+AmpRackProcessor::ToneState AmpRackProcessor::toneState (const juce::String& id, juce::String* message) const
+{
+    const juce::ScopedLock sl (toneLock);
+    auto it = states.find (id);
+    if (it == states.end()) return ToneState::none;
+    if (message != nullptr) *message = it->second.second;
+    return it->second.first;
+}
+
+bool AmpRackProcessor::waitForTones (int timeoutMs)
+{
+    const auto end = juce::Time::getMillisecondCounter() + (juce::uint32) timeoutMs;
+    while (pendingJobs.load() > 0 && juce::Time::getMillisecondCounter() < end) juce::Thread::sleep (5);
+    const juce::ScopedLock sl (toneLock);
+    for (auto& [id, st] : states) if (st.first != ToneState::ready) return false;
+    return pendingJobs.load() == 0;
 }

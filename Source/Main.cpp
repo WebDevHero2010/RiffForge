@@ -8,6 +8,10 @@
 #include "MicAccess.h"
 #include "StartScreen.h"
 #include "TapTempoWindow.h"
+#include "ToneLibrary.h"
+#include "Tone3000.h"
+#include "AppLinks.h"
+#include "ToneBrowser.h"
 
 class RiffForgeApplication : public juce::JUCEApplication
 {
@@ -15,7 +19,12 @@ public:
     const juce::String getApplicationName() override { return JUCE_APPLICATION_NAME_STRING; }
     const juce::String getApplicationVersion() override { return JUCE_APPLICATION_VERSION_STRING; }
     // A plugin-scanner copy of RiffForge runs alongside the main one (see PluginScanner.h).
-    bool moreThanOneInstanceAllowed() override { return getCommandLineParameters().contains (PluginScan::processId); }
+    // A link (riffforge://...) also starts a second copy, which hands the link to the open one (see AppLinks.h).
+    bool moreThanOneInstanceAllowed() override
+    {
+        const auto cmd = getCommandLineParameters();
+        return cmd.contains (PluginScan::processId) || AppLinks::findLink (cmd).isNotEmpty();
+    }
 
     void initialise (const juce::String& commandLine) override
     {
@@ -26,18 +35,37 @@ public:
         o.folderName = "RiffForge";
         o.osxLibrarySubFolder = "Application Support";
         props.setStorageParameters (o);
+        inbox = props.getUserSettings()->getFile().getParentDirectory().getChildFile ("incoming-links.txt");
+        const auto link = AppLinks::findLink (commandLine);
+        if (! mainLock.enter (0))
+        {
+            // RiffForge is already open: give it the link (or a song to open) and bow out
+            if (link.isNotEmpty()) AppLinks::postToInbox (inbox, link);
+            quit();
+            return;
+        }
+        T3k::Session::get().setSettings (props.getUserSettings());
         KitLibrary::get().setRoot (props.getUserSettings()->getFile().getParentDirectory().getChildFile ("Kits"));
+        ToneLibrary::get().setRoot (props.getUserSettings()->getFile().getParentDirectory().getChildFile ("Tones"));
 
         engine = std::make_unique<AudioEngine>();
         engine->loadSettings (props.getUserSettings());
         window = std::make_unique<MainWindow> (*engine, props);
         const bool openedFile = openFromCommandLine (commandLine);
         const bool screenshotMode = commandLine.contains ("--screenshot=");
+        if (! screenshotMode)
+        {
+            juce::Thread::launch ([] { AppLinks::registerScheme(); });
+            AppLinks::takeFromInbox (inbox);    // links left over from before are stale
+            if (link.isNotEmpty()) juce::MessageManager::callAsync ([this, link] { handleLink (link); });
+            linkPoller = std::make_unique<LinkPoller> (*this);
+        }
         Kits::preloadInBackground();   // decode the Virtual Drummer kits while the window opens
         for (auto arg : juce::StringArray::fromTokens (commandLine, true))
         {
             if (arg.startsWith ("--pretend-version=")) Update::versionOverride = arg.fromFirstOccurrenceOf ("=", false, false);
             if (arg == "--auto-install-update") Update::autoInstallForTesting = true;
+            if (arg == "--tone-example") toneExampleForScreenshots = true;   // the AMP RACK shot plays the example NAM capture
         }
         if (! openedFile && ! screenshotMode && ! Update::autoInstallForTesting)
             juce::MessageManager::callAsync ([this] { if (window && window->main) window->main->showStartWindow(); });
@@ -121,7 +149,7 @@ public:
 
     void snapshotTab (juce::File dir, int tab)
     {
-        static const juce::StringArray names { "LAYERS", "VIRTUAL DRUMMER", "RIFF EFFECTS", "PLUGINS", "TUNER", "SETTINGS" };
+        static const juce::StringArray names { "LAYERS", "VIRTUAL DRUMMER", "AMP RACK", "PLUGINS", "TUNER", "SETTINGS" };
         if (window && tab == names.size())
         {
             // also capture the start window
@@ -210,9 +238,30 @@ public:
                 km.reset();
                 lib.setRoot (lib.getRoot());   // back to what's really there
             }
+            {
+                // the Tones window: your library, TONE3000's sign-in splash, and (signed in) a page of results
+                auto tb = window->main->toneBrowserForTesting();
+                auto* panel = dynamic_cast<ToneBrowserPanel*> (tb.get());
+                tb->setSize (980, 720);
+                save (*tb, "tones.png");
+                panel->showTab ("genre-Metal");
+                save (*tb, "tones_splash.png");
+                auto canned = juce::File (juce::SystemStats::getEnvironmentVariable ("RF_T3K_CANNED", {}));
+                if (canned.existsAsFile())
+                {
+                    T3k::User u; u.username = "riffforge_dev";
+                    panel->setUserForTesting (u);
+                    panel->showPageForTesting (T3k::parsePage (juce::JSON::parse (canned)), "genre-Metal");
+                    save (*tb, "tones_t3k.png");
+                }
+                tb->setLookAndFeel (nullptr);
+            }
         }
         if (! window || tab >= names.size()) { quit(); return; }
         juce::Desktop::getInstance().setMousePosition ({ 1, 1 });       // no hover highlights in the shots
+        if (tab == 2 && toneExampleForScreenshots)
+            for (auto& t : ToneLibrary::get().list ("nam"))
+                if (t.source == "example") window->main->useTone (t, "amp");
         window->main->showTab (names[tab]);
         window->main->stepAnimationForTesting (tab == 0 ? 6.0f : 0.5f);
         juce::Timer::callAfterDelay (500, [this, dir, tab]
@@ -231,6 +280,8 @@ public:
 
     void shutdown() override
     {
+        linkPoller = nullptr;
+        T3k::Session::get().cancelCodeSignIn();
         KitLibrary::get().cancelAll();     // stop any kit download (leftovers are cleaned up next launch)
         KitLibrary::get().waitUntilIdle (3000);
         window = nullptr;
@@ -245,9 +296,29 @@ public:
         else quit();
     }
 
-    void anotherInstanceStarted (const juce::String& commandLine) override { openFromCommandLine (commandLine); }
+    void anotherInstanceStarted (const juce::String& commandLine) override
+    {
+        if (auto link = AppLinks::findLink (commandLine); link.isNotEmpty()) { handleLink (link); return; }
+        openFromCommandLine (commandLine);
+    }
 
 private:
+    void handleLink (const juce::String& link)
+    {
+        if (T3k::Session::get().handleRedirect (link) && window != nullptr)
+        {
+            window->toFront (true);
+            if (window->main) window->main->tone3000Returned();
+        }
+    }
+
+    struct LinkPoller : juce::Timer
+    {
+        explicit LinkPoller (RiffForgeApplication& a) : app (a) { startTimer (400); }
+        void timerCallback() override { for (auto& l : AppLinks::takeFromInbox (app.inbox)) app.handleLink (l); }
+        RiffForgeApplication& app;
+    };
+
     bool openFromCommandLine (const juce::String& cmd)
     {
         bool opened = false;
@@ -281,6 +352,10 @@ private:
     };
 
     juce::ApplicationProperties props;
+    juce::InterProcessLock mainLock { "RiffForge-main-window" };
+    juce::File inbox;
+    std::unique_ptr<LinkPoller> linkPoller;
+    bool toneExampleForScreenshots = false;
     std::unique_ptr<AudioEngine> engine;
     std::unique_ptr<MainWindow> window;
 };

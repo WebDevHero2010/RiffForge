@@ -11,15 +11,15 @@
   <a href="https://github.com/WebDevHero2010/RiffForge/releases/latest"><img src="https://img.shields.io/github/v/release/WebDevHero2010/RiffForge?label=Download" alt="Latest release"></a>
 </p>
 
-Plug in your guitar, play through a modeled amp or your own VST3/AU plugins, record riffs over a virtual drummer playing real sampled drum kits, drag them onto a song timeline, and export the mix.
+Plug in your guitar, play through a modeled amp, a NAM capture or your own VST3/AU plugins, record riffs over a virtual drummer playing real sampled drum kits, drag them onto a song timeline, and export the mix.
 
 RiffForge is a love letter to the classic riff-based recording workflow of RiffWorks, rebuilt from scratch as a modern native app with [JUCE](https://juce.com).
 
 ![RiffForge - layers view](docs/screenshots/layers.png)
 
-| Drums | Riff effects |
+| Drums | Amp Rack |
 |---|---|
-| ![Drums](docs/screenshots/drums.png) | ![Riff effects](docs/screenshots/effects.png) |
+| ![Drums](docs/screenshots/drums.png) | ![Amp Rack](docs/screenshots/effects.png) |
 
 ### Themes
 Pick a look from the **THEME** menu under the logo. The layout stays the same and only the colours change. Your choice is remembered.
@@ -89,14 +89,14 @@ RiffForge has to be able to write to the folder it's installed in. On macOS, kee
 - **Riff workflow:** each riff loops over up to 16 layers. Add or delete layers, copy and paste them between riffs, one-bar count-in, undo, and notes per riff.
 - **Song timeline:** drag riffs from the riff bank onto the timeline, reorder blocks, set repeats, and play from any block.
 - **Your plugins:** hosts VST3 (and Audio Units on macOS) after the built-in rack. Plugin settings are saved inside the project.
-- **Built-in amp rack:** gate, compressor, 4 amp models with 4x oversampling, 3 cabinets, chorus, tempo-synced delay and reverb. 7 factory presets, your own presets, and A/B tone slots.
+- **Amp Rack:** play through **NAM and NAM2 captures** (Neural Amp Modeler, A1 and A2) and **cab impulse responses**, your own or downloaded from [TONE3000](https://www.tone3000.com) inside RiffForge, or the 4 classic amp models (4x oversampled) and 3 classic cabs. Plus gate, compressor, chorus, tempo-synced delay and reverb, 7 factory presets, your own presets, and A/B tone slots. See [Amp Rack: NAM captures, IRs and TONE3000](#amp-rack-nam-captures-irs-and-tone3000).
 - **Virtual Drummer:** two real, sampled acoustic kits (**Black Pearl** and **Red Zeppelin**, from Glen MacArthur's AVL Drumkits) with five velocity layers per drum, plus the original synthesized **Classic** kit. Three bigger kits are free optional downloads: the **Muldjord Kit**, the **Salamander Drumkit** and the **DRS Kit** (see [Downloadable drum kits](#downloadable-drum-kits)). Includes 11 styles, a step editor, swing, crash on beat one, a fill on the last bar, and a metronome. Hits vary slightly the way a real drummer's do, and the closed hi-hat cuts off a ringing open one.
-- **Low latency:** ASIO (optional), WASAPI exclusive mode, CoreAudio and ALSA/JACK. Takes are automatically shifted to make up for driver and plugin latency.
+- **Low latency:** ASIO (optional), WASAPI exclusive mode, CoreAudio and ALSA/JACK. Takes are automatically shifted to make up for driver, amp and plugin latency.
 - **Export:** WAV (24/16-bit), FLAC, MP3, Opus, OGG Vorbis and AAC/M4A (AAC on Windows and macOS), for full songs or single riffs, with optional per-layer stems.
 - **Sharing:** export a single riff file for a bandmate to add a part to, then import it back.
 - **Tap tempo window:** tap a pad with your mouse, trackpad or Space bar and RiffForge works out the BPM, ignoring a stray tap. Then use it or keep the current tempo.
 - **Built-in updater:** checks for new versions at launch (you can turn this off), verifies the download, and installs it with one click.
-- **Status lights** on the LAYERS, VIRTUAL DRUMMER, RIFF EFFECTS, PLUGINS, TUNER and SETTINGS tabs show at a glance which ones are in use.
+- **Status lights** on the LAYERS, VIRTUAL DRUMMER, AMP RACK, PLUGINS, TUNER and SETTINGS tabs show at a glance which ones are in use.
 - **Chromatic tuner**, analog-style VU meters, seventeen themes (nine of them animated), glass and frosted panels, and an adjustable glow, all drawn in code.
 
 ## Getting a build
@@ -156,7 +156,7 @@ The window follows the classic RiffWorks layout: three hardware-style sections, 
 **RIFF RECORDER (main area)**
 - Stop, loop-play and record buttons; the riff name; TEMPO / LENGTH / SIGNATURE readouts. Drag a readout, scroll it, or double-click to type.
 - **Every riff has its own tempo, length and time signature,** so a song can go from a 4/4 verse at 120 BPM into a 3/4 bridge at 150. The drums, metronome and count-in follow each riff. A new riff starts with the settings of the riff you had selected.
-- **Every riff has its own mix and tone, too.** Each layer's volume, pan, mute and solo, the drum lane's volume, mute and solo, the Virtual Drummer's pattern and the **RIFF EFFECTS** tone all belong to the riff you're looking at. So a guitar can sit on the left in the verse and on the right in the chorus. **MIX TO ALL RIFFS** (beside the layers) and **COPY TO ALL RIFFS** (on RIFF EFFECTS) copy this riff's settings to every riff when you do want them the same. While a song plays, your guitar goes through the tone of the riff that's playing. The drum kit and the PLUGINS chain are the same for the whole song. Recorded takes don't stretch, so if you change the tempo or time signature of a riff that already has takes, RiffForge reminds you.
+- **Every riff has its own mix and tone, too.** Each layer's volume, pan, mute and solo, the drum lane's volume, mute and solo, the Virtual Drummer's pattern and the **AMP RACK** tone all belong to the riff you're looking at. So a guitar can sit on the left in the verse and on the right in the chorus. **MIX TO ALL RIFFS** (beside the layers) and **COPY TO ALL RIFFS** (on AMP RACK) copy this riff's settings to every riff when you do want them the same. While a song plays, your guitar goes through the tone of the riff that's playing. The drum kit and the PLUGINS chain are the same for the whole song. Recorded takes don't stretch, so if you change the tempo or time signature of a riff that already has takes, RiffForge reminds you.
 - LEAD IN (count-in), ARM (which layer records next), METRONOME, and a yellow **riff notes** pad saved with each riff.
 - **TAP TEMPO** opens a window: click or tap the pad (or press Space) in time with the beat, at least 4 times. It shows the tempo as you go and starts over if you pause for 2 seconds. Choose **USE** to apply it or **KEEP CURRENT** to leave the tempo as it was. Tempo is shared by the whole song.
 
@@ -165,14 +165,14 @@ The window follows the classic RiffWorks layout: three hardware-style sections, 
 - Tabs:
   - **LAYERS:** the recorded layers, with mute, solo, volume and pan for this riff.
   - **VIRTUAL DRUMMER:** RiffForge's built-in drums. Pick a **KIT** (Black Pearl, Red Zeppelin, Classic, or a kit you've downloaded) for the whole song, then a style and the step grid for each riff. **MORE KITS...** opens the Drum Kits window, where you download, use and delete the optional kits. To play your own drum plugin instead (Kontakt, EZdrummer, Superior Drummer, Addictive Drums...), see [Drum plugins](#drum-plugins). New songs start with Black Pearl; songs made before 1.8.0 keep the Classic kit until you change it.
-  - **RIFF EFFECTS:** the amp rack for this riff, with presets and A/B tone slots.
+  - **AMP RACK:** this riff's guitar tone: a classic amp or a NAM capture, a classic cab or an IR, and effects, with presets and A/B tone slots. **BROWSE TONE3000** and **MY TONES...** open the Tones window.
   - **PLUGINS:** your VST3/AU chain.
   - **TUNER**
   - **SETTINGS:** audio device, guitar input, latency compensation and app updates
 - Each tab has a status light, lit when that part is in use and grey when it isn't:
   - LAYERS: the riff has recordings (red while recording)
   - VIRTUAL DRUMMER: the built-in drums play in this riff
-  - RIFF EFFECTS: any built-in effect is on
+  - AMP RACK: any part of the rack is on
   - PLUGINS: at least one plugin is active (not bypassed)
   - TUNER: the input is on
   - SETTINGS: an audio device is open
@@ -186,7 +186,7 @@ The window follows the classic RiffWorks layout: three hardware-style sections, 
 
 **Getting started**
 1. **Settings:** pick your interface and a buffer of 64–256 samples, then turn **INPUT** on (use headphones).
-2. Dial in a tone on **RIFF EFFECTS**, or add plugin amps on **PLUGINS**. Click **Scan for plugins...** once first.
+2. Dial in a tone on **AMP RACK** (pick a classic amp, the example NAM capture, or get captures from TONE3000), or add plugin amps on **PLUGINS**. Click **Scan for plugins...** once first.
 3. Pick a drum style on **VIRTUAL DRUMMER**.
 4. Choose a layer with **ARM** (or keys 1–8) and press the red record button.
 5. Drag riffs onto the song timeline and press the song play button.
@@ -195,6 +195,26 @@ The window follows the classic RiffWorks layout: three hardware-style sections, 
 **Keyboard:** Space = play/stop · R = record · M = metronome · 1–9 = arm layer · Delete = delete the armed layer · Esc = stop · Ctrl/Cmd + S / Shift+S / O / N / E = save / save as / open / new / export
 
 **If takes sound late or early:** RiffForge already corrects for the latency your driver reports. If takes still sound a bit off against the drums, adjust **Extra offset** in Settings (positive if late, negative if early).
+
+### Amp Rack: NAM captures, IRs and TONE3000
+The **AMP RACK** tab plays your guitar through a **NAM capture** ([Neural Amp Modeler](https://www.neuralampmodeler.com)): a trained model of a real amp, pedal or full rig. Both kinds play: **NAM** (A1, the original) and **NAM2** (A2, newer and lighter on your computer). The cab can be a **cab impulse response** (IR, a .wav). You don't need plugins for a great tone.
+
+<img src="docs/screenshots/tones.png" width="560" alt="Tones window">
+
+- **In the amp's list**, pick a classic amp (Clean, Crunch, Lead, Hi-Gain) or any capture in your tones. With a capture, **GAIN** drives its input, **BASS / MID / TREBLE / PRESENCE** shape its output, and **MASTER** sets the level. Captures are evened out to the same loudness, so switching doesn't jump in volume.
+- **In the cab's list**, pick a classic cab (4x12, 2x12, 1x12) or any IR in your tones. Turn the cab off for full-rig captures that already include one.
+- **Bring your own:** choose **Add a .nam file...** or **Add a .wav IR...** in those lists, or **ADD FILES...** in the Tones window (**MY TONES...**). Files are copied into your tone library, so the originals can move.
+- **Comes with:** the NAM2 example capture from NeuralAmpModelerCore, the 4 classic amps and the 3 classic cabs, so you can play straight away. **GET STARTER TONES** in the Tones window downloads a few of TONE3000's trending captures and cab IRs in one click.
+- Each riff keeps its own amp and cab. A song remembers which capture and IR each riff uses, by name. If you open it on a computer that doesn't have them, the classic amp or cab plays instead and RiffForge tells you which ones are missing.
+- Captures trained at 48 kHz (almost all of them) are resampled when your interface runs at another rate, so they sound the same at 44.1 or 96 kHz. The few milliseconds this adds are taken off your takes along with the rest of the latency.
+- Your tones are kept in a `Tones` folder next to RiffForge's settings (**OPEN FOLDER** shows it).
+
+**TONE3000.** [TONE3000](https://www.tone3000.com) is a free community library of NAM captures and IRs. **BROWSE TONE3000** opens the Tones window, where you can:
+1. Sign in with your (free) TONE3000 account. Your browser opens TONE3000; approve RiffForge there and you come straight back. If your browser doesn't send you back, use **Sign in with a code** instead.
+2. Browse **Trending** and **Latest**, browse by genre (**Rock, Metal, Punk, Blues, Jazz, Country, Clean, Pop, Funk, Indie, Hard Rock, Djent, Ambient**), and see your own **favorites**, **downloads** and **uploads**. For genres, choose NAM2, NAM or both.
+3. Click **GET** to download a tone into your library (RiffForge picks the NAM2 standard size when there is one), then **USE AS AMP** or **USE AS CAB**. **MORE ON TONE3000...** opens TONE3000's full catalogue in your browser; pick a tone there and it's sent back to RiffForge.
+
+Every downloaded tone keeps its creator's name, its licence and a link to its TONE3000 page, shown in the Tones window. Tones are only downloaded when you ask, and they're the creators' work under their own licences, not part of RiffForge. RiffForge only ever holds TONE3000's public app key; your sign-in stays between you and TONE3000, and **Sign out** forgets it.
 
 ### Downloadable drum kits
 The Virtual Drummer can download three larger multi-sampled acoustic kits. They're free, and they come straight from their authors' GitHub repositories (pinned to a tested version), so nothing extra is bundled with RiffForge.
@@ -231,17 +251,23 @@ cmake -S . -B build -DRIFFFORGE_TESTS=ON
 cmake --build build --config Release --target RiffForgeTests
 build/RiffForgeTests_artefacts/Release/RiffForgeTests
 ```
-The tests are headless. They cover song and stem rendering, every drum style, odd time signatures, every amp preset staying within full scale, and save/load (including Share Riff files and Electron-version files). They also check the live record path against a simulated audio device, to confirm latency compensation lands a note exactly on the beat. They install a small SFZ drum kit to check downloadable kits (unpacking, playing, choke groups, deleting, and falling back to Black Pearl). Finally, they build a small real VST3 plugin and use it to check that RiffForge can scan, load, process audio through, bypass, and save and restore a plugin.
+The tests are headless. They cover song and stem rendering, every drum style, odd time signatures, every amp preset staying within full scale, and save/load (including Share Riff files and Electron-version files). They play NAM and NAM2 captures at 48 and 44.1 kHz, run the Amp Rack with a capture into an IR cab, check every path through the rack has the same latency, and read canned TONE3000 answers (sign-in links, PKCE, tone lists, model choice). They also check the live record path against a simulated audio device, to confirm latency compensation lands a note exactly on the beat. They install a small SFZ drum kit to check downloadable kits (unpacking, playing, choke groups, deleting, and falling back to Black Pearl). Finally, they build a small real VST3 plugin and use it to check that RiffForge can scan, load, process audio through, bypass, and save and restore a plugin.
 
 ## Code layout
 ```
 Source/Main.cpp           App + window
 Source/MainComponent.*    SONG / RIFFS / RIFF RECORDER / INPUT-MONITOR layout, file commands, export
-Source/Panels.*           Riff effects rack, Plugins, Virtual Drummer, Tuner, Settings
+Source/Panels.*           Amp Rack, Plugins, Virtual Drummer, Tuner, Settings
 Source/Lanes.*            Layer lanes, waveforms, playhead
 Source/SongViews.*        Song timeline (drag & drop), riff bank grid, riff tape, chrome transport buttons
 Source/Engine.*           Audio device callback, plugin graph, transport, recorder, offline renderer
-Source/AmpRack.*          Built-in amp/effects processor and presets
+Source/AmpRack.*          The Amp Rack processor (classic amps, NAM captures, IR cabs, effects) and presets
+Source/NamAmp.*           Plays NAM captures (A1 and A2), resampling when the device isn't at the capture's rate
+Source/ToneLibrary.*      Your NAM captures and IRs, with where they came from
+Source/Tone3000.*         TONE3000 sign-in (OAuth with PKCE), browsing and downloads
+Source/ToneBrowser.*      The Tones window
+Source/AppLinks.*         riffforge:// links (TONE3000 sends you back to RiffForge with one)
+Source/Http.*             Small HTTPS client
 Source/Drums.*            Drum styles, sampled-kit voices and the classic synthesized kit
 Source/SampleKit.*        Reads the built-in SFZ drum kits
 Source/SfzKit.*           Plays downloaded drum kits through sfizz
@@ -261,6 +287,10 @@ RiffForge is built on [JUCE](https://juce.com), which is used under its AGPLv3 o
 
 **Bundled libraries:** [shine](https://github.com/toots/shine) MP3 encoder (LGPL-2.0), [libopus](https://github.com/xiph/opus) and [libopusenc](https://github.com/xiph/libopusenc) (BSD), and the [sfizz](https://github.com/sfztools/sfizz) SFZ player (BSD-2-Clause; the build makes one small change so exports wait for every sample to load, see [cmake/Sfizz.cmake](cmake/Sfizz.cmake)) with the libraries it includes (permissive licences; see its repository). All are downloaded at build time. AAC/M4A uses the encoder built into Windows (Media Foundation) and macOS (AudioToolbox).
 
+**Amp modeling:** NAM captures are played by [NeuralAmpModelerCore](https://github.com/sdatkinson/NeuralAmpModelerCore) by Steven Atkinson (MIT), with [Eigen](https://eigen.tuxfamily.org) (MPL-2.0) and [nlohmann/json](https://github.com/nlohmann/json) (MIT). They're downloaded at build time. The example capture that comes with RiffForge is NeuralAmpModelerCore's own example model (MIT), in [Resources/Tones](Resources/Tones) with its licence.
+
+**TONE3000:** tones from [TONE3000](https://www.tone3000.com) are downloaded only when you ask, and stay under their creators' licences. RiffForge is an independent app that uses TONE3000's API.
+
 **Drum samples:** The Black Pearl and Red Zeppelin kits are the [AVL Drumkits](http://www.bandshed.net/avldrumkits/) by **Glen MacArthur**, licensed [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). They're bundled unmodified (a subset of the kit pieces) in [Resources/Kits/AVL-Drumkits](Resources/Kits/AVL-Drumkits), which also holds the licence. The samples stay under their own licence, not RiffForge's. Music you make with them is yours, and needs no credit.
 
 The **downloadable kits** aren't part of RiffForge or its repository. RiffForge downloads them from their authors' repositories, and they stay under their own licences, listed in [Downloadable drum kits](#downloadable-drum-kits). RiffForge changes one line of the Salamander Drumkit's kit file after downloading it, so it finds its samples folder.
@@ -276,4 +306,4 @@ Bug reports, ideas and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBU
 - VST2 plugins aren't supported (Steinberg no longer distributes the VST2 SDK). Most current plugins ship as VST3.
 - The PLUGINS chain is for audio effects, and is the same for the whole song. Instrument plugins can play the Virtual Drummer's drums (see [Drum plugins](#drum-plugins)).
 - Takes don't time-stretch when you change tempo.
-- Possible additions: loop recording with multiple takes, re-amping (record dry, change the tone later), loading impulse responses for the cabinet, per-track plugin inserts, MIDI foot-switch control.
+- Possible additions: loop recording with multiple takes, re-amping (record dry, change the tone later), per-track plugin inserts, MIDI foot-switch control.

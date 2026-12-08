@@ -492,6 +492,12 @@ void AudioEngine::projectChanged()
 {
     if (! project) return;
     updateKitPlayer();
+    {
+        // load every NAM capture and IR the song's riffs use, so riff changes never wait on a file
+        std::vector<RackSettings> tones;
+        for (auto& r : project->riffs) tones.push_back (r.rack);
+        rackProc->useTones (tones);
+    }
     auto ns = buildSnapshot (*project, sampleRate.load(), project->songSegments(), -1, &resampleCache, livePlayer, drumInstReady.load());
     std::shared_ptr<Snapshot> old;
     { const juce::SpinLock::ScopedLockType sl (snapLock); old = snap; snap = ns; }
@@ -626,6 +632,7 @@ AudioEngine::Position AudioEngine::getPosition()
 
 void AudioEngine::timerCallback()
 {
+    rackProc->collectGarbage();
     if (recDone.load())
     {
         juce::AudioBuffer<float> copy;
@@ -686,7 +693,14 @@ void AudioEngine::audioDeviceStopped() { deviceRunning.store (false); }
 
 int AudioEngine::roundTripLatency() const
 {
-    return deviceLatency.load() + (graph ? graph->getLatencySamples() : 0);
+    // The guitar goes through the rack and then each plugin in turn, so their delays simply add up.
+    // (Counted here rather than asking the graph, which only re-reads them when it rebuilds.)
+    int lat = deviceLatency.load() + (rackProc != nullptr ? rackProc->getLatencySamples() : 0);
+    for (auto& s : slots)
+        if (! s.bypassed && s.node != nullptr)
+            if (auto* p = s.node->getProcessor(); p->getTotalNumInputChannels() > 0 && p->getTotalNumOutputChannels() > 0)
+                lat += p->getLatencySamples();
+    return lat;
 }
 
 juce::StringArray AudioEngine::activeInputNames()
@@ -784,7 +798,7 @@ void AudioEngine::processChunk (const float* const* in, int numIn, float* const*
                 const int cur = transport.curRiff >= 0 ? transport.curRiff : transport.prevRiff;
                 if (cur >= 0 && cur < (int) s->riffs.size() && s->riffs[(size_t) cur].bpm != rackTempo)
                 { rackTempo = s->riffs[(size_t) cur].bpm; rackProc->setTempo (rackTempo); }
-                // ...and so does the guitar's tone (RIFF EFFECTS are per riff)
+                // ...and so does the guitar's tone (AMP RACK tones are per riff)
                 if (cur >= 0 && cur < (int) s->riffs.size() && cur != rackRiffIdx)
                 { rackRiffIdx = cur; rackProc->setSettings (s->riffs[(size_t) cur].rack); rackFollowsPlayback.store (true); }
                 if (transport.ended && transport.mode != PlayMode::recordOnce) { playing.store (false); transportEnded.store (true); }

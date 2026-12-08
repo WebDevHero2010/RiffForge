@@ -42,7 +42,7 @@ struct Riff
     std::vector<LayerMix> mix;         // one per layer, like takes
     float drumVolume = 0.8f;           // the Virtual Drummer's lane in this riff
     bool drumMute = false, drumSolo = false;
-    RackSettings rack;                 // RIFF EFFECTS: the guitar tone for this riff
+    RackSettings rack;                 // AMP RACK: the guitar tone for this riff
     int numTakes() const { int n = 0; for (auto& t : takes) n += t.isNotEmpty(); return n; }
 };
 

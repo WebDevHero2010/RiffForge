@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "MainComponent.h"
+#include "ToneBrowser.h"
 #include "KitManager.h"
 #include "PluginScanner.h"
 #include "Drums.h"
@@ -277,6 +278,29 @@ MainComponent::MainComponent (AudioEngine& e, juce::ApplicationProperties& props
     engine.knownPlugins.setCustomScanner (PluginScan::makeOutOfProcessScanner (juce::File::getSpecialLocation (juce::File::currentExecutableFile)));
     drumPanel = std::make_unique<DrumPanel> (st);
     drumPanel->onMoreKits = [this] { showKitManager(); };
+    ampPanel->onBrowseTones = [this] (const juce::String& tab) { showToneBrowser (tab); };
+    T3k::Session::get().onPicked = [this] (juce::String toneId)
+    {
+        // a tone picked in TONE3000's own catalogue page: fetch it into the library
+        st.say ("Getting your tone from TONE3000...");
+        juce::Component::SafePointer<MainComponent> safe (this);
+        T3k::Session::get().request ("/tones/" + toneId, {}, [safe] (juce::var json, juce::String err)
+        {
+            if (safe == nullptr) return;
+            if (err.isNotEmpty()) { safe->st.toast ("Couldn't get that tone: " + err, {}, {}); return; }
+            const auto tone = T3k::parseTone (json.hasProperty ("data") && json["data"].isObject() ? json["data"] : json);
+            T3k::Session::get().download (tone, [safe, tone] (juce::String id, juce::String e)
+            {
+                if (safe == nullptr) return;
+                if (id.isEmpty()) { safe->st.toast ("Couldn't get " + tone.title + ": " + e, {}, {}); return; }
+                const auto info = ToneLibrary::get().find (id);
+                if (! info) return;
+                const auto slot = info->type == "ir" ? juce::String ("cab") : juce::String ("amp");
+                safe->st.toast ("Added " + tone.title + " to your tones", slot == "cab" ? "USE AS CAB" : "USE AS AMP",
+                                [safe, i = *info, slot] { if (safe) safe->useTone (i, slot); });
+            });
+        });
+    };
     drumPanel->onChooseDrumPlugin = [this] { chooseDrumPlugin(); };
     drumPanel->onOpenDrumPlugin = [this]
     {
@@ -319,7 +343,7 @@ MainComponent::MainComponent (AudioEngine& e, juce::ApplicationProperties& props
     setupPanel = std::make_unique<SetupPanel> (st);
     setupPanel->onCheckForUpdates = [this] { checkForUpdates (true); };
     tabPanels = { &lanesView, drumPanel.get(), ampPanel.get(), pluginPanel.get(), tunerPanel.get(), setupPanel.get() };
-    const juce::StringArray tabNames { "LAYERS", "VIRTUAL DRUMMER", "RIFF EFFECTS", "PLUGINS", "TUNER", "SETTINGS" };
+    const juce::StringArray tabNames { "LAYERS", "VIRTUAL DRUMMER", "AMP RACK", "PLUGINS", "TUNER", "SETTINGS" };
     for (int i = 0; i < tabNames.size(); ++i)
     {
         auto* b = tabButtons.add (new juce::TextButton (tabNames[i]));
@@ -333,7 +357,7 @@ MainComponent::MainComponent (AudioEngine& e, juce::ApplicationProperties& props
     {
         const char* tips[] = { "Layers - light is on when this riff has recordings (red while recording)",
                                "Virtual Drummer - RiffForge's built-in drums; light is on when they play in this riff",
-                               "Riff Effects - light is on when any built-in effect is switched on",
+                               "Amp Rack - this riff's guitar tone: amps, NAM captures, cab IRs and effects. Light is on when any of it is switched on",
                                "Plugins - light is on when at least one plugin is active (not bypassed)",
                                "Tuner - light is on when your guitar input is on",
                                "Settings - audio device, guitar input, latency and app updates; light is on when an audio device is open" };
@@ -878,7 +902,7 @@ void MainComponent::updateTabLights()
     const L lights[] = {
         { rec || rf.numTakes() > 0, rec ? Theme::rec : Theme::ok },                                   // LAYERS
         { rf.drums.enabled && ! rf.drumMute, Theme::ok },                                     // DRUMS
-        { rack.gate.on || rack.comp.on || rack.amp.on || rack.cab.on || rack.chorus.on || rack.delay.on || rack.reverb.on, Theme::ok },   // RIFF EFFECTS
+        { rack.gate.on || rack.comp.on || rack.amp.on || rack.cab.on || rack.chorus.on || rack.delay.on || rack.reverb.on, Theme::ok },   // AMP RACK
         { plug, Theme::ok },                                                                          // PLUGINS
         { engine.isInputEnabled(), Theme::ok },                                                       // TUNER
         { engine.deviceManager.getCurrentAudioDevice() != nullptr, Theme::ok },                      // SETTINGS
@@ -1521,6 +1545,67 @@ void MainComponent::loadProject (Project&& p, const juce::File& f)
     st.dirty = false;
     applyRefresh (R_ALL);
     updateTitle();
+    warnAboutMissingTones();
+}
+
+void MainComponent::warnAboutMissingTones()
+{
+    juce::StringArray missing;
+    for (auto& r : st.project.riffs)
+    {
+        if (r.rack.amp.source == "nam" && ! ToneLibrary::get().find (r.rack.amp.nam)) missing.addIfNotAlreadyThere (r.rack.amp.namName.isNotEmpty() ? r.rack.amp.namName : juce::String ("a NAM capture"));
+        if (r.rack.cab.source == "ir" && ! ToneLibrary::get().find (r.rack.cab.ir)) missing.addIfNotAlreadyThere (r.rack.cab.irName.isNotEmpty() ? r.rack.cab.irName : juce::String ("a cab IR"));
+    }
+    if (missing.isEmpty()) return;
+    st.toast ("Not on this computer: " + missing.joinIntoString (", ") + ". Playing the classic amp / cab instead.", "FIND TONES",
+              [sp = juce::Component::SafePointer<MainComponent> (this)] { if (sp) sp->showToneBrowser ("my-all"); });
+}
+
+void MainComponent::useTone (const ToneInfo& t, const juce::String& slot)
+{
+    auto& R = st.riff().rack;
+    if (slot == "cab") { R.cab.on = true; R.cab.source = "ir"; R.cab.ir = t.id; R.cab.irName = t.name; }
+    else { R.amp.on = true; R.amp.source = "nam"; R.amp.nam = t.id; R.amp.namName = t.name; }
+    engine.rackChanged();
+    st.changed (R_AMP, false);
+    st.say (t.name + (slot == "cab" ? " is the cab" : " is the amp") + " for " + st.riff().name);
+}
+
+void MainComponent::showToneBrowser (const juce::String& tab)
+{
+    if (auto* w = toneWindow.getComponent())
+    {
+        w->toFront (true);
+        if (auto* p = dynamic_cast<ToneBrowserPanel*> (w->getContentComponent())) p->showTab (tab);
+        return;
+    }
+    auto* panel = new ToneBrowserPanel (st);
+    panel->onClose = [this] { if (auto* w = toneWindow.getComponent()) w->exitModalState (0); };
+    panel->onUse = [this] (const ToneInfo& t, const juce::String& slot) { useTone (t, slot); };
+    panel->showTab (tab);
+    juce::DialogWindow::LaunchOptions o;
+    o.content.setOwned (panel);
+    o.dialogTitle = "Tones";
+    o.dialogBackgroundColour = Theme::modern() ? Theme::bg : juce::Colour (0xff23252e);
+    o.escapeKeyTriggersCloseButton = true;
+    o.useNativeTitleBar = true;
+    o.resizable = true;
+    o.componentToCentreAround = this;
+    toneWindow = o.launchAsync();
+    if (auto* w = toneWindow.getComponent()) { w->setIcon (appIcon()); w->setResizeLimits (860, 700, 1800, 1400); }
+}
+
+void MainComponent::tone3000Returned()
+{
+    if (auto* w = toneWindow.getComponent()) { w->toFront (true); return; }
+    if (T3k::Session::get().isSignedIn()) showToneBrowser ("t3k-trending");
+}
+
+std::unique_ptr<juce::Component> MainComponent::toneBrowserForTesting()
+{
+    auto p = std::make_unique<ToneBrowserPanel> (st);
+    p->setLookAndFeel (&getLookAndFeel());
+    return p;
 }
 
 void MainComponent::openFile (const juce::File& f)

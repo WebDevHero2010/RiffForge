@@ -6,20 +6,25 @@
 #include "AppState.h"
 
 // ---------------------------------------------------------------- amp + effects rack
-class AmpPanel : public juce::Component
+class AmpPanel : public juce::Component, private juce::ChangeListener
 {
 public:
     explicit AmpPanel (AppState&);
+    ~AmpPanel() override;
+    std::function<void (const juce::String& tab)> onBrowseTones;   // opens the Tones window on a tab
     void rebuild();
     void resized() override;
     void paint (juce::Graphics&) override;
 private:
     void applyPreset (int id);
     void savePreset();
+    void changeListenerCallback (juce::ChangeBroadcaster*) override;
+    void addToneFile (bool cab);
     AppState& st;
     juce::ComboBox presets;
     juce::TextButton savePresetBtn { "SAVE" }, reloadBtn { "RELOAD PREVIOUS" }, storeA { "STORE A" }, loadA { "LOAD A" }, storeB { "STORE B" }, loadB { "LOAD B" };
-    juce::TextButton toAll { "COPY TO ALL RIFFS" };
+    juce::TextButton toAll { "COPY TO ALL RIFFS" }, browseBtn { "BROWSE TONE3000" }, myTonesBtn { "MY TONES..." };
+    std::unique_ptr<juce::FileChooser> chooser;
     RackSettings previous, slotA, slotB;
     bool hasA = false, hasB = false;
     Skin::Texture colTex;

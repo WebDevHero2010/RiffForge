@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(RiffForge VERSION 1.8.9 LANGUAGES C CXX)
+project(RiffForge VERSION 1.9.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -26,6 +26,7 @@ endif()
 
 include(cmake/Codecs.cmake)
 include(cmake/Sfizz.cmake)
+include(cmake/NAM.cmake)
 
 # Optional: Steinberg ASIO SDK for lowest-latency drivers on Windows.
 set(RIFFFORGE_ASIO_SDK "" CACHE PATH "Path to the Steinberg ASIO SDK folder (Windows only, optional)")
@@ -39,7 +40,9 @@ juce_add_gui_app(RiffForge
     MICROPHONE_PERMISSION_TEXT "RiffForge records your guitar from your audio interface."
     DOCUMENT_EXTENSIONS riffforge
     ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/Resources/icon.png"
-    PLUGINHOST_AU TRUE)
+    PLUGINHOST_AU TRUE
+    # riffforge:// links bring TONE3000 sign-ins back to the app
+    PLIST_TO_MERGE "<plist><dict><key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>com.riffforge.app.link</string><key>CFBundleURLSchemes</key><array><string>riffforge</string></array></dict></array></dict></plist>")
 
 juce_generate_juce_header(RiffForge)
 
@@ -50,6 +53,7 @@ file(GLOB RIFFFORGE_KIT_FILES CONFIGURE_DEPENDS
      "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Kits/AVL-Drumkits/*.sfz"
      "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Kits/AVL-Drumkits/Samples/*.flac")
 juce_add_binary_data(RiffForgeKits HEADER_NAME KitData.h NAMESPACE KitData SOURCES ${RIFFFORGE_KIT_FILES})
+juce_add_binary_data(RiffForgeTones HEADER_NAME ToneData.h NAMESPACE ToneData SOURCES Resources/Tones/NAM_Example_A2.nam)
 
 target_sources(RiffForge PRIVATE
     Source/Main.cpp
@@ -71,7 +75,13 @@ target_sources(RiffForge PRIVATE
     Source/SampleKit.cpp
     Source/SfzKit.cpp
     Source/KitLibrary.cpp
-    Source/KitManager.cpp)
+    Source/KitManager.cpp
+    Source/NamAmp.cpp
+    Source/ToneLibrary.cpp
+    Source/Tone3000.cpp
+    Source/Http.cpp
+    Source/AppLinks.cpp
+    Source/ToneBrowser.cpp)
 
 target_compile_definitions(RiffForge PRIVATE
     DONT_SET_USING_JUCE_NAMESPACE=1
@@ -114,7 +124,9 @@ target_link_libraries(RiffForge
     PRIVATE
         RiffForgeData
         RiffForgeKits
+        RiffForgeTones
         sfizz::sfizz
+        riffforge_nam
         juce::juce_cryptography
         juce::juce_audio_utils
         juce::juce_audio_processors
@@ -130,12 +142,12 @@ option(RIFFFORGE_TESTS "Build the headless engine test program" OFF)
 if(RIFFFORGE_TESTS)
     juce_add_console_app(RiffForgeTests PRODUCT_NAME "RiffForgeTests")
     juce_generate_juce_header(RiffForgeTests)
-    target_sources(RiffForgeTests PRIVATE Tests/Tests.cpp Source/Project.cpp Source/Drums.cpp Source/AmpRack.cpp Source/Engine.cpp Source/Updater.cpp Source/Ambient.cpp Source/AmbientSky.cpp Source/PluginScanner.cpp Source/SampleKit.cpp Source/SfzKit.cpp Source/KitLibrary.cpp)
+    target_sources(RiffForgeTests PRIVATE Tests/Tests.cpp Source/Project.cpp Source/Drums.cpp Source/AmpRack.cpp Source/Engine.cpp Source/Updater.cpp Source/Ambient.cpp Source/AmbientSky.cpp Source/PluginScanner.cpp Source/SampleKit.cpp Source/SfzKit.cpp Source/KitLibrary.cpp Source/NamAmp.cpp Source/ToneLibrary.cpp Source/Tone3000.cpp Source/Http.cpp)
     riffforge_add_codecs(RiffForgeTests)
     target_include_directories(RiffForgeTests PRIVATE Source)
     target_compile_definitions(RiffForgeTests PRIVATE JUCE_USE_MP3AUDIOFORMAT=1 JUCE_USE_WINDOWS_MEDIA_FORMAT=1 JUCE_MODAL_LOOPS_PERMITTED=1 DONT_SET_USING_JUCE_NAMESPACE=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_PLUGINHOST_VST3=1 JUCE_PLUGINHOST_LV2=0
         JUCE_USE_FLAC=1 JUCE_USE_OGGVORBIS=1)
-    target_link_libraries(RiffForgeTests PRIVATE RiffForgeKits sfizz::sfizz juce::juce_cryptography juce::juce_audio_utils juce::juce_audio_processors juce::juce_audio_formats juce::juce_dsp
+    target_link_libraries(RiffForgeTests PRIVATE RiffForgeKits RiffForgeTones sfizz::sfizz riffforge_nam juce::juce_cryptography juce::juce_audio_utils juce::juce_audio_processors juce::juce_audio_formats juce::juce_dsp
         PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
 
     # A tiny real VST3 so the tests can prove plugin hosting end to end
@@ -159,4 +171,5 @@ if(RIFFFORGE_TESTS)
     # the real app, to check it works as the plugin-scanner process
     target_compile_definitions(RiffForgeTests PRIVATE RF_APP_BINARY="$<TARGET_FILE:RiffForge>")
     target_compile_definitions(RiffForgeTests PRIVATE RF_TEST_DRUM_VST3="${CMAKE_BINARY_DIR}/RFTestDrum_artefacts/$<CONFIG>/VST3/RF Test Drum.vst3")
+    target_compile_definitions(RiffForgeTests PRIVATE RF_NAM_EXAMPLES="${RIFFFORGE_NAM_EXAMPLES}")
 endif()

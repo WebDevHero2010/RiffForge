@@ -11,6 +11,7 @@
 #include "Ambient.h"
 #include "KitLibrary.h"
 #include "StartScreen.h"
+#include "ToneLibrary.h"
 
 // Guitar-shaped monitor button for the bottom strip.
 class MonitorButton : public juce::Button
@@ -175,11 +176,16 @@ private:
     juce::Component::SafePointer<juce::DialogWindow> startWindow, tapWindow, updateWindow;
     void showUpdateWindow (const Update::Release* found);
 public:
+    void showToneBrowser (const juce::String& tab);
+    void tone3000Returned();                       // a riffforge://tone3000 link came back from the browser
+    std::unique_ptr<juce::Component> toneBrowserForTesting();
+    void useTone (const ToneInfo&, const juce::String& slot);   // "amp" or "cab", in the riff that's showing
     void showKitManager();
     void chooseDrumPlugin();
     std::unique_ptr<juce::Component> kitManagerForTesting();
 private:
-    juce::Component::SafePointer<juce::DialogWindow> kitWindow;
+    juce::Component::SafePointer<juce::DialogWindow> kitWindow, toneWindow;
+    void warnAboutMissingTones();
     // Watches kit downloads: a toast when one finishes, and the engine reloads when the song's kit arrives.
     struct KitWatcher : juce::ChangeListener
     {

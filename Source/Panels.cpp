@@ -5,6 +5,7 @@
 #include "Panels.h"
 #include "KitLibrary.h"
 #include "Drums.h"
+#include "ToneLibrary.h"
 
 static void styleHeading (juce::Label& l, const juce::String& t)
 {
@@ -51,11 +52,12 @@ struct Unit : juce::Component
         led.onClick = [this, onToggle] { onToggle (led.getToggleState()); repaint(); };
         addAndMakeVisible (led);
     }
-    void add (juce::Component* c, bool isCombo = false) { kids.add (c); combos.push_back (isCombo); addAndMakeVisible (c); }
+    // isCombo: a drop-down (116 wide, or comboWidth)
+    void add (juce::Component* c, bool isCombo = false, int comboWidth = 116) { kids.add (c); combos.push_back (isCombo ? comboWidth : 0); addAndMakeVisible (c); }
     int preferredWidth() const
     {
         int w = 22;
-        for (size_t i = 0; i < combos.size(); ++i) w += combos[i] ? 124 : 56;
+        for (size_t i = 0; i < combos.size(); ++i) w += combos[i] > 0 ? combos[i] + 8 : 56;
         return juce::jmax (118, w);
     }
     void paint (juce::Graphics& g) override
@@ -100,12 +102,12 @@ struct Unit : juce::Component
         int x = 14;
         for (int i = 0; i < kids.size(); ++i)
         {
-            if (combos[(size_t) i]) { kids[i]->setBounds (x, 46, 116, 24); x += 124; }
+            if (combos[(size_t) i] > 0) { kids[i]->setBounds (x, 46, combos[(size_t) i], 24); x += combos[(size_t) i] + 8; }
             else { kids[i]->setBounds (x, 30, 56, 90); x += 56; }
         }
     }
     juce::String title; bool amp; LedToggle led;
-    juce::OwnedArray<juce::Component> kids; std::vector<bool> combos;
+    juce::OwnedArray<juce::Component> kids; std::vector<int> combos;
 };
 
 juce::var loadUserPresets (juce::ApplicationProperties& p)
@@ -115,9 +117,42 @@ juce::var loadUserPresets (juce::ApplicationProperties& p)
 }
 }
 
+AmpPanel::~AmpPanel() { ToneLibrary::get().removeChangeListener (this); }
+
+void AmpPanel::changeListenerCallback (juce::ChangeBroadcaster*) { rebuild(); }
+
+void AmpPanel::addToneFile (bool cab)
+{
+    chooser = std::make_unique<juce::FileChooser> (cab ? "Add a cab impulse response (.wav)" : "Add a NAM capture (.nam)",
+                                                   juce::File::getSpecialLocation (juce::File::userHomeDirectory), cab ? "*.wav;*.aif;*.aiff;*.flac" : "*.nam");
+    juce::Component::SafePointer<AmpPanel> safe (this);
+    chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [safe, cab] (const juce::FileChooser& fc)
+    {
+        if (safe == nullptr || fc.getResult() == juce::File()) return;
+        juce::String err;
+        const auto id = ToneLibrary::get().importFile (fc.getResult(), err);
+        if (id.isEmpty()) { juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Couldn't add " + fc.getResult().getFileName(), err); return; }
+        const auto info = ToneLibrary::get().find (id);
+        if (! info) return;
+        if ((info->type == "ir") != cab) { safe->st.say ("Added " + info->name + " to your tones"); return; }
+        auto& R = safe->st.riff().rack;
+        if (cab) { R.cab.on = true; R.cab.source = "ir"; R.cab.ir = id; R.cab.irName = info->name; }
+        else { R.amp.on = true; R.amp.source = "nam"; R.amp.nam = id; R.amp.namName = info->name; }
+        safe->st.engine.rackChanged();
+        safe->st.changed (R_AMP, false);
+        safe->st.say ("Now playing through " + info->name);
+    });
+}
+
 AmpPanel::AmpPanel (AppState& s) : st (s)
 {
-    for (auto* c : std::initializer_list<juce::Component*> { &presets, &savePresetBtn, &reloadBtn, &storeA, &loadA, &storeB, &loadB, &toAll, &view }) addAndMakeVisible (c);
+    for (auto* c : std::initializer_list<juce::Component*> { &presets, &savePresetBtn, &reloadBtn, &storeA, &loadA, &storeB, &loadB, &toAll, &browseBtn, &myTonesBtn, &view }) addAndMakeVisible (c);
+    browseBtn.getProperties().set ("bold", true);
+    browseBtn.setTooltip ("Find NAM and NAM2 amp captures and cab IRs on TONE3000, by genre");
+    browseBtn.onClick = [this] { if (onBrowseTones) onBrowseTones ("t3k-trending"); };
+    myTonesBtn.setTooltip ("Your captures and IRs: add your own .nam and .wav files");
+    myTonesBtn.onClick = [this] { if (onBrowseTones) onBrowseTones ("my-all"); };
+    ToneLibrary::get().addChangeListener (this);
     toAll.setTooltip ("Give every riff this riff's tone");
     toAll.onClick = [this]
     {
@@ -227,31 +262,83 @@ void AmpPanel::rebuild()
     unit ("Gate", R.gate.on)->add (knob ("Thresh", R.gate.threshold, -90, -20, 1, -58, dB));
     unit ("Comp", R.comp.on)->add (knob ("Squeeze", R.comp.amount, 0, 10, 0.1, 4));
 
+    // ---- amp: a classic model or a NAM capture from the tone library
+    const auto namTone = R.amp.source == "nam" ? ToneLibrary::get().find (R.amp.nam) : std::optional<ToneInfo>();
+    const bool namMissing = R.amp.source == "nam" && ! namTone;
     juce::String modelLabel = "Crunch";
     for (auto& m : ampModels()) if (R.amp.model == m.id) modelLabel = m.label;
-    auto* amp = unit ("Amp  /  " + modelLabel, R.amp.on, true);
+    juce::String ampTitle = "Amp  /  " + modelLabel;
+    if (namTone) ampTitle = "Amp  /  " + juce::String (namTone->arch == "A2" ? "NAM2" : "NAM") + (namTone->creator.isNotEmpty() ? "  by " + namTone->creator : juce::String());
+    if (namMissing) ampTitle = "Amp  /  capture missing: playing " + modelLabel;
+    auto* amp = unit (ampTitle, R.amp.on, true);
     auto* model = new juce::ComboBox();
     model->getProperties().set ("lcd", true);
+    model->setTooltip (namMissing ? "\"" + R.amp.namName + "\" isn't in your tones on this computer. Add it (or get it from TONE3000) to hear it."
+                                  : "Pick a classic amp, or a NAM / NAM2 capture from your tones");
+    const auto namList = ToneLibrary::get().list ("nam");
+    model->addSectionHeading ("Classic amps");
     int mi = 1;
-    for (auto& m : ampModels()) { model->addItem (m.label, mi); if (R.amp.model == m.id) model->setSelectedId (mi, juce::dontSendNotification); ++mi; }
-    model->onChange = [this, model, push]
+    for (auto& m : ampModels()) { model->addItem (m.label, mi); if (R.amp.source != "nam" && R.amp.model == m.id) model->setSelectedId (mi, juce::dontSendNotification); ++mi; }
+    model->addSectionHeading ("NAM captures");
+    if (namMissing) { model->addItem ((R.amp.namName.isNotEmpty() ? R.amp.namName : juce::String ("Capture")) + " (missing)", 50); model->setSelectedId (50, juce::dontSendNotification); }
+    for (int i = 0; i < (int) namList.size(); ++i)
     {
-        st.riff().rack.amp.model = ampModels()[(size_t) model->getSelectedId() - 1].id;
-        push();
+        model->addItem (namList[(size_t) i].name + (namList[(size_t) i].arch == "A2" ? "  [NAM2]" : ""), 100 + i);
+        if (namTone && namTone->id == namList[(size_t) i].id) model->setSelectedId (100 + i, juce::dontSendNotification);
+    }
+    model->addSeparator();
+    model->addItem ("Add a .nam file...", 900);
+    model->addItem ("Browse TONE3000...", 901);
+    model->onChange = [this, model, push, namList]
+    {
+        const int id = model->getSelectedId();
+        auto& A = st.riff().rack.amp;
+        if (id >= 1 && id <= (int) ampModels().size()) { A.source = "classic"; A.model = ampModels()[(size_t) id - 1].id; }
+        else if (id >= 100 && id < 100 + (int) namList.size()) { const auto& t = namList[(size_t) id - 100]; A.source = "nam"; A.nam = t.id; A.namName = t.name; A.on = true; }
+        else if (id == 900) { addToneFile (false); }
+        else if (id == 901) { if (onBrowseTones) onBrowseTones ("t3k-trending"); }
+        if (id < 900 && id != 50) push();
         juce::MessageManager::callAsync ([sp = juce::Component::SafePointer<AmpPanel> (this)] { if (sp) sp->rebuild(); });
     };
-    amp->add (model, true);
+    amp->add (model, true, 190);
     for (auto [n, ref, def] : { std::tuple<const char*, float*, double> { "Gain", &R.amp.gain, 5 }, { "Bass", &R.amp.bass, 5 }, { "Mid", &R.amp.mid, 5 },
                                  { "Treble", &R.amp.treble, 5 }, { "Presence", &R.amp.presence, 5 }, { "Master", &R.amp.volume, 6 } })
         amp->add (knob (n, *ref, 0, 10, 0.1, def, {}, Knob::black));
 
-    auto* cab = unit ("Cab", R.cab.on);
+    // ---- cab: a classic voicing or an impulse response
+    const auto irTone = R.cab.source == "ir" ? ToneLibrary::get().find (R.cab.ir) : std::optional<ToneInfo>();
+    const bool irMissing = R.cab.source == "ir" && ! irTone;
+    auto* cab = unit (irMissing ? juce::String ("Cab  /  IR missing") : irTone ? juce::String ("Cab  /  IR") : juce::String ("Cab"), R.cab.on);
     auto* cabSel = new juce::ComboBox();
     cabSel->getProperties().set ("lcd", true);
+    cabSel->setTooltip (irMissing ? "\"" + R.cab.irName + "\" isn't in your tones on this computer, so the classic 4x12 plays instead."
+                                  : "Pick a classic cab, or a cab impulse response (IR) from your tones");
+    const auto irList = ToneLibrary::get().list ("ir");
+    cabSel->addSectionHeading ("Classic cabs");
     int ci = 1;
-    for (auto& c : cabTypes()) { cabSel->addItem (c.label, ci); if (R.cab.type == c.id) cabSel->setSelectedId (ci, juce::dontSendNotification); ++ci; }
-    cabSel->onChange = [this, cabSel, push] { st.riff().rack.cab.type = cabTypes()[(size_t) cabSel->getSelectedId() - 1].id; push(); };
-    cab->add (cabSel, true);
+    for (auto& c : cabTypes()) { cabSel->addItem (c.label, ci); if (R.cab.source != "ir" && R.cab.type == c.id) cabSel->setSelectedId (ci, juce::dontSendNotification); ++ci; }
+    cabSel->addSectionHeading ("Impulse responses");
+    if (irMissing) { cabSel->addItem ((R.cab.irName.isNotEmpty() ? R.cab.irName : juce::String ("IR")) + " (missing)", 50); cabSel->setSelectedId (50, juce::dontSendNotification); }
+    for (int i = 0; i < (int) irList.size(); ++i)
+    {
+        cabSel->addItem (irList[(size_t) i].name, 100 + i);
+        if (irTone && irTone->id == irList[(size_t) i].id) cabSel->setSelectedId (100 + i, juce::dontSendNotification);
+    }
+    cabSel->addSeparator();
+    cabSel->addItem ("Add a .wav IR...", 900);
+    cabSel->addItem ("Browse TONE3000...", 901);
+    cabSel->onChange = [this, cabSel, push, irList]
+    {
+        const int id = cabSel->getSelectedId();
+        auto& C = st.riff().rack.cab;
+        if (id >= 1 && id <= (int) cabTypes().size()) { C.source = "classic"; C.type = cabTypes()[(size_t) id - 1].id; }
+        else if (id >= 100 && id < 100 + (int) irList.size()) { const auto& t = irList[(size_t) id - 100]; C.source = "ir"; C.ir = t.id; C.irName = t.name; C.on = true; }
+        else if (id == 900) addToneFile (true);
+        else if (id == 901) { if (onBrowseTones) onBrowseTones ("t3k-trending"); }
+        if (id < 900 && id != 50) push();
+        juce::MessageManager::callAsync ([sp = juce::Component::SafePointer<AmpPanel> (this)] { if (sp) sp->rebuild(); });
+    };
+    cab->add (cabSel, true, 170);
 
     auto* ch = unit ("Chorus", R.chorus.on);
     ch->add (knob ("Rate", R.chorus.rate, 0, 10, 0.1, 3)); ch->add (knob ("Depth", R.chorus.depth, 0, 10, 0.1, 4)); ch->add (knob ("Mix", R.chorus.mix, 0, 10, 0.1, 4));
@@ -279,7 +366,7 @@ void AmpPanel::rebuild()
 
 void AmpPanel::paint (juce::Graphics& g)
 {
-    paintPresetColumn (g, colTex, getLocalBounds().removeFromLeft (150), "EFFECTS PRESETS");
+    paintPresetColumn (g, colTex, getLocalBounds().removeFromLeft (150), "AMP RACK PRESETS");
 }
 
 void AmpPanel::resized()
@@ -297,6 +384,9 @@ void AmpPanel::resized()
     storeB.setBounds (bb.removeFromLeft (bb.getWidth() / 2 - 3)); bb.removeFromLeft (6); loadB.setBounds (bb);
     col.removeFromTop (16);
     toAll.setBounds (col.removeFromTop (24));
+    col.removeFromTop (22);
+    browseBtn.setBounds (col.removeFromTop (28)); col.removeFromTop (6);
+    myTonesBtn.setBounds (col.removeFromTop (24));
 
     view.setBounds (r.reduced (12, 10));
     const int avail = view.getWidth() - view.getScrollBarThickness() - 4;

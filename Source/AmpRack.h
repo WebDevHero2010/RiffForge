@@ -5,6 +5,7 @@
 #pragma once
 #include <JuceHeader.h>
 #include "DSP.h"
+#include "NamAmp.h"
 
 // Settings for the built-in guitar rack. Knob values are 0..10 unless noted.
 struct RackSettings
@@ -12,8 +13,13 @@ struct RackSettings
     // Every effect starts OFF so plugin users hear their plugins untouched; knob settings are kept.
     struct { bool on = false; float threshold = -58; } gate;
     struct { bool on = false; float amount = 4; } comp;
-    struct { bool on = false; juce::String model = "crunch"; float gain = 5, bass = 5, mid = 5, treble = 6, presence = 5, volume = 6; } amp;
-    struct { bool on = false; juce::String type = "4x12"; } cab;
+    // The amp is either one of the built-in "classic" models or a NAM capture from the tone library
+    // (nam = its id, namName = its name, so a song can say what's missing on another computer).
+    // With a capture, GAIN drives its input, the EQ knobs shape its output and VOLUME sets the level.
+    struct { bool on = false; juce::String source = "classic", model = "crunch", nam, namName;
+             float gain = 5, bass = 5, mid = 5, treble = 6, presence = 5, volume = 6; } amp;
+    // The cab is a built-in "classic" voicing or an impulse response ("ir") from the tone library.
+    struct { bool on = false; juce::String source = "classic", type = "4x12", ir, irName; } cab;
     struct { bool on = false; float rate = 3, depth = 4, mix = 4; } chorus;
     struct { bool on = false; float time = 380, feedback = 3, mix = 3; juce::String sync = "off"; } delay;
     struct { bool on = false; float size = 4, mix = 2; } reverb;
@@ -37,10 +43,21 @@ public:
     RackSettings getSettings() const;
     void setTempo (double bpm) { tempo.store (bpm); dirty.store (true); }
 
+    // ---- NAM captures and impulse responses (message thread)
+    // Loads (in the background) every capture and IR these tones use, and lets go of the rest,
+    // so switching riffs mid-song never waits for a file.
+    void useTones (const std::vector<RackSettings>& tones);
+    enum class ToneState { none, loading, ready, missing, failed };
+    ToneState toneState (const juce::String& toneId, juce::String* message = nullptr) const;
+    // Frees captures the audio thread has stopped using. Call now and then (the engine's timer does).
+    void collectGarbage();
+    // Waits for loading to finish (for tests and offline work). True if everything is ready.
+    bool waitForTones (int timeoutMs);
+
     // AudioProcessor
     const juce::String getName() const override { return "RiffForge Rack"; }
     void prepareToPlay (double sampleRate, int maxBlock) override;
-    void releaseResources() override {}
+    void releaseResources() override { prepared.store (false); }
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
     bool isBusesLayoutSupported (const BusesLayout&) const override { return true; }
     double getTailLengthSeconds() const override { return 3.0; }
@@ -59,6 +76,37 @@ public:
 private:
     void applySettings();   // audio thread: recompute coefficients from `cur`
     float delaySeconds() const;
+
+    struct LoadedTone
+    {
+        juce::String id;
+        std::shared_ptr<NamCapture> nam;
+        std::unique_ptr<juce::dsp::Convolution> ir;
+    };
+    struct ToneTable { int gen = 0; std::vector<std::shared_ptr<LoadedTone>> tones; };
+    void loadTone (const juce::String& id, const juce::String& type);   // background thread
+    void publish();                                                     // toneLock held
+    void resolveTones (const ToneTable*);                               // audio thread
+    int fixedLatency() const;
+    bool isPrepared() const;
+    std::atomic<bool> prepared { false };
+
+    juce::dsp::ConvolutionMessageQueue convQueue;   // declared before anything holding a Convolution
+    mutable juce::CriticalSection toneLock;
+    std::vector<std::shared_ptr<LoadedTone>> loaded;                  // toneLock
+    std::map<juce::String, std::pair<ToneState, juce::String>> states; // toneLock
+    std::shared_ptr<ToneTable> published;                             // toneLock
+    std::vector<std::shared_ptr<ToneTable>> retired;                  // toneLock
+    std::atomic<ToneTable*> live { nullptr };
+    std::atomic<int> audioGen { 0 }, pendingJobs { 0 };
+    int nextGen = 1, maxBlockSize = 512;
+    // audio thread
+    int resolvedGen = -1;
+    juce::String resolvedNam, resolvedIr;
+    NamCapture* curNam = nullptr;
+    juce::dsp::Convolution* curIr = nullptr;
+    float namIn = 1, namOut = 1;
+    std::vector<float> padBuf; int padPos = 0, rackLatency = 0, osLatency = 0;
 
     mutable juce::SpinLock lock;
     RackSettings pending, cur;
@@ -82,6 +130,8 @@ private:
     std::vector<float> dlBuf; int dlPos = 0; juce::SmoothedValue<float> dlTime; float dlFb = 0, dlMix = 0, dlLp = 0, dlLpCoef = 0;
     // reverb
     juce::dsp::Reverb reverb;
+
+    juce::ThreadPool loader { 1 };   // last, so it stops before anything it loads into goes away
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AmpRackProcessor)
 };

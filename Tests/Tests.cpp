@@ -16,6 +16,9 @@
 #include "PluginScanner.h"
 #include "KitLibrary.h"
 #include "SampleKit.h"
+#include "NamAmp.h"
+#include "ToneLibrary.h"
+#include "Tone3000.h"
 
 static int failures = 0;
 #define CHECK(cond, msg) do { if (cond) std::cout << "PASS  " << msg << "\n"; else { std::cout << "FAIL  " << msg << "\n"; ++failures; } } while (0)
@@ -837,8 +840,9 @@ int main (int argc, char** argv)
         CHECK (started, "record starts " + err);
         const int rt = eng.roundTripLatency();
         CHECK (rt >= 250, "round-trip latency includes driver latency (" + juce::String (rt) + " samples)");
-        // The player "hears" beat 2 (sample 24000 of the riff) and plays a click that arrives rt samples later at the input.
-        const juce::int64 hitAt = 24000 + rt;
+        // The player "hears" beat 2 (sample 24000 of the riff) and plays a click that reaches the input the
+        // driver's latency later; the rack then adds its own (fixed) delay, which RiffForge also takes off.
+        const juce::int64 hitAt = 24000 + dev.getInputLatencyInSamples() + dev.getOutputLatencyInSamples();
         juce::AudioBuffer<float> inBuf (2, 256), outBuf (2, 256);
         juce::int64 clock = 0;
         for (int blk = 0; blk < 2000 && recTrack < 0; ++blk)
@@ -1459,6 +1463,231 @@ int main (int argc, char** argv)
         }
         else std::cout << "SKIP  update: live GitHub check (" << liveErr << ")\n";
         tmp.deleteRecursively();
+    }
+
+
+    // ---- 1.9.0: the Amp Rack plays NAM captures and IRs; tone library; TONE3000
+    {
+        auto tmp = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("rf-tones-" + juce::String (juce::Random::getSystemRandom().nextInt (1 << 30)));
+        auto& lib = ToneLibrary::get();
+        lib.setRoot (tmp);
+        auto ex = lib.list ("nam");
+        CHECK (ex.size() == 1 && ex[0].source == "example" && ex[0].license == "MIT", "tones: the example NAM capture is installed on first run");
+        lib.setRoot (tmp);
+        CHECK (lib.list().size() == 1, "tones: reopening the library doesn't add the example twice");
+        const auto exId = ex.empty() ? juce::String() : ex[0].id;
+
+        const juce::File examples (RF_NAM_EXAMPLES);
+        juce::String err;
+        const auto a1Id = lib.importFile (examples.getChildFile ("wavenet_a1_standard.nam"), err);
+        const auto a1Again = lib.importFile (examples.getChildFile ("wavenet_a1_standard.nam"), err);
+        CHECK (a1Id.isNotEmpty() && a1Id == a1Again && lib.list ("nam").size() == 2, "tones: importing your own capture (twice keeps one copy) " + err);
+
+        // a cab IR: a short decaying, low-passed burst at 44.1 kHz
+        auto irFile = tmp.getSiblingFile (tmp.getFileName() + "-cab.wav");
+        {
+            juce::AudioBuffer<float> ir (1, 2048);
+            float lp = 0; juce::Random rnd (7);
+            for (int i = 0; i < ir.getNumSamples(); ++i)
+            {
+                const float noise = i == 0 ? 1.0f : (rnd.nextFloat() * 2 - 1) * std::exp (-i / 180.0f);
+                lp += 0.25f * (noise - lp);
+                ir.setSample (0, i, lp);
+            }
+            juce::WavAudioFormat wav;
+            std::unique_ptr<juce::OutputStream> os (irFile.createOutputStream());
+            if (auto w = std::unique_ptr<juce::AudioFormatWriter> (wav.createWriterFor (os.get(), 44100, 1, 24, {}, 0))) { os.release(); w->writeFromAudioSampleBuffer (ir, 0, ir.getNumSamples()); }
+        }
+        const auto irId = lib.importFile (irFile, err);
+        CHECK (irId.isNotEmpty() && lib.find (irId) && lib.find (irId)->type == "ir", "tones: importing an impulse response " + err);
+        juce::String badErr;
+        CHECK (lib.importFile (tmp.getSiblingFile ("nope.txt"), badErr).isEmpty() && badErr.isNotEmpty(), "tones: other files are refused with a reason");
+
+        // the captures themselves, at the capture's own rate and resampled
+        auto sine = [] (float* d, int n, juce::int64 start, double rate) { for (int i = 0; i < n; ++i) d[i] = 0.2f * (float) std::sin (2 * juce::MathConstants<double>::pi * 110.0 * (double) (start + i) / rate); };
+        for (auto id : { exId, a1Id })
+            for (double rate : { 48000.0, 44100.0 })
+            {
+                juce::String e;
+                auto cap = NamCapture::load (lib.fileFor (id), e);
+                if (cap == nullptr) { CHECK (false, "nam: load " + lib.fileFor (id).getFileName() + " " + e); continue; }
+                cap->prepare (rate, 256);
+                const int total = (int) rate * 2;
+                std::vector<float> out ((size_t) total);
+                juce::Random rnd (3);
+                for (int pos = 0; pos < total;)
+                {
+                    const int n = juce::jmin (total - pos, 1 + rnd.nextInt (256));   // odd block sizes too
+                    sine (out.data() + pos, n, pos, rate);
+                    cap->process (out.data() + pos, n);
+                    pos += n;
+                }
+                bool finite = true; double sum = 0; int crossings = 0;
+                const int from = (int) rate / 2;
+                for (int i = from; i < total; ++i)
+                {
+                    finite = finite && std::isfinite (out[(size_t) i]);
+                    sum += out[(size_t) i] * out[(size_t) i];
+                    if (i > from && (out[(size_t) i - 1] < 0) != (out[(size_t) i] < 0)) ++crossings;
+                }
+                const double rms = std::sqrt (sum / (total - from));
+                const double hz = crossings / 2.0 / ((total - from) / rate);
+                CHECK (finite && rms > 0.005 && rms < 4.0 && std::abs (hz - 110.0) < 12.0,
+                       "nam: " + cap->architecture() + " capture plays at " + juce::String (rate / 1000.0, 1) + " kHz (rms " + juce::String (rms, 3)
+                       + ", " + juce::String (hz, 1) + " Hz, latency " + juce::String (cap->latencySamples()) + ")");
+            }
+        {
+            juce::String e;
+            auto a2 = NamCapture::load (lib.fileFor (exId), e);
+            CHECK (a2 != nullptr && a2->architecture() == "A2" && std::abs (juce::Decibels::gainToDecibels (a2->levelGain()) - (-18.0f + 26.38f)) < 0.1f,
+                   "nam: the example is an A2 (NAM2) capture and its loudness is evened out");
+            auto broken = tmp.getSiblingFile (tmp.getFileName() + "-broken.nam"); broken.replaceWithText ("{\"version\": \"0.5.0\", \"architecture\": \"Nope\"}");
+            juce::String be;
+            CHECK (NamCapture::load (broken, be) == nullptr && be.isNotEmpty(), "nam: a broken capture is refused, not crashed on (" + be + ")");
+            broken.deleteFile();
+        }
+
+        // the Amp Rack: capture + IR, at 44.1 kHz (resampled to the captures' 48 kHz)
+        {
+            AmpRackProcessor rack;
+            rack.prepareToPlay (44100, 256);
+            RackSettings s;
+            s.amp.on = true; s.amp.source = "nam"; s.amp.nam = exId; s.amp.namName = "NAM Example (A2)";
+            s.cab.on = true; s.cab.source = "ir"; s.cab.ir = irId; s.cab.irName = "cab";
+            rack.setSettings (s);
+            rack.useTones ({ s });
+            CHECK (rack.waitForTones (30000) && rack.toneState (exId) == AmpRackProcessor::ToneState::ready && rack.toneState (irId) == AmpRackProcessor::ToneState::ready,
+                   "rack: capture and IR load in the background");
+            CHECK (rack.getLatencySamples() == juce::jmax (rack.getLatencySamples(), NamCapture::resampleLatency (44100, 48000)) && rack.getLatencySamples() > 0,
+                   "rack: reports one fixed latency (" + juce::String (rack.getLatencySamples()) + " samples)");
+            auto run = [&] (AmpRackProcessor& r, double rate, float& rmsOut)
+            {
+                juce::AudioBuffer<float> b (2, 256); juce::MidiBuffer midi;
+                double sum = 0; int count = 0; bool finite = true;
+                for (int blk = 0; blk < (int) (rate * 1.5) / 256; ++blk)
+                {
+                    sine (b.getWritePointer (0), 256, (juce::int64) blk * 256, rate);
+                    b.copyFrom (1, 0, b, 0, 0, 256);
+                    r.processBlock (b, midi);
+                    if (blk > 60) for (int i = 0; i < 256; ++i) { const float x = b.getSample (0, i); finite = finite && std::isfinite (x); sum += x * x; ++count; }
+                    if (blk % 20 == 0) r.collectGarbage();
+                }
+                rmsOut = (float) std::sqrt (sum / juce::jmax (1, count));
+                return finite;
+            };
+            float rmsNam = 0;
+            CHECK (run (rack, 44100, rmsNam) && rmsNam > 0.01f && rmsNam < 0.95f, "rack: NAM capture into an IR cab sounds (rms " + juce::String (rmsNam, 3) + ")");
+
+            // switching to the A1 capture on the audio thread (as riffs change mid-song)
+            auto s2 = s; s2.amp.nam = a1Id;
+            rack.useTones ({ s, s2 });
+            rack.waitForTones (30000);
+            rack.setSettings (s2);
+            float rmsA1 = 0;
+            CHECK (run (rack, 44100, rmsA1) && rmsA1 > 0.005f, "rack: switches to another capture without reloading (rms " + juce::String (rmsA1, 3) + ")");
+
+            // a capture that isn't on this computer: plays the classic amp instead, and says why
+            auto s3 = s; s3.amp.nam = "t0123456789abcdef"; s3.amp.namName = "Somebody's Plexi";
+            rack.useTones ({ s3 });
+            rack.waitForTones (5000);
+            juce::String why;
+            const auto st = rack.toneState (s3.amp.nam, &why);
+            rack.setSettings (s3);
+            float rmsMissing = 0;
+            CHECK (st == AmpRackProcessor::ToneState::missing && why.isNotEmpty() && run (rack, 44100, rmsMissing) && rmsMissing > 0.01f,
+                   "rack: a missing capture falls back to the classic amp (" + why + ")");
+            rack.useTones ({});
+            rack.collectGarbage();
+        }
+        // every path through the amp has the same latency, so recordings line up whatever the tone
+        {
+            auto impulseDelay = [&] (const RackSettings& s)
+            {
+                AmpRackProcessor r; r.prepareToPlay (44100, 128);
+                r.setSettings (s); r.useTones ({ s }); r.waitForTones (30000);
+                juce::AudioBuffer<float> b (2, 128); juce::MidiBuffer midi;
+                // settle, then a click
+                for (int k = 0; k < 40; ++k) { b.clear(); r.processBlock (b, midi); }
+                int at = -1; float best = 0;
+                for (int k = 0; k < 16; ++k)
+                {
+                    b.clear(); if (k == 0) { b.setSample (0, 0, 0.5f); b.setSample (1, 0, 0.5f); }
+                    r.processBlock (b, midi);
+                    for (int i = 0; i < 128; ++i) if (std::abs (b.getSample (0, i)) > best) { best = std::abs (b.getSample (0, i)); at = k * 128 + i; }
+                }
+                return std::pair<int, int> (at, r.getLatencySamples());
+            };
+            RackSettings di;   // everything off
+            const auto [diAt, lat] = impulseDelay (di);
+            CHECK (diAt == lat, "rack: with the amp off the dry signal is delayed by exactly the reported latency (" + juce::String (diAt) + " / " + juce::String (lat) + ")");
+        }
+
+        // songs remember which capture and IR (and their names, for a computer without them)
+        {
+            RackSettings s; s.amp.source = "nam"; s.amp.nam = exId; s.amp.namName = "NAM Example (A2)"; s.cab.source = "ir"; s.cab.ir = irId; s.cab.irName = "cab";
+            auto back = RackSettings::fromVar (juce::JSON::parse (juce::JSON::toString (s.toVar())));
+            CHECK (back.amp.source == "nam" && back.amp.nam == exId && back.amp.namName == "NAM Example (A2)" && back.cab.source == "ir" && back.cab.ir == irId,
+                   "rack: NAM and IR choices are saved with the song");
+            auto old = RackSettings::fromVar (juce::JSON::parse ("{\"amp\":{\"on\":true,\"model\":\"lead\"},\"cab\":{\"on\":true,\"type\":\"2x12\"}}"));
+            CHECK (old.amp.source == "classic" && old.amp.model == "lead" && old.cab.source == "classic" && old.cab.type == "2x12", "rack: songs from before 1.9.0 keep their classic amp and cab");
+        }
+        juce::String rmErr;
+        CHECK (lib.remove (a1Id, rmErr) && ! lib.find (a1Id) && lib.list ("nam").size() == 1, "tones: removing a capture");
+        lib.setRoot (tmp);
+        CHECK (lib.list().size() == 2 && lib.find (irId) && lib.find (irId)->name.isNotEmpty(), "tones: the library index survives a restart");
+
+        // ---- TONE3000 (no network: canned answers in the documented shapes)
+        {
+            // RFC 7636 appendix B
+            CHECK (T3k::challengeFor ("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk") == "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", "t3k: PKCE S256 challenge matches the RFC");
+            const auto v = T3k::makeVerifier();
+            bool unreserved = v.length() == 64 && v.containsOnly ("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~");
+            CHECK (unreserved && T3k::makeVerifier() != v, "t3k: verifiers are 64 random unreserved characters");
+            const auto url = T3k::authorizeUrl ("abc", "xyz").toString (true);
+            CHECK (url.startsWith ("https://www.tone3000.com/api/v1/oauth/authorize?") && url.contains ("client_id=t3k_pub_") && url.contains ("redirect_uri=riffforge%3A%2F%2Ftone3000")
+                   && url.contains ("code_challenge_method=S256") && url.contains ("response_type=code") && url.contains ("state=xyz") && ! url.contains ("t3k_cs_"),
+                   "t3k: sign-in link (publishable key only)");
+            auto r = T3k::parseRedirect ("riffforge://tone3000?code=c0de&state=xyz&tone_id=42");
+            CHECK (r && r->ok() && r->code == "c0de" && r->state == "xyz" && r->toneId == "42", "t3k: reads TONE3000's redirect");
+            auto c = T3k::parseRedirect ("riffforge://tone3000?canceled=true&state=xyz");
+            auto e = T3k::parseRedirect ("riffforge://tone3000?error=access_denied&state=xyz");
+            CHECK (c && c->canceled && ! c->ok() && e && e->error == "access_denied" && ! T3k::parseRedirect ("https://example.com/?code=1"), "t3k: cancel, errors and other links");
+
+            const auto page = T3k::parsePage (juce::JSON::parse (R"({"data":[{"id":101,"title":"Plexi Crunch","gear":"amp-cab","format":"nam","license":"cc-by",
+                "images":["https://img/1.jpg"],"tags":[{"id":1,"name":"Rock"},{"id":2,"name":"Classic Rock"}],"makes":[{"id":3,"name":"Marshall"}],
+                "downloads_count":1234,"favorites_count":56,"user":{"id":9,"username":"amp_guy","display_name":null,"is_verified":false,"avatar_url":"https://img/a.png"},
+                "url":"https://www.tone3000.com/tones/plexi-crunch-101"}],"page":2,"page_size":24,"total":30,"total_pages":2})"));
+            CHECK (page.tones.size() == 1 && page.page == 2 && page.totalPages == 2 && page.total == 30, "t3k: reads a page of tones");
+            if (! page.tones.empty())
+            {
+                const auto& t = page.tones[0];
+                CHECK (t.id == "101" && t.title == "Plexi Crunch" && t.image == "https://img/1.jpg" && t.tags.contains ("Classic Rock") && t.makes[0] == "Marshall"
+                       && t.downloads == 1234 && t.user.credit() == "amp_guy" && T3k::gearLabel (t.gear) == "Full Rig" && T3k::licenseLabel (t.license) == "CC BY 4.0",
+                       "t3k: tone details, creator credit (username when there's no display name), gear and licence");
+                const auto models = T3k::parseModels (juce::JSON::parse (R"({"data":[
+                    {"id":1,"name":"Lite","size":"lite","model_url":"https://m/1.nam","architecture_version":"2","tone_id":101},
+                    {"id":2,"name":"Standard","size":"standard","model_url":"https://m/2.nam","architecture_version":"1","tone_id":101},
+                    {"id":3,"name":"Standard","size":"standard","model_url":"https://m/3.nam","architecture_version":"2","tone_id":101}],"page":1,"total_pages":1})"));
+                const auto pick = T3k::pickModel (models);
+                const auto pickA1 = T3k::pickModel (models, false);
+                CHECK (models.size() == 3 && pick && pick->id == "3" && pickA1 && pickA1->id == "2", "t3k: downloads NAM2 standard first (or NAM when asked)");
+                if (pick)
+                {
+                    const auto info = T3k::toneInfoFor (t, *pick);
+                    CHECK (info.source == "tone3000" && info.creator == "amp_guy" && info.license == "cc-by" && info.arch == "A2" && info.t3kTone == "101"
+                           && info.genres.contains ("rock") && info.url.contains ("tone3000.com") && T3k::fileNameFor (t, *pick).endsWith (".nam"),
+                           "t3k: a download keeps its creator, licence, link and genres");
+                }
+            }
+            const auto toks = T3k::parseTokens (juce::JSON::parse (R"({"access_token":"a","refresh_token":"r","token_type":"bearer","expires_in":3600})"), 1000);
+            CHECK (toks.valid() && toks.refresh == "r" && toks.expiresAt == 1000 + 3600000, "t3k: reads tokens");
+            const auto q = T3k::searchParams ("Hard Rock", "both", 3);
+            CHECK (q["tags"] == "hard-rock" && q["format"] == "nam" && q["page"] == "3" && q["sort"] == "downloads-all-time" && q["architecture"] == "1_2"
+                   && T3k::genres().contains ("Metal") && T3k::genres().contains ("Jazz") && T3k::genres().contains ("Country"), "t3k: genre searches");
+        }
+        ToneLibrary::get().setRoot ({});
+        tmp.deleteRecursively();
+        irFile.deleteFile();
     }
 
     std::cout << (failures ? "\nSOME TESTS FAILED\n" : "\nALL TESTS PASSED\n");
