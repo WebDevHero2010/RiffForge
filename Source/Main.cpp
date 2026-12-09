@@ -301,6 +301,7 @@ public:
         window = nullptr;
         if (engine) engine->shutdown();
         engine = nullptr;
+        T3k::Session::get().shutdown();
         props.closeFiles();
     }
 

@@ -2169,6 +2169,19 @@ int main (int argc, char** argv)
         }
     }
 
+    // 1.9.7: quitting crashed on macOS because the TONE3000 threads were only stopped by exit()
+    {
+        auto& t3k = T3k::Session::get();
+        const auto t0 = juce::Time::getMillisecondCounter();
+        t3k.shutdown();
+        CHECK (juce::Time::getMillisecondCounter() - t0 < 5000, "quit: TONE3000's background threads stop when the app shuts down");
+        bool called = false;
+        t3k.image ("https://example.invalid/x.png", [&] (juce::Image) { called = true; });
+        juce::Thread::sleep (100);
+        CHECK (! called, "quit: nothing new starts after shutdown");
+        t3k.shutdown();   // twice is fine
+    }
+
     std::cout << (failures ? "\nSOME TESTS FAILED\n" : "\nALL TESTS PASSED\n");
     return failures ? 1 : 0;
 }

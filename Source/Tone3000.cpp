@@ -237,6 +237,26 @@ juce::StringPairArray searchParams (const juce::String& genre, const juce::Strin
 Session& Session::get() { static Session s; return s; }
 Session::Session() = default;
 
+bool Session::addJob (std::function<void()> job)
+{
+    if (pool == nullptr) return false;
+    pool->addJob (std::move (job));
+    return true;
+}
+
+void Session::shutdown()
+{
+    codeFlowActive.store (false);
+    if (pool != nullptr)
+    {
+        pool->removeAllJobs (true, 4000);
+        pool = nullptr;   // joins the threads now, not during exit()
+    }
+    const juce::ScopedLock sl (lock);
+    settings = nullptr;   // the app's PropertiesFile is about to go away
+    images.clear();
+}
+
 static juce::int64 nowMs() { return juce::Time::currentTimeMillis(); }
 
 void Session::setSettings (juce::PropertiesFile* s)
@@ -333,7 +353,7 @@ static juce::var post (const juce::String& path, const juce::StringPairArray& fo
 
 void Session::exchange (const juce::StringPairArray& form, std::function<void (juce::String)> done)
 {
-    pool.addJob ([this, form, done]
+    addJob ([this, form, done]
     {
         int status = 0; juce::String err;
         const auto json = post ("/oauth/token", form, status, err);
@@ -367,7 +387,7 @@ void Session::fetchUser()
 void Session::signInWithCode (std::function<void (juce::String, juce::String)> onCode, std::function<void (juce::String)> onDone)
 {
     codeFlowActive.store (true);
-    pool.addJob ([this, onCode, onDone]
+    addJob ([this, onCode, onDone]
     {
         auto finish = [this, onDone] (juce::String err)
         {
@@ -479,7 +499,7 @@ juce::var Session::getJson (const juce::String& path, const juce::StringPairArra
 
 void Session::request (const juce::String& path, const juce::StringPairArray& params, JsonCallback cb)
 {
-    pool.addJob ([this, path, params, cb]
+    addJob ([this, path, params, cb]
     {
         juce::String err; int status = 0;
         auto json = getJson (path, params, err, status);
@@ -489,7 +509,7 @@ void Session::request (const juce::String& path, const juce::StringPairArray& pa
 
 void Session::download (const Tone& tone, std::function<void (juce::String, juce::String)> done, bool preferA2)
 {
-    pool.addJob ([this, tone, done, preferA2]
+    addJob ([this, tone, done, preferA2]
     {
         auto finish = [done] (juce::String id, juce::String err) { juce::MessageManager::callAsync ([done, id, err] { if (done) done (id, err); }); };
         juce::String err; int status = 0;
@@ -523,7 +543,7 @@ void Session::image (const juce::String& url, std::function<void (juce::Image)> 
         auto it = images.find (url);
         if (it != images.end()) { done (it->second); return; }
     }
-    pool.addJob ([this, url, done]
+    addJob ([this, url, done]
     {
         const auto r = Http::send ("GET", url, {}, {}, 20, 8 * 1024 * 1024);
         juce::Image img;

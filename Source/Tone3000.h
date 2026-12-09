@@ -112,6 +112,9 @@ namespace T3k
         // A riffforge://tone3000 link arrived (from the OS). True if it was ours.
         bool handleRedirect (const juce::String& url);
         void signOut();
+        // Called when the app quits: stops the background threads while JUCE (and on macOS the
+        // Objective-C runtime) is still alive. Leaving that to the static's destructor crashed on quit.
+        void shutdown();
 
         using JsonCallback = std::function<void (juce::var json, juce::String error)>;
         // GET /path?params with the user's token (refreshed when it has expired).
@@ -140,6 +143,7 @@ namespace T3k
         juce::String verifier, pendingState, lastErr;
         std::atomic<bool> codeFlowActive { false };
         std::map<juce::String, juce::Image> images;
-        juce::ThreadPool pool { 3 };
+        bool addJob (std::function<void()>);   // false once shut down
+        std::unique_ptr<juce::ThreadPool> pool { std::make_unique<juce::ThreadPool> (3) };
     };
 }
