@@ -47,12 +47,12 @@ const std::vector<std::pair<juce::String, RackSettings>>& factoryPresets()
                         bool dOn, float dTime, float dFb, float dMix, const char* dSync, bool rOn, float rSize, float rMix)
         {
             RackSettings s;
-            s.gate = { gOn, gThr }; s.comp = { cOn, cAmt };
+            s.gate.on = gOn; s.gate.threshold = gThr; s.comp = { cOn, cAmt };
             s.amp.on = aOn; s.amp.model = model; s.amp.gain = gain; s.amp.bass = bass; s.amp.mid = mid; s.amp.treble = treb; s.amp.presence = pres; s.amp.volume = vol;
             s.cab.on = cabOn; s.cab.type = cab;
-            s.chorus = { chOn, chRate, chDepth, chMix };
+            s.chorus.on = chOn; s.chorus.rate = chRate; s.chorus.depth = chDepth; s.chorus.mix = chMix;
             s.delay.on = dOn; s.delay.time = dTime; s.delay.feedback = dFb; s.delay.mix = dMix; s.delay.sync = dSync;
-            s.reverb = { rOn, rSize, rMix };
+            s.reverb.on = rOn; s.reverb.size = rSize; s.reverb.mix = rMix;
             return s;
         };
         v.push_back ({ "Clean Sparkle",  make (false, -65, true, 5,  true, "clean", 3, 5, 4, 7, 6, 6,  true, "2x12", true, 2, 5, 4,  false, 380, 3, 2, "off", true, 5, 3) });
@@ -62,6 +62,13 @@ const std::vector<std::pair<juce::String, RackSettings>>& factoryPresets()
         v.push_back ({ "Soaring Lead",   make (true, -55, true, 3,   true, "lead", 7, 5, 7, 6, 5, 6,   true, "4x12", false, 3, 4, 4, true, 450, 4, 3, "1/8.", true, 6, 3) });
         v.push_back ({ "Ambient Swells", make (false, -65, true, 6,  true, "clean", 4, 4, 5, 6, 5, 6,  true, "2x12", true, 1, 6, 5,  true, 600, 6, 4, "1/4", true, 9, 6) });
         v.push_back ({ "DI (No Amp)",    make (false, -65, false, 4, false, "clean", 3, 5, 5, 5, 5, 6, false, "4x12", false, 3, 4, 4, false, 380, 3, 3, "off", false, 3, 2) });
+        // the newer effect types (1.9.7)
+        auto set = [&v] (const char* name, std::function<void (RackSettings&)> f) { for (auto& p : v) if (p.first == name) f (p.second); };
+        set ("Clean Sparkle",  [] (RackSettings& r) { r.chorus.type = "ensemble"; r.reverb.type = "plate"; });
+        set ("Blues Crunch",   [] (RackSettings& r) { r.reverb.type = "spring"; r.reverb.mix = 3; });
+        set ("Modern Metal",   [] (RackSettings& r) { r.gate.type = "tight"; });
+        set ("Soaring Lead",   [] (RackSettings& r) { r.delay.type = "tape"; r.reverb.type = "hall"; });
+        set ("Ambient Swells", [] (RackSettings& r) { r.chorus.type = "stereo"; r.delay.type = "pingpong"; r.reverb.type = "cloud"; });
         return v;
     }();
     return list;
@@ -72,7 +79,7 @@ juce::var RackSettings::toVar() const
 {
     auto obj = [] { return new juce::DynamicObject(); };
     auto* root = obj();
-    auto* g = obj(); g->setProperty ("on", gate.on); g->setProperty ("threshold", gate.threshold); root->setProperty ("gate", g);
+    auto* g = obj(); g->setProperty ("on", gate.on); g->setProperty ("threshold", gate.threshold); g->setProperty ("type", gate.type); root->setProperty ("gate", g);
     auto* c = obj(); c->setProperty ("on", comp.on); c->setProperty ("amount", comp.amount); root->setProperty ("comp", c);
     auto* a = obj(); a->setProperty ("on", amp.on); a->setProperty ("model", amp.model); a->setProperty ("gain", amp.gain); a->setProperty ("bass", amp.bass);
     a->setProperty ("mid", amp.mid); a->setProperty ("treble", amp.treble); a->setProperty ("presence", amp.presence); a->setProperty ("volume", amp.volume);
@@ -81,9 +88,9 @@ juce::var RackSettings::toVar() const
     auto* cb = obj(); cb->setProperty ("on", cab.on); cb->setProperty ("type", cab.type);
     cb->setProperty ("source", cab.source); if (cab.ir.isNotEmpty()) { cb->setProperty ("ir", cab.ir); cb->setProperty ("irName", cab.irName); }
     root->setProperty ("cab", cb);
-    auto* ch = obj(); ch->setProperty ("on", chorus.on); ch->setProperty ("rate", chorus.rate); ch->setProperty ("depth", chorus.depth); ch->setProperty ("mix", chorus.mix); root->setProperty ("chorus", ch);
-    auto* d = obj(); d->setProperty ("on", delay.on); d->setProperty ("time", delay.time); d->setProperty ("feedback", delay.feedback); d->setProperty ("mix", delay.mix); d->setProperty ("sync", delay.sync); root->setProperty ("delay", d);
-    auto* r = obj(); r->setProperty ("on", reverb.on); r->setProperty ("size", reverb.size); r->setProperty ("mix", reverb.mix); root->setProperty ("reverb", r);
+    auto* ch = obj(); ch->setProperty ("on", chorus.on); ch->setProperty ("rate", chorus.rate); ch->setProperty ("depth", chorus.depth); ch->setProperty ("mix", chorus.mix); ch->setProperty ("type", chorus.type); root->setProperty ("chorus", ch);
+    auto* d = obj(); d->setProperty ("on", delay.on); d->setProperty ("time", delay.time); d->setProperty ("feedback", delay.feedback); d->setProperty ("mix", delay.mix); d->setProperty ("sync", delay.sync); d->setProperty ("type", delay.type); root->setProperty ("delay", d);
+    auto* r = obj(); r->setProperty ("on", reverb.on); r->setProperty ("size", reverb.size); r->setProperty ("mix", reverb.mix); r->setProperty ("type", reverb.type); root->setProperty ("reverb", r);
     return juce::var (root);
 }
 
@@ -108,6 +115,10 @@ RackSettings RackSettings::fromVar (const juce::var& v)
     auto d = v["delay"];  s.delay.on = b (d, "on", s.delay.on); s.delay.time = f (d, "time", s.delay.time); s.delay.feedback = f (d, "feedback", s.delay.feedback);
     s.delay.mix = f (d, "mix", s.delay.mix); s.delay.sync = str (d, "sync", s.delay.sync);
     auto r = v["reverb"]; s.reverb.on = b (r, "on", s.reverb.on); s.reverb.size = f (r, "size", s.reverb.size); s.reverb.mix = f (r, "mix", s.reverb.mix);
+    // types (from 1.9.7); anything unknown plays the classic effect
+    auto type = [&] (const juce::var& o, const std::vector<RackFx::Type>& types) { const auto t = str (o, "type", "classic"); return RackFx::isType (types, t) ? t : juce::String ("classic"); };
+    s.gate.type = type (g, RackFx::gateTypes()); s.chorus.type = type (ch, RackFx::chorusTypes());
+    s.delay.type = type (d, RackFx::delayTypes()); s.reverb.type = type (r, RackFx::reverbTypes());
     return s;
 }
 
@@ -171,6 +182,7 @@ void AmpRackProcessor::prepareToPlay (double sampleRate, int maxBlock)
     juce::dsp::ProcessSpec spec { sr, (juce::uint32) juce::jmax (maxBlock, 16), 2 };
     reverb.prepare (spec);
     reverb.reset();
+    effects.prepare (sr, juce::jmax (maxBlock, 16));
     gAtk = 1.0f - std::exp (-1.0f / (float) (sr * 0.001));
     gRel = 1.0f - std::exp (-1.0f / (float) (sr * 0.08));
     gEnvRel = 1.0f - std::exp (-1.0f / (float) (sr * 0.02));
@@ -270,10 +282,16 @@ void AmpRackProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     const bool classicAmp = s.amp.on && namAmp == nullptr;
 
     // 1. gate + compressor + pre-amp filters (mono)
+    const bool otherGate = s.gate.on && s.gate.type != "classic";
+    if (otherGate)
+    {
+        juce::FloatVectorOperations::copy (m, in, n);
+        if (effects.gate (s, m, n)) in = m;
+    }
     for (int i = 0; i < n; ++i)
     {
         float x = in[i];
-        if (s.gate.on)
+        if (s.gate.on && ! otherGate)
         {
             const float a = std::fabs (x);
             gateEnv += (a > gateEnv ? 1.0f : gEnvRel) * (a - gateEnv);
@@ -350,14 +368,38 @@ void AmpRackProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     if (R) juce::FloatVectorOperations::copy (R, m, n);
     if (! R) return;
 
-    // 5. stereo chorus + delay
+    // 5. stereo chorus + delay (the classic ones here; the other types after)
+    const bool otherChorus = s.chorus.on && s.chorus.type != "classic";
+    const bool classicDelay = s.delay.on && s.delay.type == "classic";
+    const bool otherDelay = s.delay.on && s.delay.type != "classic";
+    if (otherChorus || otherDelay)
+    {
+        // one stage at a time: chorus, then delay (the classic delay line keeps ticking, quietly)
+        if (otherChorus) effects.chorus (s, L, R, n);
+        const int dlLen = (int) dlBuf.size();
+        for (int i = 0; i < n; ++i)
+        {
+            const float dt = dlTime.getNextValue() * (float) sr;
+            float pos = (float) dlPos - dt;
+            while (pos < 0) pos += (float) dlLen;
+            const int i0 = (int) pos; const float fr = pos - (float) i0;
+            const float echo = dlBuf[(size_t) i0] * (1 - fr) + dlBuf[(size_t) ((i0 + 1) % dlLen)] * fr;
+            dlLp += dlLpCoef * (echo - dlLp);
+            dlBuf[(size_t) dlPos] = (classicDelay ? (L[i] + R[i]) * 0.5f : 0.0f) + dlLp * dlFb;
+            dlPos = (dlPos + 1) % dlLen;
+            if (classicDelay) { L[i] += dlLp * dlMix; R[i] += dlLp * dlMix; }
+        }
+        if (otherDelay) effects.delay (s, juce::jmin (2.4f, delaySeconds()), L, R, n);
+    }
+    else
+    {
     const int chLen = (int) chBuf.size(), dlLen = (int) dlBuf.size();
     for (int i = 0; i < n; ++i)
     {
         const float x = L[i];
         float l = x, r = x;
         chBuf[(size_t) chPos] = x;
-        if (s.chorus.on)
+        if (s.chorus.on && s.chorus.type == "classic")
         {
             const float lfo = std::sin (2.0f * pi * (float) lfoPhase);
             lfoPhase += lfoInc; if (lfoPhase >= 1.0) lfoPhase -= 1.0;
@@ -380,15 +422,16 @@ void AmpRackProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         const int i0 = (int) pos; const float fr = pos - (float) i0;
         const float echo = dlBuf[(size_t) i0] * (1 - fr) + dlBuf[(size_t) ((i0 + 1) % dlLen)] * fr;
         dlLp += dlLpCoef * (echo - dlLp);
-        dlBuf[(size_t) dlPos] = (s.delay.on ? (l + r) * 0.5f : 0.0f) + dlLp * dlFb;
+        dlBuf[(size_t) dlPos] = (classicDelay ? (l + r) * 0.5f : 0.0f) + dlLp * dlFb;
         dlPos = (dlPos + 1) % dlLen;
-        if (s.delay.on) { l += dlLp * dlMix; r += dlLp * dlMix; }
+        if (classicDelay) { l += dlLp * dlMix; r += dlLp * dlMix; }
 
         L[i] = l; R[i] = r;
     }
+    }
 
     // 6. reverb
-    if (s.reverb.on)
+    if (s.reverb.on && ! effects.reverb (s, L, R, n))
     {
         juce::dsp::AudioBlock<float> block (buffer);
         auto sub = block.getSubsetChannelBlock (0, 2).getSubBlock (0, (size_t) n);
@@ -507,6 +550,7 @@ void AmpRackProcessor::publish()
 
 void AmpRackProcessor::collectGarbage()
 {
+    effects.messageThreadTick();
     std::vector<std::shared_ptr<ToneTable>> drop;
     {
         const juce::ScopedLock sl (toneLock);

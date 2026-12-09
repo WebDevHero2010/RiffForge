@@ -269,7 +269,30 @@ void AmpPanel::rebuild()
     };
     auto dB = [] (double v) { return juce::String ((int) v) + " dB"; };
 
-    unit ("Gate", R.gate.on)->add (knob ("Thresh", R.gate.threshold, -90, -20, 1, -58, dB));
+    // each of gate, chorus, delay and reverb has a TYPE (the classic one, or another: RackEffects.h)
+    auto typeBox = [this, push] (const std::vector<RackFx::Type>& types, juce::String& field)
+    {
+        auto* cb = new juce::ComboBox();
+        cb->getProperties().set ("lcd", true);
+        for (int i = 0; i < (int) types.size(); ++i)
+        {
+            cb->addItem (types[(size_t) i].name, i + 1);
+            if (field == types[(size_t) i].id) { cb->setSelectedId (i + 1, juce::dontSendNotification); cb->setTooltip (types[(size_t) i].about); }
+        }
+        if (cb->getSelectedId() == 0) cb->setSelectedId (1, juce::dontSendNotification);
+        cb->onChange = [cb, &types, &field, push]
+        {
+            const int i = cb->getSelectedId() - 1;
+            if (i < 0 || i >= (int) types.size()) return;
+            field = types[(size_t) i].id;
+            cb->setTooltip (types[(size_t) i].about);
+            push();
+        };
+        return cb;
+    };
+    auto* gt = unit ("Gate", R.gate.on);
+    gt->add (typeBox (RackFx::gateTypes(), R.gate.type), true, 92);
+    gt->add (knob ("Thresh", R.gate.threshold, -90, -20, 1, -58, dB));
     unit ("Comp", R.comp.on)->add (knob ("Squeeze", R.comp.amount, 0, 10, 0.1, 4));
 
     // ---- amp: a classic model or a NAM capture from the tone library
@@ -353,9 +376,11 @@ void AmpPanel::rebuild()
     cab->add (cabSel, true, 170);
 
     auto* ch = unit ("Chorus", R.chorus.on);
+    ch->add (typeBox (RackFx::chorusTypes(), R.chorus.type), true, 100);
     ch->add (knob ("Rate", R.chorus.rate, 0, 10, 0.1, 3)); ch->add (knob ("Depth", R.chorus.depth, 0, 10, 0.1, 4)); ch->add (knob ("Mix", R.chorus.mix, 0, 10, 0.1, 4));
 
     auto* dl = unit ("Delay", R.delay.on);
+    dl->add (typeBox (RackFx::delayTypes(), R.delay.type), true, 104);
     auto* sync = new juce::ComboBox();
     sync->getProperties().set ("lcd", true);
     const juce::StringArray syncs { "off", "1/4", "1/8.", "1/8", "1/16" };
@@ -371,6 +396,7 @@ void AmpPanel::rebuild()
     dl->add (knob ("Repeats", R.delay.feedback, 0, 10, 0.1, 3)); dl->add (knob ("Mix", R.delay.mix, 0, 10, 0.1, 3));
 
     auto* rv = unit ("Reverb", R.reverb.on);
+    rv->add (typeBox (RackFx::reverbTypes(), R.reverb.type), true, 96);
     rv->add (knob ("Size", R.reverb.size, 0, 10, 0.1, 4)); rv->add (knob ("Mix", R.reverb.mix, 0, 10, 0.1, 2));
 
     resized();

@@ -89,7 +89,7 @@ RiffForge has to be able to write to the folder it's installed in. On macOS, kee
 - **Riff workflow:** each riff loops over up to 16 layers. Add or delete layers, copy and paste them between riffs, one-bar count-in, undo, and notes per riff.
 - **Song timeline:** drag riffs from the riff bank onto the timeline, reorder blocks, set repeats, and play from any block.
 - **Your plugins:** hosts VST3 (and Audio Units on macOS) after the built-in rack. Plugin settings are saved inside the project.
-- **Amp Rack:** play through **NAM and NAM2 captures** (Neural Amp Modeler, A1 and A2) and **cab impulse responses**, your own or downloaded from [TONE3000](https://www.tone3000.com) inside RiffForge, or the 4 classic amp models (4x oversampled) and 3 classic cabs. Plus gate, compressor, chorus, tempo-synced delay and reverb, 7 factory presets, your own presets, and A/B tone slots. See [Amp Rack: NAM captures, IRs and TONE3000](#amp-rack-nam-captures-irs-and-tone3000).
+- **Amp Rack:** play through **NAM and NAM2 captures** (Neural Amp Modeler, A1 and A2) and **cab impulse responses**, your own or downloaded from [TONE3000](https://www.tone3000.com) inside RiffForge, or the 4 classic amp models (4x oversampled) and 3 classic cabs. Plus a gate (4 types), compressor, chorus (5 types: chorus, ensemble, stereo, vibrato, flanger), tempo-synced delay (digital, ping-pong, tape, doubler) and reverb (room, plate, hall, chamber, spring, Cloud), 7 factory presets, your own presets, and A/B tone slots. See [Amp Rack: NAM captures, IRs and TONE3000](#amp-rack-nam-captures-irs-and-tone3000).
 - **Virtual Drummer:** two real, sampled acoustic kits (**Black Pearl** and **Red Zeppelin**, from Glen MacArthur's AVL Drumkits) with five velocity layers per drum, plus the original synthesized **Classic** kit. Three bigger kits are free optional downloads: the **Muldjord Kit**, the **Salamander Drumkit** and the **DRS Kit** (see [Downloadable drum kits](#downloadable-drum-kits)). Includes **over 200 drum patterns sorted by genre** (Rock, Metal, Punk, Blues, Jazz, Country, Funk, Pop, Soul & R&B, Hip-Hop, Reggae, Latin, World and Dance), from real drummers' grooves and RiffForge's own, plus **your own MIDI drum patterns**. Also a **ROOM** to play in (from a tight booth or a ringing garage to a studio live room, a club or an arena), an **INTENSITY** knob for how hard the drummer plays, a step editor with ghost notes and 1, 2 or 4-bar patterns, swing, crash on beat one, a fill on the last bar, and a metronome. See [Drum patterns](#drum-patterns). Hits vary slightly the way a real drummer's do, and the closed hi-hat cuts off a ringing open one.
 - **Low latency:** ASIO (optional), WASAPI exclusive mode, CoreAudio and ALSA/JACK. Takes are automatically shifted to make up for driver, amp and plugin latency.
 - **Export:** WAV (24/16-bit), FLAC, MP3, Opus, OGG Vorbis and AAC/M4A (AAC on Windows and macOS), for full songs or single riffs, with optional per-layer stems.
@@ -218,6 +218,18 @@ The **AMP RACK** tab plays your guitar through a **NAM capture** ([Neural Amp Mo
 
 Every downloaded tone keeps its creator's name, its licence and a link to its TONE3000 page, shown in the Tones window. Tones are only downloaded when you ask, and they're the creators' work under their own licences, not part of RiffForge. RiffForge only ever holds TONE3000's public app key; your sign-in stays between you and TONE3000, and **Sign out** forgets it.
 
+### Amp Rack effects
+The gate, chorus, delay and reverb on **AMP RACK** each have a **TYPE** list. The first is the one RiffForge always had, so older songs sound the same.
+
+| Effect | Types |
+|---|---|
+| Gate | **Classic**; **Soft** (fades out gently); **Tight** (snaps shut between notes, for fast metal riffs); **Tone** (the highs fade before the lows, like a real amp dying away) |
+| Chorus | **Classic**; **Ensemble** (several voices: rich and wide); **Stereo** (lush and smooth); **Vibrato** (the pitch wobbles, Uni-Vibe style); **Flanger** (the jet-plane swoosh) |
+| Delay | **Digital**; **Ping-Pong** (echoes bounce left and right); **Tape** (warm, wobbly repeats that wear away); **Doubler** (two slightly detuned echoes, left and right) |
+| Reverb | **Room**; **Plate** (bright studio plate); **Hall** (made for guitar); **Chamber** (warm echo chamber); **Spring** (the amp spring, for surf and clean tones); **Cloud** (huge, shimmering ambience for swells and pads) |
+
+The knobs keep their jobs whichever type you pick (the delay's TIME and SYNC set the echo time, a reverb's SIZE sets how long it rings). Each riff keeps its own types. Most of the new types are [Airwindows](https://www.airwindows.com) effects by Chris Johnson, and Cloud is the [Cloud Seed](https://github.com/GhostNoteAudio/CloudSeedCore) reverb by Ghost Note Audio. Both are open source, built into RiffForge; nothing to install. The factory presets use some of them: Clean Sparkle (Ensemble, Plate), Blues Crunch (Spring), Modern Metal (Tight gate), Soaring Lead (Tape, Hall) and Ambient Swells (Stereo chorus, Ping-Pong, Cloud).
+
 ### Drum patterns
 Open **PATTERN** on **VIRTUAL DRUMMER** and pick a genre: **Rock, Metal, Punk, Blues, Jazz, Country, Funk, Pop, Soul & R&B, Hip-Hop, Reggae, Latin, World** or **Dance**. Each genre lists the patterns that fit the riff's time signature, with the tempo they were played at.
 
@@ -277,6 +289,8 @@ Source/Lanes.*            Layer lanes, waveforms, playhead
 Source/SongViews.*        Song timeline (drag & drop), riff bank grid, riff tape, chrome transport buttons
 Source/Engine.*           Audio device callback, plugin graph, transport, recorder, offline renderer
 Source/AmpRack.*          The Amp Rack processor (classic amps, NAM captures, IR cabs, effects) and presets
+Source/RackEffects.*      The Amp Rack's other gate, chorus, delay and reverb types
+ThirdParty/               Airwindows effects and the Cloud Seed reverb (MIT)
 Source/NamAmp.*           Plays NAM captures (A1 and A2), resampling when the device isn't at the capture's rate
 Source/ToneLibrary.*      Your NAM captures and IRs, with where they came from
 Source/Tone3000.*         TONE3000 sign-in (OAuth with PKCE), browsing and downloads
@@ -304,6 +318,8 @@ RiffForge is free software, released under the **GNU Affero General Public Licen
 RiffForge is built on [JUCE](https://juce.com), which is used under its AGPLv3 open-source option. The repository downloads JUCE at build time and doesn't bundle it.
 
 **Bundled libraries:** [shine](https://github.com/toots/shine) MP3 encoder (LGPL-2.0), [libopus](https://github.com/xiph/opus) and [libopusenc](https://github.com/xiph/libopusenc) (BSD), and the [sfizz](https://github.com/sfztools/sfizz) SFZ player (BSD-2-Clause; the build makes one small change so exports wait for every sample to load, see [cmake/Sfizz.cmake](cmake/Sfizz.cmake)) with the libraries it includes (permissive licences; see its repository). All are downloaded at build time. AAC/M4A uses the encoder built into Windows (Media Foundation) and macOS (AudioToolbox).
+
+**Effects:** the Amp Rack's Airwindows effects (SoftGate, DigitalBlack, Gatelope, ChorusEnsemble, StereoChorus, Vibrato, TapeDelay2, Doublelay, kPlateA, kGuitarHall2, Chamber2) are by Chris Johnson ([airwindows.com](https://www.airwindows.com), MIT), in the [airwin2rack](https://github.com/baconpaul/airwin2rack) form by Paul Walker and contributors (MIT). The Cloud reverb is the [Cloud Seed core](https://github.com/GhostNoteAudio/CloudSeedCore) by Ghost Note Audio (MIT); RiffForge isn't made by Ghost Note Audio. Both are in [ThirdParty](ThirdParty) with their licences.
 
 **Amp modeling:** NAM captures are played by [NeuralAmpModelerCore](https://github.com/sdatkinson/NeuralAmpModelerCore) by Steven Atkinson (MIT), with [Eigen](https://eigen.tuxfamily.org) (MPL-2.0) and [nlohmann/json](https://github.com/nlohmann/json) (MIT). They're downloaded at build time. The example capture that comes with RiffForge is NeuralAmpModelerCore's own example model (MIT), in [Resources/Tones](Resources/Tones) with its licence.
 

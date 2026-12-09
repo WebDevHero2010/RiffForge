@@ -6,12 +6,15 @@
 #include <JuceHeader.h>
 #include "DSP.h"
 #include "NamAmp.h"
+#include "RackEffects.h"
 
 // Settings for the built-in guitar rack. Knob values are 0..10 unless noted.
 struct RackSettings
 {
     // Every effect starts OFF so plugin users hear their plugins untouched; knob settings are kept.
-    struct { bool on = false; float threshold = -58; } gate;
+    // Gate, chorus, delay and reverb each have a type: "classic" (the original) or one of
+    // RackFx's (RackEffects.h).
+    struct { bool on = false; float threshold = -58; juce::String type = "classic"; } gate;
     struct { bool on = false; float amount = 4; } comp;
     // The amp is either one of the built-in "classic" models or a NAM capture from the tone library
     // (nam = its id, namName = its name, so a song can say what's missing on another computer).
@@ -20,9 +23,9 @@ struct RackSettings
              float gain = 5, bass = 5, mid = 5, treble = 6, presence = 5, volume = 6; } amp;
     // The cab is a built-in "classic" voicing or an impulse response ("ir") from the tone library.
     struct { bool on = false; juce::String source = "classic", type = "4x12", ir, irName; } cab;
-    struct { bool on = false; float rate = 3, depth = 4, mix = 4; } chorus;
-    struct { bool on = false; float time = 380, feedback = 3, mix = 3; juce::String sync = "off"; } delay;
-    struct { bool on = false; float size = 4, mix = 2; } reverb;
+    struct { bool on = false; float rate = 3, depth = 4, mix = 4; juce::String type = "classic"; } chorus;
+    struct { bool on = false; float time = 380, feedback = 3, mix = 3; juce::String sync = "off", type = "classic"; } delay;
+    struct { bool on = false; float size = 4, mix = 2; juce::String type = "classic"; } reverb;
 
     juce::var toVar() const;
     static RackSettings fromVar (const juce::var&);
@@ -130,6 +133,7 @@ private:
     std::vector<float> dlBuf; int dlPos = 0; juce::SmoothedValue<float> dlTime; float dlFb = 0, dlMix = 0, dlLp = 0, dlLpCoef = 0;
     // reverb
     juce::dsp::Reverb reverb;
+    RackEffects effects;   // the other gate, chorus, delay and reverb types
 
     juce::ThreadPool loader { 1 };   // last, so it stops before anything it loads into goes away
 

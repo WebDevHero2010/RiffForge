@@ -21,6 +21,7 @@
 #include "Tone3000.h"
 #include "DrumPatterns.h"
 #include "DrumRoom.h"
+#include "RackEffects.h"
 
 static int failures = 0;
 #define CHECK(cond, msg) do { if (cond) std::cout << "PASS  " << msg << "\n"; else { std::cout << "FAIL  " << msg << "\n"; ++failures; } } while (0)
@@ -2033,6 +2034,138 @@ int main (int argc, char** argv)
             oldFile.deleteFile();
             CHECK (oldSong.drumRoom == "dry", "room: songs from before 1.9.5 keep their dry drums");
             f.deleteFile();
+        }
+    }
+
+
+    // ---- 1.9.7: more gate, chorus, delay and reverb types
+    {
+        // the tape delay's echo lands where the TIME knob says
+        auto echoAt = [] (RackSettings s, double sr)
+        {
+            AmpRackProcessor rack; rack.prepareToPlay (sr, 256);
+            rack.setSettings (s);
+            juce::AudioBuffer<float> b (2, 256); juce::MidiBuffer midi;
+            std::vector<float> out;
+            for (int k = 0; k < (int) (sr * 2.0) / 256; ++k)
+            {
+                b.clear();
+                if (k == 4) for (int i = 0; i < 64; ++i) { b.setSample (0, i, 0.5f * (float) std::sin (i * 0.3)); b.setSample (1, i, b.getSample (0, i)); }
+                rack.processBlock (b, midi);
+                for (int i = 0; i < 256; ++i) out.push_back (std::abs (b.getSample (0, i)) + std::abs (b.getSample (1, i)));
+            }
+            // the loudest point well after the dry click
+            const int dry = 4 * 256 + rack.getLatencySamples();
+            int at = -1; float best = 0;
+            for (int i = dry + (int) (sr * 0.03); i < (int) out.size(); ++i) if (out[(size_t) i] > best) { best = out[(size_t) i]; at = i; }
+            return at < 0 ? -1.0 : (at - dry) / sr;
+        };
+        juce::String times; bool tapeOk = true;
+        for (float want : { 0.15f, 0.38f, 0.7f })
+        {
+            RackSettings s; s.delay.on = true; s.delay.type = "tape"; s.delay.time = want * 1000.0f; s.delay.feedback = 0; s.delay.mix = 10;
+            const double got = echoAt (s, 48000.0);
+            times << juce::String (want, 2) << "s->" << juce::String (got, 3) << "s ";
+            tapeOk = tapeOk && std::abs (got - want) < want * 0.12 + 0.01;
+        }
+        CHECK (tapeOk, "fx: the tape delay's echo comes when TIME says (" + times + ")");
+        {
+            RackSettings s; s.delay.on = true; s.delay.type = "pingpong"; s.delay.time = 300; s.delay.feedback = 0; s.delay.mix = 10;
+            const double got = echoAt (s, 44100.0);
+            CHECK (std::abs (got - 0.3) < 0.01, "fx: ping-pong echo at 300 ms (" + juce::String (got, 3) + " s)");
+        }
+
+        // every type of every slot sounds, stays sane, and switches mid-stream without trouble
+        auto run = [] (RackSettings s, AmpRackProcessor& rack, int blocks, float& rms, float& peak)
+        {
+            rack.setSettings (s);
+            juce::AudioBuffer<float> b (2, 256); juce::MidiBuffer midi;
+            double sum = 0; int cnt = 0; peak = 0; bool finite = true;
+            static juce::int64 t = 0;
+            for (int k = 0; k < blocks; ++k)
+            {
+                for (int i = 0; i < 256; ++i, ++t)
+                {
+                    // a plucked note every half second
+                    const double ph = (double) (t % 24000) / 48000.0;
+                    const float v = (float) (0.3 * std::exp (-ph * 6.0) * std::sin (2 * juce::MathConstants<double>::pi * 196.0 * ph));
+                    b.setSample (0, i, v); b.setSample (1, i, v);
+                }
+                rack.processBlock (b, midi);
+                rack.collectGarbage();
+                for (int c = 0; c < 2; ++c)
+                    for (int i = 0; i < 256; ++i) { const float x = b.getSample (c, i); finite = finite && std::isfinite (x); sum += x * x; ++cnt; peak = juce::jmax (peak, std::abs (x)); }
+            }
+            rms = (float) std::sqrt (sum / juce::jmax (1, cnt));
+            return finite;
+        };
+        AmpRackProcessor rack; rack.prepareToPlay (48000, 256);
+        RackSettings base;
+        float dryRms = 0, dryPeak = 0;
+        run (base, rack, 200, dryRms, dryPeak);
+        juce::String report; bool allOk = true;
+        auto check = [&] (const char* slot, const std::vector<RackFx::Type>& types, std::function<void (RackSettings&, const char*)> setType)
+        {
+            for (auto& t : types)
+            {
+                RackSettings s = base;
+                setType (s, t.id);
+                float rms = 0, peak = 0;
+                const bool finite = run (s, rack, 200, rms, peak);
+                const float rel = rms / juce::jmax (1.0e-6f, dryRms);
+                const bool ok = finite && peak < 1.0f && rms > 1.0e-4f && (juce::String (slot) == "gate" ? rel < 1.05f : (rel > 0.55f && rel < 3.0f));
+                report << slot << "/" << t.id << " " << juce::String (rel, 2) << (ok ? "" : " FAIL") << "  ";
+                allOk = allOk && ok;
+            }
+        };
+        check ("gate", RackFx::gateTypes(), [] (RackSettings& s, const char* id) { s.gate.on = true; s.gate.type = id; s.gate.threshold = -40; });
+        check ("chorus", RackFx::chorusTypes(), [] (RackSettings& s, const char* id) { s.chorus.on = true; s.chorus.type = id; s.chorus.mix = 6; });
+        check ("delay", RackFx::delayTypes(), [] (RackSettings& s, const char* id) { s.delay.on = true; s.delay.type = id; s.delay.mix = 5; s.delay.feedback = 6; });
+        check ("reverb", RackFx::reverbTypes(), [] (RackSettings& s, const char* id) { s.reverb.on = true; s.reverb.type = id; s.reverb.mix = 5; s.reverb.size = 8; });
+        CHECK (allOk, "fx: every type plays at a sensible level (vs. dry): " + report);
+
+        // the gates really gate: quiet hiss between notes is cut
+        {
+            juce::String gates; bool cut = true;
+            for (auto& t : RackFx::gateTypes())
+            {
+                AmpRackProcessor g; g.prepareToPlay (48000, 256);
+                RackSettings s; s.gate.on = true; s.gate.type = t.id; s.gate.threshold = -50;
+                g.setSettings (s);
+                juce::AudioBuffer<float> b (2, 256); juce::MidiBuffer midi; juce::Random rnd (5);
+                double tail = 0;
+                for (int k = 0; k < 120; ++k)
+                {
+                    for (int i = 0; i < 256; ++i) { const float v = (k < 20 ? 0.3f : 0.0f) * (float) std::sin (i * 0.2) + 0.0005f * (rnd.nextFloat() - 0.5f); b.setSample (0, i, v); b.setSample (1, i, v); }
+                    g.processBlock (b, midi);
+                    if (k > 80) tail += b.getRMSLevel (0, 0, 256);
+                }
+                gates << t.id << " " << juce::String (juce::Decibels::gainToDecibels ((float) (tail / 39.0) + 1e-9f), 0) << "dB  ";
+                cut = cut && tail / 39.0 < 0.00006;
+            }
+            CHECK (cut, "fx: every gate shuts on hiss below the threshold (" + gates + ")");
+        }
+        // saved with the song; songs from before get the classic ones
+        {
+            RackSettings s; s.gate.type = "tone"; s.chorus.type = "flanger"; s.delay.type = "tape"; s.reverb.type = "cloud";
+            auto back = RackSettings::fromVar (juce::JSON::parse (juce::JSON::toString (s.toVar())));
+            auto old = RackSettings::fromVar (juce::JSON::parse (R"({"gate":{"on":true},"reverb":{"on":true,"size":5}})"));
+            auto bogus = RackSettings::fromVar (juce::JSON::parse (R"({"reverb":{"on":true,"type":"wormhole"}})"));
+            CHECK (back.gate.type == "tone" && back.chorus.type == "flanger" && back.delay.type == "tape" && back.reverb.type == "cloud"
+                   && old.gate.type == "classic" && old.reverb.type == "classic" && bogus.reverb.type == "classic",
+                   "fx: effect types are saved; older songs (and unknown types) get the classic ones");
+        }
+        // the whole rack with the heaviest of them is cheap enough to play live
+        {
+            AmpRackProcessor heavy; heavy.prepareToPlay (48000, 128);
+            RackSettings s; s.gate.on = true; s.gate.type = "tone"; s.chorus.on = true; s.chorus.type = "ensemble";
+            s.delay.on = true; s.delay.type = "tape"; s.reverb.on = true; s.reverb.type = "cloud"; s.amp.on = true; s.cab.on = true;
+            heavy.setSettings (s);
+            juce::AudioBuffer<float> b (2, 128); juce::MidiBuffer midi;
+            const auto t0 = juce::Time::getMillisecondCounterHiRes();
+            for (int k = 0; k < 48000 * 5 / 128; ++k) { for (int i = 0; i < 128; ++i) { b.setSample (0, i, 0.1f * (float) std::sin (i * 0.1)); b.setSample (1, i, b.getSample (0, i)); } heavy.processBlock (b, midi); }
+            const double pct = (juce::Time::getMillisecondCounterHiRes() - t0) / 5000.0 * 100.0;
+            CHECK (pct < 30.0, "fx: the whole rack with Tone gate, Ensemble, Tape and Cloud takes " + juce::String (pct, 1) + "% of one core");
         }
     }
 
