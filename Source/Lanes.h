@@ -14,6 +14,7 @@ public:
     void rebuild();
     void setPlayhead (double progress, bool recording);   // progress < 0 hides it
     void resized() override;
+    int getNumLayers() const { return juce::jmax (0, rows.size() - 1); }   // rows = drum row + one per layer
     int preferredHeight() const { return rowH * (st.project.numTracks() + 1) + 46; }
     const std::vector<std::pair<float, float>>& peaksFor (const juce::String& takeId);
 

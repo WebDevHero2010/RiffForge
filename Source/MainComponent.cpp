@@ -540,7 +540,10 @@ void MainComponent::applyRefresh (int f)
         st.armed = juce::jlimit (0, p.numTracks() - 1, st.armed);
         for (int i = 0; i < p.numTracks(); ++i) armSel.addItem (juce::String (i + 1) + "  " + p.tracks[(size_t) i].name.toUpperCase(), i + 1);
         armSel.setSelectedId (st.armed + 1, juce::dontSendNotification);
+        const int before = lanes.getNumLayers();
         lanes.rebuild();
+        sizeLanes();
+        if (p.numTracks() > before && before > 0) laneScroll.setValue (1.0);   // show the new layer (and the add button)
         progress.repaint();
         grid.repaint();
     }
@@ -718,7 +721,7 @@ void MainComponent::resized()
         a.removeFromTop (8);
         contentBox = a;
         for (auto* p : tabPanels) p->setBounds (contentBox.reduced (6));
-        lanes.setSize (lanesView.getWidth() - lanesView.getScrollBarThickness(), lanes.preferredHeight());
+        sizeLanes();
 
         auto k = right.removeFromTop (130).withTrimmedTop (44);
         laneScroll.setBounds (k.withSizeKeepingCentre (76, 76));
@@ -1849,4 +1852,13 @@ void MainComponent::runExport (const juce::File& target, int what, int fmt, bool
             else sp->toast.show ("Export failed: " + (error.isNotEmpty() ? error : juce::String ("check the folder is writable")));
         });
     });
+}
+
+// The layer list grows with the number of layers; it used to be sized only when the window was,
+// so layers past the ones that fit (and the add button) were drawn out of reach.
+void MainComponent::sizeLanes()
+{
+    lanes.setSize (lanesView.getWidth() - lanesView.getScrollBarThickness(), lanes.preferredHeight());
+    const int maxY = juce::jmax (0, lanes.getHeight() - lanesView.getHeight());
+    lanesView.setViewPosition (0, (int) std::lround (laneScroll.getValue() * maxY));
 }

@@ -135,6 +135,7 @@ private:
     std::vector<juce::Component*> tabPanels;
     int currentTab = 0;
     juce::Viewport lanesView;
+    void sizeLanes();
     LanesComponent lanes { st };
     std::unique_ptr<AmpPanel> ampPanel;
     std::unique_ptr<PluginPanel> pluginPanel;

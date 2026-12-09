@@ -68,6 +68,7 @@ public:
             if (arg.startsWith ("--pretend-version=")) Update::versionOverride = arg.fromFirstOccurrenceOf ("=", false, false);
             if (arg == "--auto-install-update") Update::autoInstallForTesting = true;
             if (arg == "--tone-example") toneExampleForScreenshots = true;
+            if (arg.startsWith ("--add-layers=")) addLayersForScreenshots = arg.fromFirstOccurrenceOf ("=", false, false).getIntValue();   // presses "add layer" N times
             if (arg.startsWith ("--drum-pattern=")) drumPatternForScreenshots = arg.fromFirstOccurrenceOf ("=", false, false);
             if (arg.startsWith ("--drum-room=")) drumRoomForScreenshots = arg.fromFirstOccurrenceOf ("=", false, false);   // the AMP RACK shot plays the example NAM capture
         }
@@ -263,6 +264,11 @@ public:
         }
         if (! window || tab >= names.size()) { quit(); return; }
         juce::Desktop::getInstance().setMousePosition ({ 1, 1 });       // no hover highlights in the shots
+        if (tab == 0 && addLayersForScreenshots > 0)
+        {
+            for (int i = 0; i < addLayersForScreenshots; ++i) window->main->stateForTesting().addLayer();
+            addLayersForScreenshots = 0;
+        }
         if (tab == 1 && drumRoomForScreenshots.isNotEmpty())
         {
             window->main->stateForTesting().project.drumRoom = drumRoomForScreenshots;
@@ -371,6 +377,7 @@ private:
     juce::File inbox;
     std::unique_ptr<LinkPoller> linkPoller;
     bool toneExampleForScreenshots = false;
+    int addLayersForScreenshots = 0;
     juce::String drumPatternForScreenshots, drumRoomForScreenshots;
     std::unique_ptr<AudioEngine> engine;
     std::unique_ptr<MainWindow> window;
