@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Marcus Elliott
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+#include "AiDrummerBox.h"
 #include "MainComponent.h"
 #include "PluginScanner.h"
 #include "SampleKit.h"
@@ -68,6 +69,7 @@ public:
             if (arg.startsWith ("--pretend-version=")) Update::versionOverride = arg.fromFirstOccurrenceOf ("=", false, false);
             if (arg == "--auto-install-update") Update::autoInstallForTesting = true;
             if (arg == "--tone-example") toneExampleForScreenshots = true;
+            if (arg.startsWith ("--ai-drummer=")) aiDrummerForScreenshots = arg.fromFirstOccurrenceOf ("=", false, false);   // the model folder: shows the AI DRUMMER and its part
             if (arg.startsWith ("--add-layers=")) addLayersForScreenshots = arg.fromFirstOccurrenceOf ("=", false, false).getIntValue();   // presses "add layer" N times
             if (arg.startsWith ("--drum-pattern=")) drumPatternForScreenshots = arg.fromFirstOccurrenceOf ("=", false, false);
             if (arg.startsWith ("--drum-room=")) drumRoomForScreenshots = arg.fromFirstOccurrenceOf ("=", false, false);   // the AMP RACK shot plays the example NAM capture
@@ -243,6 +245,25 @@ public:
                 km.reset();
                 lib.setRoot (lib.getRoot());   // back to what's really there
             }
+            if (aiDrummerForScreenshots.isNotEmpty())
+            {
+                // the AI DRUMMER pop-up: first not installed, then installed
+                auto& st = window->main->stateForTesting();
+                AiDrummer::Library::setFolderForTesting (juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("rf_no_model"));
+                {
+                    AiDrummerBox box (st);
+                    box.setLookAndFeel (&window->main->getLookAndFeel());
+                    save (box, "ai_drummer_download.png");
+                    box.setLookAndFeel (nullptr);
+                }
+                AiDrummer::Library::setFolderForTesting (juce::File (aiDrummerForScreenshots));
+                {
+                    AiDrummerBox box (st);
+                    box.setLookAndFeel (&window->main->getLookAndFeel());
+                    save (box, "ai_drummer.png");
+                    box.setLookAndFeel (nullptr);
+                }
+            }
             {
                 // the Tones window: your library, TONE3000's sign-in splash, and (signed in) a page of results
                 auto tb = window->main->toneBrowserForTesting();
@@ -268,6 +289,21 @@ public:
         {
             for (int i = 0; i < addLayersForScreenshots; ++i) window->main->stateForTesting().addLayer();
             addLayersForScreenshots = 0;
+        }
+        if (tab == 1 && aiDrummerForScreenshots.isNotEmpty())
+        {
+            // the Virtual Drummer with a part the AI Drummer wrote for this riff
+            auto& st = window->main->stateForTesting();
+            juce::String e;
+            AiDrummer::Library::setFolderForTesting (juce::File (aiDrummerForScreenshots));
+            if (auto m = AiDrummer::Library::model (e))
+            {
+                AiDrummer::Options o; o.seed = 4;
+                auto& r = st.riff();
+                if (auto part = AiDrummer::generate (*m, AiDrummer::listen (st.project, r, -1), r.beatsPerBar, r.bars, o, e))
+                { part->intensity = r.drums.intensity; r.drums = *part; st.changed (R_ALL); }
+            }
+            if (e.isNotEmpty()) std::cerr << "AI Drummer: " << e << "\n";
         }
         if (tab == 1 && drumRoomForScreenshots.isNotEmpty())
         {
@@ -378,6 +414,7 @@ private:
     std::unique_ptr<LinkPoller> linkPoller;
     bool toneExampleForScreenshots = false;
     int addLayersForScreenshots = 0;
+    juce::String aiDrummerForScreenshots;
     juce::String drumPatternForScreenshots, drumRoomForScreenshots;
     std::unique_ptr<AudioEngine> engine;
     std::unique_ptr<MainWindow> window;

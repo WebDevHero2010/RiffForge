@@ -22,6 +22,7 @@
 #include "DrumPatterns.h"
 #include "DrumRoom.h"
 #include "RackEffects.h"
+#include "AiDrummer.h"
 
 static int failures = 0;
 #define CHECK(cond, msg) do { if (cond) std::cout << "PASS  " << msg << "\n"; else { std::cout << "FAIL  " << msg << "\n"; ++failures; } } while (0)
@@ -55,6 +56,80 @@ static float peakOf (const juce::AudioBuffer<float>& b) { return b.getMagnitude 
 
 int main (int argc, char** argv)
 {
+    // --ai-ref <model folder> <taps.json> <out.json>: runs the AI Drummer's model on [[step, offset], ...]
+    // and writes its groove, to compare with Magenta.js's own output (see Tests/ai_drummer_reference.md).
+    // --ai-song <model folder> <song.riffforge> <variation> <seed>: what the AI Drummer hears and writes for every riff.
+    if (argc == 6 && juce::String (argv[1]) == "--ai-song")
+    {
+        juce::ScopedJuceInitialiser_GUI init;
+        AiDrummer::Model m; juce::String err;
+        if (! m.load (juce::File (argv[2]), err)) { std::cout << err << "\n"; return 1; }
+        Project p;
+        if (! loadProjectFile (p, juce::File (argv[3]), err)) { std::cout << err << "\n"; return 1; }
+        for (auto& r : p.riffs)
+        {
+            const auto rhythm = AiDrummer::listen (p, r, -1);
+            AiDrummer::Options o; o.variation = juce::String (argv[4]).getFloatValue(); o.seed = juce::String (argv[5]).getLargeIntValue();
+            auto part = AiDrummer::generate (m, rhythm, r.beatsPerBar, r.bars, o, err);
+            std::cout << "== " << r.name << "  " << r.bpm << " BPM " << r.beatsPerBar << "/4, " << r.bars << " bars, " << r.numTakes() << " layers\n";
+            juce::String riff = "riff  ";
+            for (int s2 = 0; s2 < rhythm.numSteps(); ++s2) riff << (rhythm.strength[(size_t) s2] > 0 ? juce::String (juce::jmin (9, (int) (rhythm.strength[(size_t) s2] * 10))) : juce::String (s2 % 4 == 0 ? "-" : " "));
+            std::cout << riff << "\n";
+            if (! part) { std::cout << err << "\n"; continue; }
+            const char* names[] = { "crash ", "ride  ", "ohh   ", "chh   ", "tom   ", "snare ", "kick  " };
+            for (int l = 0; l < Lane::count; ++l)
+            {
+                juce::String row = names[l]; bool any = false;
+                for (auto v : part->pattern[(size_t) l]) { row << (v == Step::accent ? "X" : v == Step::hit ? "x" : v == Step::ghost ? "o" : "."); any |= v != Step::off; }
+                if (any) std::cout << row << "\n";
+            }
+        }
+        return 0;
+    }
+    // --ai-try <model folder> <taps.json> <variation> <seed>: prints the part the AI Drummer writes.
+    if (argc == 6 && juce::String (argv[1]) == "--ai-try")
+    {
+        AiDrummer::Model m; juce::String err;
+        if (! m.load (juce::File (argv[2]), err)) { std::cout << err << "\n"; return 1; }
+        AiDrummer::Rhythm taps { std::vector<float> (32, 0.0f), std::vector<float> (32, 0.0f) };
+        const auto list = juce::JSON::parse (juce::File (argv[3]));
+        if (auto* a = list.getArray())
+            for (auto& t : *a) { taps.strength[(size_t) (int) t[0]] = t.size() > 2 ? (float) (double) t[2] : 1.0f; taps.offset[(size_t) (int) t[0]] = (float) (double) t[1]; }
+        AiDrummer::Options o; o.variation = juce::String (argv[4]).getFloatValue(); o.seed = juce::String (argv[5]).getLargeIntValue();
+        const auto t0 = juce::Time::getMillisecondCounterHiRes();
+        auto part = AiDrummer::generate (m, taps, 4, 2, o, err);
+        const auto ms = juce::Time::getMillisecondCounterHiRes() - t0;
+        if (! part) { std::cout << err << "\n"; return 1; }
+        juce::String riff = "riff  ";
+        for (int s2 = 0; s2 < 32; ++s2) riff << (taps.strength[(size_t) s2] > 0 ? "|" : (s2 % 4 == 0 ? "-" : " "));
+        std::cout << riff << "   (" << juce::String (ms, 0) << " ms)\n";
+        const char* names[] = { "crash ", "ride  ", "ohh   ", "chh   ", "tom   ", "snare ", "kick  " };
+        for (int l = 0; l < Lane::count; ++l)
+        {
+            juce::String row = names[l]; bool any = false;
+            for (auto v : part->pattern[(size_t) l]) { row << (v == Step::accent ? "X" : v == Step::hit ? "x" : v == Step::ghost ? "o" : "."); any |= v != Step::off; }
+            if (any) std::cout << row << "\n";
+        }
+        return 0;
+    }
+    if (argc == 5 && juce::String (argv[1]) == "--ai-ref")
+    {
+        AiDrummer::Model m; juce::String err;
+        if (! m.load (juce::File (argv[2]), err)) { std::cout << err << "\n"; return 1; }
+        AiDrummer::Rhythm taps { std::vector<float> (32, 0.0f), std::vector<float> (32, 0.0f) };
+        const auto list = juce::JSON::parse (juce::File (argv[3]));
+        if (auto* a = list.getArray())
+            for (auto& t : *a) { taps.strength[(size_t) (int) t[0]] = 1.0f; taps.offset[(size_t) (int) t[0]] = (float) (double) t[1]; }
+        juce::Array<juce::var> out;
+        for (auto& step : m.drumify (taps, -1, 1))
+        {
+            for (auto& h : step) out.add (h.on ? 1.0 : 0.0);
+            for (auto& h : step) out.add (h.velocity);
+            for (auto& h : step) out.add (h.offset);
+        }
+        juce::File (argv[4]).replaceWithText (juce::JSON::toString (out));
+        return 0;
+    }
     // The tests also act as the plugin-scanner process for the out-of-process scanning test.
     if (argc > 1 && juce::String (argv[1]).contains (PluginScan::processId))
     {
@@ -2167,6 +2242,188 @@ int main (int argc, char** argv)
             const double pct = (juce::Time::getMillisecondCounterHiRes() - t0) / 5000.0 * 100.0;
             CHECK (pct < 30.0, "fx: the whole rack with Tone gate, Ensemble, Tape and Cloud takes " + juce::String (pct, 1) + "% of one core");
         }
+    }
+
+    // ------------------------------------------------------------------ 2.0: AI Drummer
+    {
+        // A distorted riff with notes on known 16ths, slightly early or late like a real player,
+        // each ringing into the next (so it's never quiet between notes).
+        auto makeRiff = [] (const std::vector<std::pair<int, float>>& notes, double sr, double step, int steps, bool palmMute)
+        {
+            juce::AudioBuffer<float> b (2, (int) (sr * step * (steps + 2)));
+            b.clear();
+            juce::Random rnd (7);
+            const float freqs[] = { 82.4f, 98.0f, 110.0f, 123.5f, 146.8f };
+            for (size_t k = 0; k < notes.size(); ++k)
+            {
+                const double t0 = (notes[k].first + notes[k].second) * step;
+                const double t1 = k + 1 < notes.size() ? (notes[k + 1].first + notes[k + 1].second) * step : steps * step;
+                const float f = freqs[k % 5];
+                for (int i = (int) (t0 * sr); i < (int) (t1 * sr) && i < b.getNumSamples(); ++i)
+                {
+                    const double t = i / sr - t0;
+                    float v = 0;
+                    for (int h = 1; h <= 6; ++h) v += (float) std::sin (juce::MathConstants<double>::twoPi * f * h * t) / (float) h;
+                    const float env = palmMute ? (float) std::exp (-t * 14.0) : (float) (0.35 + 0.65 * std::exp (-t * 4.0));
+                    const float pick = t < 0.004 ? (rnd.nextFloat() - 0.5f) * 1.2f * (float) (1.0 - t / 0.004) : 0.0f;   // the pick's attack
+                    const float x = std::tanh ((v * env + pick) * 9.0f) * 0.5f + (rnd.nextFloat() - 0.5f) * 0.002f;
+                    b.setSample (0, i, x); b.setSample (1, i, x);
+                }
+            }
+            return b;
+        };
+        const double sr = 48000, step = 60.0 / 120 / 4;   // 120 BPM 16ths
+        const std::vector<std::pair<int, float>> notes { {0, 0}, {3, 0.08f}, {6, -0.08f}, {8, 0}, {10, 0.05f}, {12, 0}, {14, -0.05f},
+                                                         {16, 0}, {19, 0.06f}, {22, 0}, {24, -0.06f}, {26, 0}, {28, 0.04f}, {29, 0}, {30, 0}, {31, 0} };
+        for (bool pm : { false, true })
+        {
+            const auto riff = makeRiff (notes, sr, step, 32, pm);
+            const auto r = AiDrummer::detect (riff, sr, step, 32);
+            int found = 0, extra = 0; float worst = 0;
+            for (int s = 0; s < 32; ++s)
+            {
+                auto it = std::find_if (notes.begin(), notes.end(), [&] (auto& n) { return n.first == s; });
+                if (r.strength[(size_t) s] > 0) { if (it != notes.end()) { ++found; worst = juce::jmax (worst, std::abs (r.offset[(size_t) s] - it->second)); } else ++extra; }
+            }
+            CHECK (found >= (int) notes.size() - 1 && extra == 0, juce::String ("ai drummer: hears the notes of a ") + (pm ? "palm-muted" : "ringing") + " distorted riff ("
+                   + juce::String (found) + " of " + juce::String ((int) notes.size()) + ", " + juce::String (extra) + " extra)");
+            CHECK (worst < 0.15f, "ai drummer: and how early or late each was (worst off by " + juce::String (worst, 2) + " of a 16th)");
+        }
+        {
+            juce::AudioBuffer<float> quiet (2, 48000); quiet.clear();
+            CHECK (AiDrummer::detect (quiet, sr, step, 32).numNotes() == 0, "ai drummer: hears nothing in silence");
+        }
+
+        // A tiny checkpoint in Magenta.js's format, random weights: checks loading (float32 and
+        // uint8-quantised shards, split in two) and that a groove comes out the right shape.
+        auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("rf_ai_test");
+        dir.deleteRecursively(); dir.createDirectory();
+        {
+            juce::Random rnd (3);
+            const int depth = 27, He = 8, Z = 4, Hd = 6;
+            struct T { juce::String name; int r, c; bool quant; };
+            std::vector<T> ts;
+            for (auto d : { "fw", "bw" })
+            {
+                const juce::String pre = juce::String ("encoder/cell_0/bidirectional_rnn/") + d + "/multi_rnn_cell/cell_0/lstm_cell/";
+                ts.push_back ({ pre + "kernel", depth + He, 4 * He, false }); ts.push_back ({ pre + "bias", 0, 4 * He, false });
+            }
+            ts.push_back ({ "encoder/mu/kernel", 2 * He, Z, true }); ts.push_back ({ "encoder/mu/bias", 0, Z, false });
+            ts.push_back ({ "decoder/z_to_initial_state/kernel", Z, 4 * Hd, false }); ts.push_back ({ "decoder/z_to_initial_state/bias", 0, 4 * Hd, false });
+            for (int l = 0; l < 2; ++l)
+            {
+                const juce::String pre = "decoder/multi_rnn_cell/cell_" + juce::String (l) + "/lstm_cell/";
+                ts.push_back ({ pre + "kernel", (l == 0 ? depth + Z : Hd) + Hd, 4 * Hd, false }); ts.push_back ({ pre + "bias", 0, 4 * Hd, false });
+            }
+            ts.push_back ({ "decoder/output_projection/kernel", Hd, depth, true }); ts.push_back ({ "decoder/output_projection/bias", 0, depth, false });
+            juce::MemoryOutputStream bin;
+            juce::Array<juce::var> wl;
+            for (auto& t : ts)
+            {
+                auto* o = new juce::DynamicObject();
+                o->setProperty ("name", t.name); o->setProperty ("dtype", "float32");
+                juce::Array<juce::var> shape; if (t.r) shape.add (t.r); shape.add (t.c);
+                o->setProperty ("shape", shape);
+                const int n = (t.r ? t.r : 1) * t.c;
+                if (t.quant)
+                {
+                    auto* q = new juce::DynamicObject(); q->setProperty ("dtype", "uint8"); q->setProperty ("scale", 0.01); q->setProperty ("min", -1.2);
+                    o->setProperty ("quantization", juce::var (q));
+                    for (int i = 0; i < n; ++i) bin.writeByte ((char) rnd.nextInt (256));
+                }
+                else for (int i = 0; i < n; ++i) bin.writeFloat ((rnd.nextFloat() - 0.5f) * 1.6f);
+                wl.add (juce::var (o));
+            }
+            const auto& all = bin.getMemoryBlock();
+            const size_t half = all.getSize() / 2;
+            dir.getChildFile ("group1-shard1of2").replaceWithData (all.getData(), half);
+            dir.getChildFile ("group1-shard2of2").replaceWithData (static_cast<const char*> (all.getData()) + half, all.getSize() - half);
+            auto* g = new juce::DynamicObject();
+            g->setProperty ("paths", juce::Array<juce::var> { "group1-shard1of2", "group1-shard2of2" });
+            g->setProperty ("weights", wl);
+            dir.getChildFile ("weights_manifest.json").replaceWithText (juce::JSON::toString (juce::Array<juce::var> { juce::var (g) }));
+            dir.getChildFile ("config.json").replaceWithText (R"({"type":"MusicVAE","dataConverter":{"type":"GrooveConverter","args":{"numSteps":32,"tapify":true}}})");
+        }
+        AiDrummer::Model model;
+        juce::String err;
+        CHECK (model.load (dir, err) && model.isLoaded() && model.stepsPerChunk() == 32, "ai drummer: loads a Magenta.js checkpoint (split, quantised shards) " + err);
+        {
+            juce::String e2;
+            AiDrummer::Model broken;
+            dir.getChildFile ("group1-shard2of2").deleteFile();
+            CHECK (! broken.load (dir, e2) && e2.isNotEmpty(), "ai drummer: a damaged download is refused (" + e2 + ")");
+        }
+        const auto riff = makeRiff (notes, sr, step, 32, false);
+        const auto rhythm = AiDrummer::detect (riff, sr, step, 32);
+        AiDrummer::Options o;
+        const auto exact = model.drumify (rhythm, -1, 1), exact2 = model.drumify (rhythm, -1, 2);
+        bool same = exact.size() == 32 && exact2.size() == 32;
+        for (size_t k = 0; same && k < exact.size(); ++k) for (int d = 0; d < AiDrummer::Drum::count; ++d) same = same && exact[k][(size_t) d].on == exact2[k][(size_t) d].on;
+        auto a = AiDrummer::generate (model, rhythm, 4, 2, o, err);
+        CHECK (a && a->bars == 2 && a->length() == 32 && same, "ai drummer: makes a 2-bar part; the model's most likely groove doesn't depend on the seed");
+        o.variation = 0.6f; o.seed = 1;
+        auto c1 = AiDrummer::generate (model, rhythm, 4, 2, o, err);
+        auto c2 = AiDrummer::generate (model, rhythm, 4, 2, o, err);
+        o.seed = 2;
+        auto c3 = AiDrummer::generate (model, rhythm, 4, 2, o, err);
+        CHECK (c1 && c2 && c3 && c1->pattern == c2->pattern && c1->pattern != c3->pattern, "ai drummer: variations change with the seed, and the same seed gives the same part");
+        auto one = AiDrummer::generate (model, AiDrummer::detect (riff, sr, step, 16), 4, 1, o, err);
+        auto eight = AiDrummer::generate (model, rhythm, 4, 8, o, err);
+        auto waltz = AiDrummer::generate (model, AiDrummer::detect (riff, sr, step, 24), 3, 2, o, err);
+        CHECK (one && one->length() == 16 && eight && eight->bars == 4 && eight->length() == 64 && waltz && waltz->length() == 24,
+               "ai drummer: 1-bar riffs, long riffs (first 4 bars) and 3/4 riffs get parts of the right length");
+        CHECK (! AiDrummer::generate (model, AiDrummer::Rhythm { std::vector<float> (32, 0.0f), std::vector<float> (32, 0.0f) }, 4, 2, o, err) && err.isNotEmpty(),
+               "ai drummer: says so when there's nothing to listen to");
+        dir.deleteRecursively();
+
+        {
+            AiDrummer::Rhythm busy { std::vector<float> (32, 0.5f), std::vector<float> (32, 0.0f) };
+            for (int s2 = 0; s2 < 32; s2 += 4) busy.strength[(size_t) s2] = 0.9f;   // accents on the beats
+            busy.strength[6] = 0.95f;                                               // and one off the beat
+            const auto acc = AiDrummer::accents (busy, 0.45f);
+            bool beats = true; for (int s2 = 0; s2 < 32; s2 += 4) beats = beats && acc.strength[(size_t) s2] > 0;
+            CHECK (acc.numNotes() == 11 && beats && acc.strength[6] > 0 && acc.strength[1] == 0,
+                   "ai drummer: in a busy riff it follows the accents (" + juce::String (acc.numNotes()) + " of 32 notes kept)");
+            AiDrummer::Rhythm sparse { std::vector<float> (32, 0.0f), std::vector<float> (32, 0.0f) };
+            sparse.strength[0] = sparse.strength[6] = sparse.strength[11] = 0.4f;
+            CHECK (AiDrummer::accents (sparse, 0.45f).numNotes() == 3, "ai drummer: a sparse riff is followed note for note");
+        }
+        // The real model, when it's installed here: the same groove as Magenta.js's own code.
+        if (auto modelDir = juce::SystemStats::getEnvironmentVariable ("RF_AI_MODEL", {}); modelDir.isNotEmpty())
+        {
+            AiDrummer::Model real; juce::String e;
+            const auto refDir = juce::File (__FILE__).getSiblingFile ("ai_reference");
+            const auto tapsList = juce::JSON::parse (refDir.getChildFile ("taps.json"));
+            const auto want = juce::JSON::parse (refDir.getChildFile ("magenta.json"));
+            AiDrummer::Rhythm taps { std::vector<float> (32, 0.0f), std::vector<float> (32, 0.0f) };
+            if (auto* a = tapsList.getArray()) for (auto& t : *a) { taps.strength[(size_t) (int) t[0]] = 1.0f; taps.offset[(size_t) (int) t[0]] = (float) (double) t[1]; }
+            bool ok = real.load (juce::File (modelDir), e) && want.size() == 32 * 27;
+            float worst = 0;
+            if (ok)
+            {
+                const auto got = real.drumify (taps, -1, 1);
+                for (int s2 = 0; s2 < 32 && ok; ++s2)
+                    for (int d = 0; d < 9; ++d)
+                    {
+                        const auto& h = got[(size_t) s2][(size_t) d];
+                        const float w[3] = { (float) (double) want[s2 * 27 + d], (float) (double) want[s2 * 27 + 9 + d], (float) (double) want[s2 * 27 + 18 + d] };
+                        ok = ok && h.on == (w[0] > 0.5f);
+                        worst = juce::jmax (worst, std::abs (h.velocity - w[1]), std::abs (h.offset - w[2]));
+                    }
+            }
+            CHECK (ok && worst < 1.0e-4f, "ai drummer: the real model writes exactly what Magenta.js does (largest difference " + juce::String (worst, 7) + ") " + e);
+        }
+        std::vector<AiDrummer::GrooveStep> g (16);
+        g[0][AiDrummer::Drum::kick] = { true, 0.9f, 0 };
+        g[4][AiDrummer::Drum::snare] = { true, 0.6f, 0 };
+        g[5][AiDrummer::Drum::snare] = { true, 0.2f, 0 };
+        g[2][AiDrummer::Drum::closedHat] = { true, 0.5f, 0 };
+        g[2][AiDrummer::Drum::openHat] = { true, 0.5f, 0 };
+        g[8][AiDrummer::Drum::midTom] = { true, 0.5f, 0 };
+        const auto part = AiDrummer::toPart (g, 4, 1);
+        CHECK (part.pattern[Lane::kick][0] == Step::accent && part.pattern[Lane::snare][4] == Step::hit && part.pattern[Lane::snare][5] == Step::ghost
+               && part.pattern[Lane::ohh][2] == Step::hit && part.pattern[Lane::chh][2] == Step::off && part.pattern[Lane::tom][8] == Step::hit,
+               "ai drummer: the groove becomes a pattern (accents, ghost notes, toms, one hi-hat at a time)");
     }
 
     // 1.9.7: quitting crashed on macOS because the TONE3000 threads were only stopped by exit()

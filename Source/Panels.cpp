@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "Panels.h"
+#include "AiDrummerBox.h"
 #include "KitLibrary.h"
 #include "Drums.h"
 #include "ToneLibrary.h"
@@ -652,7 +653,7 @@ DrumPanel::DrumPanel (AppState& s) : st (s)
                            "no open hats or toms); up for louder, busier drums (accents on the beat, fuller hats, a crash on every bar). "
                            "In the middle the pattern plays as written. Double-click to go back to the middle.");
     volume = std::make_unique<Knob> ("Volume", 0.0, 1.2, 0.01, 0.8, [] (double v) { return juce::String (20 * std::log10 (juce::jmax (v, 0.001)), 1) + " dB"; }, Knob::black);
-    for (auto* c : std::initializer_list<juce::Component*> { &enabled, &style, &unit, &kit, &length, &importBtn, &room, &roomLevel, swing.get(), intensity.get(), volume.get(), &crash, &fill, &reset, &copyAll, &moreKits, &grid }) addAndMakeVisible (c);
+    for (auto* c : std::initializer_list<juce::Component*> { &enabled, &style, &unit, &kit, &length, &importBtn, &aiBtn, &room, &roomLevel, swing.get(), intensity.get(), volume.get(), &crash, &fill, &reset, &copyAll, &moreKits, &grid }) addAndMakeVisible (c);
     DrumPatterns::get().addChangeListener (this);
     style.setTooltip ("Pick a pattern by genre. Real drummers' grooves (Groove MIDI Dataset) and RiffForge's own; numbers show the tempo they were played at");
     length.getProperties().set ("lcd", true);
@@ -661,6 +662,8 @@ DrumPanel::DrumPanel (AppState& s) : st (s)
     length.onChange = [this] { setLength (length.getSelectedId()); };
     importBtn.setTooltip ("Add your own MIDI drum grooves (.mid). General MIDI drum notes; the main groove is found and looped");
     importBtn.onClick = [this] { importMidi(); };
+    aiBtn.setTooltip ("Play a riff, and the AI Drummer writes a drum part that follows it");
+    aiBtn.onClick = [this] { showAiDrummer(); };
     // the room the drummer plays in (for the whole song)
     room.getProperties().set ("lcd", true);
     for (int i = 0; i < (int) DrumRoom::rooms().size(); ++i)
@@ -892,6 +895,14 @@ void DrumPanel::setLength (int bars)
     d.style = "Custom";
     st.changed (R_DRUMS | R_EDITOR);
 }
+
+void DrumPanel::showAiDrummer()
+{
+    auto box = std::make_unique<AiDrummerBox> (st);
+    juce::CallOutBox::launchAsynchronously (std::move (box), aiBtn.getScreenBounds(), nullptr);
+}
+
+std::unique_ptr<juce::Component> DrumPanel::aiDrummerForTesting() { return std::make_unique<AiDrummerBox> (st); }
 
 void DrumPanel::importMidi()
 {
@@ -1234,7 +1245,8 @@ void DrumPanel::resized()
     // above the grid: the pattern's length and importing on the left, the room on the right
     auto tb = toolbar();
     length.setBounds (tb.removeFromLeft (96)); tb.removeFromLeft (8);
-    importBtn.setBounds (tb.removeFromLeft (124));
+    importBtn.setBounds (tb.removeFromLeft (124)); tb.removeFromLeft (8);
+    aiBtn.setBounds (tb.removeFromLeft (122));
     roomLevel.setBounds (tb.removeFromRight (juce::jmin (130, juce::jmax (60, tb.getWidth() / 4))));
     tb.removeFromRight (6);
     room.setBounds (tb.removeFromRight (170));

@@ -105,7 +105,11 @@ private:
     AppState& st;
     LedToggle enabled;
     juce::ComboBox style, unit, kit, length, room;
-    juce::TextButton importBtn { "IMPORT MIDI..." };
+    juce::TextButton importBtn { "IMPORT MIDI..." }, aiBtn { "AI DRUMMER..." };
+public:
+    void showAiDrummer();   // the AI DRUMMER pop-up (also used for screenshots)
+    std::unique_ptr<juce::Component> aiDrummerForTesting();
+private:
     juce::Slider roomLevel;
     juce::Rectangle<int> toolbar() const;   // the row above the step grid
     std::unique_ptr<Knob> swing, intensity, volume;
