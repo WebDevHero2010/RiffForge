@@ -279,7 +279,7 @@ void KitManagerPanel::paint (juce::Graphics& g)
     g.drawText ("Drum Kits", head.removeFromTop (28), juce::Justification::centredLeft);
     g.setColour (Theme::muted);
     g.setFont (juce::FontOptions (13.0f));
-    g.drawFittedText ("The kit is saved with each song. Extra kits download from their makers' GitHub pages, and you can delete them any time.",
+    g.drawFittedText ("The kit is saved with each song. Extra kits are free downloads, and you can delete them any time.",
                       head, juce::Justification::topLeft, 1, 0.85f);
 
     auto header = [&] (juce::Rectangle<int> a, const juce::String& t, const juce::String& right)

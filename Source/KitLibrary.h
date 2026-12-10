@@ -18,6 +18,7 @@ struct DownloadableKit
     juce::String shortCredit;    // for the drum machine's display
     juce::String licence, licenceUrl, homepage;
     juce::String url;            // zip of the kit
+    juce::String sha256;         // the zip's checksum, when the URL could change (a release file); empty: not checked
     juce::int64 downloadBytes = 0;   // about how big the download is
     juce::String sfzName;        // the kit file to look for once unpacked
     juce::String fixFrom, fixTo; // a correction made to the kit file after unpacking (empty: none)
@@ -30,6 +31,8 @@ public:
     static KitLibrary& get();
     static const std::vector<DownloadableKit>& catalogue();
     static const DownloadableKit* find (const juce::String& id);
+    // A downloaded zip is the expected one (always true for kits without a checksum).
+    static bool checksumMatches (const DownloadableKit&, const juce::File& zip);
 
     void setRoot (const juce::File& kitsFolder);
     juce::File getRoot() const { return root; }

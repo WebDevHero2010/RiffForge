@@ -8,6 +8,15 @@
 static const char* kMarker = "riffforge-kit.json";
 
 // ------------------------------------------------------------------ catalogue
+static juce::String kitReleaseUrl (const juce::String& file)
+{
+    return "https://github.com/WebDevHero2010/RiffForge/releases/download/drum-kits/" + file;
+}
+// the converted kits' zips (Tools/kits), as uploaded
+#define BLACK_FREITAG_SHA256 "f62e753e47274f293a630f348fb8b7d236ec9f58b0880815518f781d77d119d3"
+#define BLACK_FREITAG_BYTES 51'893'777
+#define CROCELL_SHA256 "b12bb04de6b51372917dcf839e59511ab99f1a2bbda6e8f27ed4d5a184ea2a3b"
+#define CROCELL_BYTES 88'970'123
 const std::vector<DownloadableKit>& KitLibrary::catalogue()
 {
     static const std::vector<DownloadableKit> kits = []
@@ -64,9 +73,55 @@ const std::vector<DownloadableKit>& KitLibrary::catalogue()
             k.map.trim = 3.2f;
             v.push_back (k);
         }
+        // Metal kits, converted by RiffForge to SFZ (Tools/kits) and kept on the "drum-kits"
+        // pre-release of RiffForge's GitHub repository.
+        {
+            DownloadableKit k;
+            k.id = "Black Freitag Kit";
+            k.description = "Pre-mixed rock and metal kit: Pearl Forum drums, Zildjian cymbals and a china";
+            k.credit = "The Maledict (Ian McLean, Karl Freitag); SFZ version by RiffForge";
+            k.shortCredit = "by The Maledict";
+            k.licence = "CC BY 4.0"; k.licenceUrl = "https://creativecommons.org/licenses/by/4.0/";
+            k.homepage = "https://musical-artifacts.com/artifacts/7379";
+            k.url = kitReleaseUrl ("Black-Freitag-Kit-1.1-sfz.zip");
+            k.sha256 = BLACK_FREITAG_SHA256;
+            k.downloadBytes = BLACK_FREITAG_BYTES;
+            k.sfzName = "Black Freitag Rock and Metal Kit.sfz";
+            // 35 is the kick as recorded (36: a semitone up); 57 is the crash a semitone up, so
+            // alternating crashes sound like two; 52 is the china
+            k.map.kick = 35; k.map.snare = 38; k.map.hatClosed = 42; k.map.hatOpen = 46; k.map.ride = 51;
+            k.map.crash1 = 49; k.map.crash2 = 57; k.map.tomHigh = 50; k.map.tomMid = 47; k.map.tomFloor = 43;
+            k.map.trim = 3.6f;   // level-matched to the other kits, peaks kept clear of clipping
+            v.push_back (k);
+        }
+        {
+            DownloadableKit k;
+            k.id = "Crocell Kit";
+            k.description = "Metal band Crocell's kit: double kick, chinas, splashes; 15 mics mixed to stereo";
+            k.credit = "Lars Muldjord / DrumGizmo, Crocell and JBOSound; stereo mix by RiffForge";
+            k.shortCredit = "by DrumGizmo and Crocell";
+            k.licence = "CC BY 4.0"; k.licenceUrl = "https://creativecommons.org/licenses/by/4.0/";
+            k.homepage = "https://www.drumgizmo.org/wiki/doku.php?id=kits:crocellkit";
+            k.url = kitReleaseUrl ("Crocell-Kit-1.1-sfz.zip");
+            k.sha256 = CROCELL_SHA256;
+            k.downloadBytes = CROCELL_BYTES;
+            k.sfzName = "Crocell Kit.sfz";
+            // its own MIDI map: 36 the right foot's kick, 49/57 left and right crashes
+            k.map.kick = 36; k.map.snare = 38; k.map.hatClosed = 42; k.map.hatOpen = 46; k.map.ride = 51;
+            k.map.crash1 = 49; k.map.crash2 = 57; k.map.tomHigh = 48; k.map.tomMid = 47; k.map.tomFloor = 43;
+            k.map.trim = 4.6f;   // level-matched to the other kits, peaks kept clear of clipping
+            v.push_back (k);
+        }
         return v;
     }();
     return kits;
+}
+
+bool KitLibrary::checksumMatches (const DownloadableKit& def, const juce::File& zip)
+{
+    if (def.sha256.isEmpty()) return true;
+    juce::FileInputStream in (zip);
+    return in.openedOk() && juce::SHA256 (in).toHexString() == def.sha256;
 }
 
 const DownloadableKit* KitLibrary::find (const juce::String& id)
@@ -206,6 +261,18 @@ void KitLibrary::download (const juce::String& id)
             Status f; f.state = flag->load() ? State::notInstalled : State::failed; f.message = flag->load() ? juce::String() : err;
             setStatus (def.id, f);
             return;
+        }
+        if (def.sha256.isNotEmpty())
+        {
+            Status c; c.state = State::unpacking; c.progress = 0; c.message = "Checking the download...";
+            setStatus (def.id, c);
+            if (! checksumMatches (def, zip))
+            {
+                zip.deleteFile();
+                Status f; f.state = State::failed; f.message = "The download was damaged or isn't the expected kit. Please try again.";
+                setStatus (def.id, f);
+                return;
+            }
         }
         if (! installFromZip (def, zip, err, [&] (double p)
         {

@@ -375,22 +375,26 @@ int main (int argc, char** argv)
 
     // ---------------------------------------------------------------- downloadable kits (sfizz)
     {
-        // catalogue: three kits, pinned GitHub downloads, credits and licences, no clash with built-ins
+        // catalogue: five kits, each either a GitHub download pinned to a commit or one of RiffForge's
+        // own "drum-kits" release files with its SHA-256; credits and licences; no clash with built-ins
         {
             const auto& cat = KitLibrary::catalogue();
-            bool ok = cat.size() == 3;
+            bool ok = cat.size() == 5;
             juce::StringArray ids;
             for (auto& k : cat)
             {
-                const auto sha = k.url.fromLastOccurrenceOf ("/", false, false).upToFirstOccurrenceOf (".zip", false, false);
-                ok = ok && k.url.startsWith ("https://github.com/") && k.url.endsWith (".zip") && sha.length() == 40 && sha.containsOnly ("0123456789abcdef")
+                const auto commit = k.url.fromLastOccurrenceOf ("/", false, false).upToFirstOccurrenceOf (".zip", false, false);
+                const bool pinned = commit.length() == 40 && commit.containsOnly ("0123456789abcdef");
+                const bool released = k.url.startsWith ("https://github.com/WebDevHero2010/RiffForge/releases/download/drum-kits/")
+                                      && k.sha256.length() == 64 && k.sha256.containsOnly ("0123456789abcdef");
+                ok = ok && k.url.startsWith ("https://github.com/") && k.url.endsWith (".zip") && (pinned || released)
                      && k.homepage.startsWith ("https://") && k.licence.startsWith ("CC BY") && k.licenceUrl.startsWith ("https://creativecommons.org/")
-                     && k.credit.isNotEmpty() && k.shortCredit.isNotEmpty() && k.sfzName.endsWith (".sfz") && k.downloadBytes > 100'000'000
+                     && k.credit.isNotEmpty() && k.shortCredit.isNotEmpty() && k.sfzName.endsWith (".sfz") && k.downloadBytes > 20'000'000
                      && ! Kits::names().contains (k.id) && ! ids.contains (k.id);
                 ids.add (k.id);
             }
-            CHECK (ok && KitLibrary::find ("Salamander Drumkit") != nullptr && KitLibrary::find ("Black Pearl") == nullptr,
-                   "kit downloads: catalogue lists three pinned, credited kits (" + ids.joinIntoString (", ") + ")");
+            CHECK (ok && KitLibrary::find ("Salamander Drumkit") != nullptr && KitLibrary::find ("Crocell Kit") != nullptr && KitLibrary::find ("Black Pearl") == nullptr,
+                   "kit downloads: catalogue lists five pinned or checksummed, credited kits (" + ids.joinIntoString (", ") + ")");
         }
 
         // A tiny SFZ kit in the style of the real ones: #define, #include, default_path with
@@ -470,6 +474,17 @@ int main (int argc, char** argv)
         auto root = work.getChildFile ("Kits");
         auto& lib = KitLibrary::get();
         lib.setRoot (root);
+        {
+            auto z = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("rf_sum_test.zip");
+            z.replaceWithText ("pretend kit");
+            DownloadableKit d; d.sha256 = juce::SHA256 (z).toHexString();
+            const bool good = KitLibrary::checksumMatches (d, z);
+            z.appendText ("!");
+            const bool tampered = KitLibrary::checksumMatches (d, z);
+            DownloadableKit pinned;   // a commit-pinned kit has no checksum
+            CHECK (good && ! tampered && KitLibrary::checksumMatches (pinned, z), "kit downloads: a release kit's zip must match its SHA-256");
+            z.deleteFile();
+        }
         DownloadableKit def = KitLibrary::catalogue()[0];
         def.sfzName = "Test Kit.sfz";
         auto zip = work.getChildFile ("kit.zip");
@@ -612,9 +627,11 @@ int main (int argc, char** argv)
     {
         auto root = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("rf_kit_probe");
         root.deleteRecursively(); root.createDirectory();
-        const std::map<juce::String, juce::String> repos { { "Muldjord Kit", "DrumGizmo.MuldjordKit" }, { "Salamander Drumkit", "salamander-drumkit" }, { "DRS Kit", "DrumGizmo.DRSKit" } };
+        const std::map<juce::String, juce::String> repos { { "Muldjord Kit", "DrumGizmo.MuldjordKit" }, { "Salamander Drumkit", "salamander-drumkit" }, { "DRS Kit", "DrumGizmo.DRSKit" },
+                                                           { "Black Freitag Kit", "Black-Freitag-Kit" }, { "Crocell Kit", "Crocell-Kit" } };
         for (auto& k : KitLibrary::catalogue())
         {
+            if (! repos.count (k.id) || ! juce::File (probeDir).getChildFile (repos.at (k.id)).isDirectory()) { std::cout << "PROBE " << k.id << ": not here, skipped\n"; continue; }
             auto repo = juce::File (probeDir).getChildFile (repos.at (k.id));
             juce::File sfz;
             for (auto& f : repo.findChildFiles (juce::File::findFiles, true, k.sfzName))
@@ -700,7 +717,7 @@ int main (int argc, char** argv)
         {
             juce::AudioBuffer<float> all (2, 0);
             for (auto style : { "Rock", "Funk", "Half-Time", "Ballad", "Metal" })
-                for (auto kitName : { "Black Pearl", "Muldjord Kit", "Salamander Drumkit", "DRS Kit" })
+                for (auto kitName : { "Black Pearl", "Black Freitag Kit", "Crocell Kit" })
                 {
                     Project q = Project::createDemo();
                     q.drumKit = kitName;
