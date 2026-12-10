@@ -7,6 +7,7 @@
 #include "Drums.h"
 #include "DrumRoom.h"
 #include "AmpRack.h"
+#include "Bass.h"
 
 // Immutable, audio-thread-friendly copy of everything playback needs.
 struct RiffSnap
@@ -19,6 +20,8 @@ struct RiffSnap
     std::vector<std::shared_ptr<const juce::AudioBuffer<float>>> takes;
     std::vector<float> gainL, gainR;   // this riff's layer mix
     float drumGain = 0.8f;
+    BassPart bass;                     // the Virtual Bassist's part
+    float bassGain = 0.0f;
     RackSettings rack;                 // this riff's guitar tone
 };
 
@@ -27,6 +30,7 @@ struct Snapshot
     double sr = 48000;
     const SampleKit* drumKit = nullptr;   // Virtual Drummer kit (null = classic synth); lives for the app's lifetime
     std::shared_ptr<SfzKitPlayer> sfzKit; // a downloaded kit, when the song uses one and it's loaded
+    std::shared_ptr<BassPlayer> bass;     // the Virtual Bassist's bass, once loaded
     bool metronome = true;
     float roomLevel = 0.0f;               // how much of the drum room to add (the room itself: SongRenderer::room)
     bool drumPlugin = false;              // the drums go out as MIDI to the instrument plugin
@@ -43,12 +47,12 @@ struct Snapshot
 
 using ResampleCache = std::map<juce::String, std::pair<double, std::shared_ptr<const juce::AudioBuffer<float>>>>;
 
-// only: -1 full mix, -2 drums only, >= 0 that track only
+// only: -1 full mix, -2 drums only, -3 bass only, >= 0 that track only
 // player: the loaded downloadable kit to use if the song asks for it (else Black Pearl stands in).
 // drumPluginReady: the song's drum instrument plugin is loaded (else Black Pearl stands in for it).
 std::shared_ptr<Snapshot> buildSnapshot (const Project&, double sampleRate, const std::vector<juce::String>& songSegments,
                                          int only = -1, ResampleCache* cache = nullptr, std::shared_ptr<SfzKitPlayer> player = {},
-                                         bool drumPluginReady = false);
+                                         bool drumPluginReady = false, std::shared_ptr<BassPlayer> bass = {});
 
 enum class PlayMode { loop, song, recordOnce };
 
@@ -69,7 +73,7 @@ public:
         room.prepare (sr, busSize);
         busL.assign ((size_t) busSize, 0.0f); busR.assign ((size_t) busSize, 0.0f);
     }
-    void reset() { drums.reset(); room.reset(); }
+    void reset() { drums.reset(); room.reset(); bassReset = true; }
     // The room the drummer plays in (set from the message thread: room.setRoom).
     DrumRoom room;
     // Adds n samples of playback into L/R and advances the transport.
@@ -99,6 +103,13 @@ private:
     void renderDrums (float* L, float* R, int n, float gain);
     static constexpr int busSize = 16384;
     std::vector<float> busL, busR;
+    // the bass's sounding notes, and when they end (on the renderer's clock)
+    struct BassNoteOn { int pitch = 0; juce::int64 offAt = 0; };
+    std::array<BassNoteOn, 16> bassOn {};
+    int numBassOn = 0;
+    std::atomic<bool> bassReset { false };
+    float lastBassGain = 0.0f;
+    void renderBass (const Snapshot&, const RiffSnap*, const Transport&, float* L, float* R, int n);
     float* blockL = nullptr; float* blockR = nullptr;
     bool useBus = false;
     DrumSynth drums;
@@ -133,6 +144,8 @@ public:
     void rackChanged();          // the shown riff's tone was edited: apply it now
     // Stop using a downloaded kit (before deleting its files).
     void releaseKit (const juce::String& kitId);
+    void releaseBass (const juce::String& id);   // before its files are deleted
+    bool bassReady() const;                     // the bass is loaded (the Virtual Bassist can play)
     // Kit loading progress / problems, for a toast. Message thread.
     std::function<void (const juce::String&)> onKitMessage;
     bool isKitLoading() const { return loadingKit.isNotEmpty(); }
@@ -252,6 +265,9 @@ private:
     std::vector<std::shared_ptr<Snapshot>> graveyard;
     void updateKitPlayer();
     std::shared_ptr<SfzKitPlayer> livePlayer;
+    void updateBassPlayer();
+    std::shared_ptr<BassPlayer> liveBass;
+    juce::String loadingBass, missingBassReported;
     juce::String loadingKit, missingKitReported;
     std::shared_ptr<bool> aliveToken = std::make_shared<bool> (true);
     ResampleCache resampleCache;

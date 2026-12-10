@@ -104,6 +104,71 @@ struct DrumRow : RowBase
     juce::Label name, styleLbl; juce::TextButton m, so; juce::Slider vol;
 };
 
+// The Virtual Bassist's lane: its notes, higher notes drawn higher.
+struct BassRow : RowBase
+{
+    BassRow (AppState& s) : RowBase (s)
+    {
+        name.setText ("Bass", juce::dontSendNotification);
+        name.setFont (juce::FontOptions (14.0f, juce::Font::bold));
+        name.setColour (juce::Label::textColourId, Theme::muted);
+        miniButton (m, "M", "Mute bass"); miniButton (so, "S", "Solo bass");
+        m.setToggleState (st.riff().bassMute, juce::dontSendNotification);
+        so.setToggleState (st.riff().bassSolo, juce::dontSendNotification);
+        m.getProperties().set ("onColour", (juce::int64) Theme::mute.getARGB());
+        m.onClick = [this] { auto& r = st.riff(); r.bassMute = ! r.bassMute; st.changed (R_EDITOR); };
+        so.onClick = [this] { auto& r = st.riff(); r.bassSolo = ! r.bassSolo; st.changed (R_EDITOR); };
+        vol.setSliderStyle (juce::Slider::LinearHorizontal);
+        vol.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+        vol.setRange (0, 1.2, 0.01);
+        vol.setValue (st.riff().bassVolume, juce::dontSendNotification);
+        vol.setDoubleClickReturnValue (true, 0.8);
+        vol.setTooltip ("Bass volume in this riff");
+        vol.onValueChange = [this] { st.riff().bassVolume = (float) vol.getValue(); st.changed (0); };
+        const auto& b = st.riff().bass;
+        styleLbl.setText (b.enabled ? (b.style.isNotEmpty() ? b.style : juce::String ("on")) : juce::String ("off"), juce::dontSendNotification);
+        styleLbl.setColour (juce::Label::textColourId, Theme::muted);
+        styleLbl.setFont (juce::FontOptions (12.0f));
+        for (auto* c : std::initializer_list<juce::Component*> { &name, &m, &so, &vol, &styleLbl }) addAndMakeVisible (c);
+        setTooltip ("Click the lane to open the Virtual Bassist");
+    }
+    void resized() override
+    {
+        auto r = getLocalBounds().removeFromLeft (LanesComponent::headW).reduced (8, 12);
+        r.removeFromLeft (32);
+        name.setBounds (r.removeFromLeft (80));
+        m.setBounds (r.removeFromLeft (26)); r.removeFromLeft (4);
+        so.setBounds (r.removeFromLeft (26)); r.removeFromLeft (6);
+        vol.setBounds (r.removeFromLeft (96)); r.removeFromLeft (8);
+        styleLbl.setBounds (r);
+    }
+    void paintBody (juce::Graphics& g, juce::Rectangle<int> body) override
+    {
+        const auto& b = st.riff().bass;
+        if (! b.enabled || b.notes.empty() || b.length() <= 0) return;
+        const int total = b.stepsPerBar * st.riff().bars;
+        if (total <= 0 || b.stepsPerBar != st.riff().beatsPerBar * 4) return;
+        int lo = 127, hi = 0;
+        for (auto& n : b.notes) { lo = juce::jmin (lo, n.pitch); hi = juce::jmax (hi, n.pitch); }
+        const float span = (float) juce::jmax (12, hi - lo);
+        const float top = (float) body.getY() + 8, h = (float) body.getHeight() - 22;
+        g.setColour (juce::Colour (0xff4fc3f7));
+        for (int rep = 0; rep * b.length() < total; ++rep)
+            for (auto& n : b.notes)
+            {
+                const int at = rep * b.length() + n.step;
+                if (at >= total) continue;
+                const float x = body.getX() + (float) at / total * body.getWidth();
+                const float w = juce::jmax (2.0f, (float) juce::jmin (n.length, total - at) / total * body.getWidth() - 1.5f);
+                const float y = top + (1.0f - (float) (n.pitch - lo) / span) * h;
+                g.setOpacity (0.45f + 0.55f * n.velocity / 127.0f);
+                g.fillRoundedRectangle (x, y, w, 6.0f, 2.0f);
+            }
+    }
+    void mouseDown (const juce::MouseEvent& e) override { if (e.x > LanesComponent::headW && st.showTab) st.showTab ("VIRTUAL BASSIST"); }
+    juce::Label name, styleLbl; juce::TextButton m, so; juce::Slider vol;
+};
+
 struct TrackRow : RowBase
 {
     TrackRow (AppState& s, LanesComponent& o, int i) : RowBase (s), owner (o), index (i)
@@ -337,6 +402,7 @@ void LanesComponent::rebuild()
     rows.clear();
     auto* d = rows.add (new DrumRow (st));
     addAndMakeVisible (d);
+    addAndMakeVisible (rows.add (new BassRow (st)));
     for (int i = 0; i < st.project.numTracks(); ++i) addAndMakeVisible (rows.add (new TrackRow (st, *this, i)));
     addLayerBtn.setEnabled (st.project.numTracks() < kMaxTracks);
     overlay.toFront (false);

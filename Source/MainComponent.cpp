@@ -342,8 +342,10 @@ MainComponent::MainComponent (AudioEngine& e, juce::ApplicationProperties& props
     tunerPanel = std::make_unique<TunerPanel> (st);
     setupPanel = std::make_unique<SetupPanel> (st);
     setupPanel->onCheckForUpdates = [this] { checkForUpdates (true); };
-    tabPanels = { &lanesView, drumPanel.get(), ampPanel.get(), pluginPanel.get(), tunerPanel.get(), setupPanel.get() };
-    const juce::StringArray tabNames { "LAYERS", "VIRTUAL DRUMMER", "AMP RACK", "PLUGINS", "TUNER", "SETTINGS" };
+    bassPanel = std::make_unique<BassPanel> (st);
+    bassPanel->onDeleteBass = [this] (const juce::String& id) { engine.releaseBass (id); };
+    tabPanels = { &lanesView, drumPanel.get(), bassPanel.get(), ampPanel.get(), pluginPanel.get(), tunerPanel.get(), setupPanel.get() };
+    const juce::StringArray tabNames { "LAYERS", "VIRTUAL DRUMMER", "VIRTUAL BASSIST", "AMP RACK", "PLUGINS", "TUNER", "SETTINGS" };
     for (int i = 0; i < tabNames.size(); ++i)
     {
         auto* b = tabButtons.add (new juce::TextButton (tabNames[i]));
@@ -357,6 +359,7 @@ MainComponent::MainComponent (AudioEngine& e, juce::ApplicationProperties& props
     {
         const char* tips[] = { "Layers - light is on when this riff has recordings (red while recording)",
                                "Virtual Drummer - RiffForge's built-in drums; light is on when they play in this riff",
+                               "Virtual Bassist - a bass player who listens to your riff and plays along; light is on when the bass plays in this riff",
                                "Amp Rack - this riff's guitar tone: amps, NAM captures, cab IRs and effects. Light is on when any of it is switched on",
                                "Plugins - light is on when at least one plugin is active (not bypassed)",
                                "Tuner - light is on when your guitar input is on",
@@ -455,7 +458,7 @@ MainComponent::MainComponent (AudioEngine& e, juce::ApplicationProperties& props
 
     // The animated background repaints the window every frame; cache the bigger panels as
     // images so they are only redrawn when they change themselves.
-    for (auto* c : std::initializer_list<juce::Component*> { &timeline, &grid, &lanes, &progress, &notes, drumPanel.get(), ampPanel.get(),
+    for (auto* c : std::initializer_list<juce::Component*> { &timeline, &grid, &lanes, &progress, &notes, drumPanel.get(), bassPanel.get(), ampPanel.get(),
                                                              pluginPanel.get(), tunerPanel.get(), setupPanel.get(), masterKnob.get(), clickKnob.get(),
                                                              inGainKnob.get(), &gridScroll, &laneScroll })
         c->setBufferedToImage (true);
@@ -549,6 +552,7 @@ void MainComponent::applyRefresh (int f)
     }
     if (f & R_AMP) ampPanel->rebuild();
     if (f & R_DRUMS) drumPanel->rebuild();
+    if (f & (R_DRUMS | R_EDITOR | R_RIFFS)) bassPanel->rebuild();
     if (f & R_PLUGINS) pluginPanel->rebuild();
     if (f & R_SETUP)
     {
@@ -905,6 +909,7 @@ void MainComponent::updateTabLights()
     const L lights[] = {
         { rec || rf.numTakes() > 0, rec ? Theme::rec : Theme::ok },                                   // LAYERS
         { rf.drums.enabled && ! rf.drumMute, Theme::ok },                                     // DRUMS
+        { rf.bass.enabled && ! rf.bassMute && ! rf.bass.notes.empty(), Theme::ok },          // BASS
         { rack.gate.on || rack.comp.on || rack.amp.on || rack.cab.on || rack.chorus.on || rack.delay.on || rack.reverb.on, Theme::ok },   // AMP RACK
         { plug, Theme::ok },                                                                          // PLUGINS
         { engine.isInputEnabled(), Theme::ok },                                                       // TUNER
@@ -966,6 +971,7 @@ void MainComponent::timerCallback()
         lanes.setPlayhead (-1, false);
         grid.setLive ({});
         drumPanel->setPlayStep (-1);
+        bassPanel->setPlayStep (-1);
         timeline.setPlayhead (-1);
         return;
     }
@@ -979,6 +985,8 @@ void MainComponent::timerCallback()
         const auto& d = st.riff().drums;
         const int bars = juce::jmax (1, d.bars);
         drumPanel->setPlayStep (here ? ((pos.bar - 1) % bars) * d.stepsPerBar() + pos.step : -1);
+        const auto& b = st.riff().bass;
+        bassPanel->setPlayStep (here && b.bars > 0 ? ((pos.bar - 1) % b.bars) * b.stepsPerBar + pos.step : -1);
     }
     if (engine.mode() == PlayMode::song)
     {

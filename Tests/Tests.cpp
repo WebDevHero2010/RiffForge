@@ -23,6 +23,8 @@
 #include "DrumRoom.h"
 #include "RackEffects.h"
 #include "AiDrummer.h"
+#include "VirtualBassist.h"
+#include "Bass.h"
 
 static int failures = 0;
 #define CHECK(cond, msg) do { if (cond) std::cout << "PASS  " << msg << "\n"; else { std::cout << "FAIL  " << msg << "\n"; ++failures; } } while (0)
@@ -54,10 +56,208 @@ struct FakeDevice : juce::AudioIODevice
 
 static float peakOf (const juce::AudioBuffer<float>& b) { return b.getMagnitude (0, b.getNumSamples()); }
 
+
+// ------------------------------------------------------------------ Virtual Bassist test riffs
+// A plucked string (Karplus-Strong): a guitar-like tone with real harmonics and decay.
+static void pluck (juce::AudioBuffer<float>& b, double sr, double t0, double t1, float midi, float gain, juce::Random& rnd)
+{
+    const double hz = 440.0 * std::pow (2.0, (midi - 69.0) / 12.0);
+    const int period = juce::jmax (2, (int) std::lround (sr / hz));
+    std::vector<float> line ((size_t) period);
+    for (auto& v : line) v = rnd.nextFloat() * 2.0f - 1.0f;
+    int idx = 0;
+    for (int i = (int) (t0 * sr); i < (int) (t1 * sr) && i < b.getNumSamples(); ++i)
+    {
+        const float v = line[(size_t) idx];
+        const float nxt = line[(size_t) ((idx + 1) % period)];
+        line[(size_t) idx] = 0.996f * 0.5f * (v + nxt);
+        idx = (idx + 1) % period;
+        for (int c = 0; c < b.getNumChannels(); ++c) b.addSample (c, i, v * gain);
+    }
+}
+
+struct TestNote { int step; std::vector<float> pitches; };   // a note or a chord
+static juce::AudioBuffer<float> makeGuitarRiff (const std::vector<TestNote>& notes, double sr, double step, int steps, float drive, int seed = 11)
+{
+    juce::AudioBuffer<float> b (2, (int) (sr * step * (steps + 2)));
+    b.clear();
+    juce::Random rnd (seed);
+    for (size_t k = 0; k < notes.size(); ++k)
+    {
+        const double t0 = notes[k].step * step, t1 = (k + 1 < notes.size() ? notes[k + 1].step : steps) * step;
+        for (size_t j = 0; j < notes[k].pitches.size(); ++j)
+            pluck (b, sr, t0 + j * 0.004, t1, notes[k].pitches[j], 0.5f / (float) notes[k].pitches.size(), rnd);   // a strum: strings a few ms apart
+    }
+    if (drive > 0)
+        for (int c = 0; c < b.getNumChannels(); ++c)
+            for (int i = 0; i < b.getNumSamples(); ++i) b.setSample (c, i, std::tanh (b.getSample (c, i) * drive) * 0.6f);
+    return b;
+}
+
+// How well the bassist hears test riffs: (roots right, pitches right incl. octave, notes).
+static std::array<int, 3> bassHearing (const std::vector<TestNote>& notes, float drive, bool chordsByRoot, std::vector<juce::String>* wrong = nullptr, int seed = 11)
+{
+    const double sr = 48000, step = 60.0 / 110 / 4;
+    const int steps = 32;
+    const auto riff = makeGuitarRiff (notes, sr, step, steps, drive, seed);
+    const auto heard = Bassist::hear (riff, sr, step, steps);
+    int roots = 0, exact = 0;
+    for (auto& n : notes)
+    {
+        auto it = std::find_if (heard.begin(), heard.end(), [&] (auto& h) { return h.step == n.step; });
+        if (it == heard.end() || it->pitch <= 0) { if (wrong) wrong->push_back (juce::String (n.step) + ": nothing"); continue; }
+        const int want = (int) std::lround (n.pitches[0]), got = (int) std::lround (it->pitch);
+        const bool root = ((got - want) % 12 + 12) % 12 == 0;
+        roots += root; exact += got == want;
+        if (! (chordsByRoot ? root : got == want) && wrong) wrong->push_back (juce::String (n.step) + ": " + Bassist::noteName (got) + " for " + Bassist::noteName (want));
+    }
+    return { roots, exact, (int) notes.size() };
+}
+
+static std::vector<TestNote> testSingleNotes()
+{   // a single-note riff in E minor, low strings: E2 G2 A2 B2 D3 E3 ...
+    return { {0,{40}}, {2,{40}}, {3,{43}}, {4,{45}}, {6,{40}}, {8,{47}}, {10,{45}}, {11,{43}}, {12,{40}},
+             {16,{50}}, {18,{52}}, {20,{47}}, {22,{45}}, {24,{43}}, {26,{42}}, {28,{40}}, {30,{38}} };
+}
+static std::vector<TestNote> testOpenChords()
+{   // open chords, all six (or five/four) strings: E, Am, G, C, D, Em, A, and a drop-D D5
+    return { {0,{40,47,52,56,59,64}}, {4,{45,52,57,60,64}}, {8,{43,47,50,55,59,67}}, {12,{48,52,55,60,64}},
+             {16,{50,57,62,66}}, {20,{40,47,52,55,59,64}}, {24,{45,52,57,61,64}}, {28,{38,45,50}} };
+}
+static std::vector<TestNote> testPowerChords()
+{   // E5 G5 A5 C5 D5 B5 F#5: root, fifth and octave
+    auto pc = [] (float r) { return std::vector<float> { r, r + 7, r + 12 }; };
+    return { {0,pc(40)}, {4,pc(43)}, {8,pc(45)}, {12,pc(48)}, {16,pc(50)}, {20,pc(47)}, {24,pc(42)}, {28,pc(40)} };
+}
+
 int main (int argc, char** argv)
 {
     // --ai-ref <model folder> <taps.json> <out.json>: runs the AI Drummer's model on [[step, offset], ...]
     // and writes its groove, to compare with Magenta.js's own output (see Tests/ai_drummer_reference.md).
+    // --bass-demo <song.riffforge> <style> <out.mp3>: the song with a bass line written for every riff.
+    if (argc == 5 && juce::String (argv[1]) == "--bass-demo")
+    {
+        juce::ScopedJuceInitialiser_GUI init;
+        Project p; juce::String err;
+        if (! loadProjectFile (p, juce::File (argv[2]), err)) { std::cout << err << "\n"; return 1; }
+        // the song's own bass layers out of the way, so the Virtual Bassist is the bass
+        for (int i = 0; i < p.numTracks(); ++i)
+            if (Bassist::isBassLayer (p, i)) for (auto& r : p.riffs) r.mix[(size_t) i].mute = true;
+        for (auto& r : p.riffs)
+        {
+            Bassist::Options o; o.style = Bassist::styleFromName (argv[3]); o.drums = &r.drums;
+            if (auto part = Bassist::write (Bassist::listen (p, r, -1), r.beatsPerBar, r.bars, o, err)) r.bass = *part;
+            else std::cout << r.name << ": " << err << "\n";
+        }
+        juce::AudioBuffer<float> out;
+        const auto t0 = juce::Time::getMillisecondCounterHiRes();
+        if (! renderOffline (p, p.songSegments(), -1, 44100, out)) { std::cout << "render failed\n"; return 1; }
+        std::cout << "rendered " << out.getNumSamples() / 44100.0 << " s in " << (juce::Time::getMillisecondCounterHiRes() - t0) / 1000.0 << " s\n";
+        {
+            auto rms = [] (const juce::AudioBuffer<float>& b) { double e = 0; for (int c = 0; c < 2; ++c) { auto* d = b.getReadPointer (c); for (int i = 0; i < b.getNumSamples(); ++i) e += (double) d[i] * d[i]; } return 10 * std::log10 (e / (2.0 * b.getNumSamples()) + 1e-12); };
+            juce::AudioBuffer<float> bassOnly, drumsOnly;
+            renderOffline (p, p.songSegments(), -3, 44100, bassOnly);
+            renderOffline (p, p.songSegments(), -2, 44100, drumsOnly);
+            std::cout << "levels: bass " << juce::String (rms (bassOnly), 1) << " dB (peak " << juce::String (bassOnly.getMagnitude (0, bassOnly.getNumSamples()), 2)
+                      << "), drums " << juce::String (rms (drumsOnly), 1) << " dB, mix " << juce::String (rms (out), 1) << " dB\n";
+        }
+        juce::String e;
+        Export::write (out, 44100, juce::File (argv[4]), Export::Format::mp3, e);
+        std::cout << (e.isEmpty() ? "written" : e) << "\n";
+        return 0;
+    }
+    // --bass-probe <instrument.sfz> <key offset> <trim>: plays a test line on a bass, measures each note's
+    // pitch and its level against the built-in Growlybass Lite.
+    if (argc == 5 && juce::String (argv[1]) == "--bass-probe")
+    {
+        juce::ScopedJuceInitialiser_GUI init;
+        auto play = [] (const juce::File& sfz, const BassInstrument& inst, const std::vector<int>& pitches, juce::String& heard, double& level)
+        {
+            BassPlayer bp; juce::String e;
+            const auto t0 = juce::Time::getMillisecondCounterHiRes();
+            if (! bp.load (sfz, inst, e)) { std::cout << e << "\n"; return -1; }
+            std::cout << "  loaded " << bp.numRegions() << " regions in " << juce::String ((juce::Time::getMillisecondCounterHiRes() - t0) / 1000.0, 1) << " s\n";
+            bp.prepare (48000, 512); bp.setOffline (true);
+            const int per = 24000;
+            juce::AudioBuffer<float> out (2, per * (int) pitches.size()); out.clear();
+            int right = 0; double e2 = 0;
+            for (size_t k = 0; k < pitches.size(); ++k)
+            {
+                bp.noteOn (pitches[k], 100);
+                bp.render (out.getWritePointer (0, (int) k * per), out.getWritePointer (1, (int) k * per), per - 2400, 1.0f);
+                bp.noteOff (pitches[k]);
+                bp.render (out.getWritePointer (0, (int) k * per + per - 2400), out.getWritePointer (1, (int) k * per + per - 2400), 2400, 1.0f);
+                std::vector<float> mono (14400);
+                for (int i = 0; i < 14400; ++i) mono[(size_t) i] = 0.5f * (out.getSample (0, (int) k * per + 3000 + i) + out.getSample (1, (int) k * per + 3000 + i));
+                for (float v : mono) e2 += (double) v * v;
+                const float hz = Bassist::lowestPitch (mono.data(), (int) mono.size(), 48000, 25.0f, 200.0f);
+                const int got = hz > 0 ? (int) std::lround (69 + 12 * std::log2 (hz / 440.0)) : 0;
+                right += got == pitches[k];
+                heard << Bassist::noteName (got) << " ";
+            }
+            level = 10 * std::log10 (e2 / (14400.0 * pitches.size()) + 1e-12);
+            return right;
+        };
+        const std::vector<int> line { 23, 26, 28, 31, 33, 35, 36, 38, 40, 43, 45, 47 };   // B0 D1 E1 G1 A1 B1 C2 D2 E2 G2 A2 B2
+        BassInstrument probe; probe.id = "probe"; probe.keyOffset = juce::String (argv[3]).getIntValue(); probe.trim = juce::String (argv[4]).getFloatValue();
+        juce::String h1, h2; double l1 = 0, l2 = 0; juce::String e;
+        std::cout << "probe:\n";
+        const int r1 = play (juce::File (argv[2]), probe, line, h1, l1);
+        std::cout << "  " << r1 << "/" << line.size() << " right: " << h1 << "\n";
+        std::cout << "Growlybass Lite:\n";
+        const int r2 = play (Basses::builtInFile (e), Basses::builtIn(), line, h2, l2);
+        std::cout << "  " << r2 << "/" << line.size() << " right: " << h2 << "\n";
+        std::cout << "level: probe " << juce::String (l1, 1) << " dB, Growlybass Lite " << juce::String (l2, 1) << " dB (difference " << juce::String (l2 - l1, 1) << " dB)\n";
+        return 0;
+    }
+    // --bass-hearing: how well the Virtual Bassist hears the test riffs (quick, without the other tests).
+    if (argc == 2 && juce::String (argv[1]) == "--bass-hearing")
+    {
+        juce::ScopedJuceInitialiser_GUI init;
+        for (float drive : { 0.0f, 4.0f, 12.0f })
+        {
+            int r = 0, n = 0, sr2 = 0, sn = 0, pr = 0, pn = 0;
+            std::vector<juce::String> w3;
+            for (int seed = 1; seed <= 6; ++seed)
+            {
+                auto c = bassHearing (testOpenChords(), drive, true, seed == 1 ? &w3 : nullptr, seed); r += c[0]; n += c[2];
+                std::vector<juce::String> ws;
+                auto a2 = bassHearing (testSingleNotes(), drive, false, &ws, seed); sr2 += a2[1]; sn += a2[2];
+                if (! ws.empty()) std::cout << "   seed " << seed << " single-note misses: " << juce::StringArray (ws.data(), (int) ws.size()).joinIntoString (", ") << "\n";
+                auto b2 = bassHearing (testPowerChords(), drive, true, nullptr, seed); pr += b2[0]; pn += b2[2];
+            }
+            std::cout << "drive " << drive << " over 6 string variations: single notes " << sr2 << "/" << sn << ", power chord roots " << pr << "/" << pn
+                      << ", open chord roots " << r << "/" << n << " (first: " << juce::StringArray (w3.data(), (int) w3.size()).joinIntoString (", ") << ")\n";
+            std::vector<juce::String> w1, w2;
+            auto a = bassHearing (testSingleNotes(), drive, false, &w1);
+            auto b = bassHearing (testPowerChords(), drive, true, &w2);
+            std::cout << "drive " << drive << ": single notes " << a[1] << "/" << a[2] << " exact (" << a[0] << " right note name)  "
+                      << w1.size() << " wrong: " << juce::StringArray (w1.data(), (int) w1.size()).joinIntoString (", ") << "\n";
+            std::cout << "          power chords " << b[0] << "/" << b[2] << " right root (" << b[1] << " right octave)  wrong: "
+                      << juce::StringArray (w2.data(), (int) w2.size()).joinIntoString (", ") << "\n";
+        }
+        return 0;
+    }
+    // --bass-song <song.riffforge> <style>: what the Virtual Bassist hears and writes for every riff.
+    if (argc == 4 && juce::String (argv[1]) == "--bass-song")
+    {
+        juce::ScopedJuceInitialiser_GUI init;
+        Project p; juce::String err;
+        if (! loadProjectFile (p, juce::File (argv[2]), err)) { std::cout << err << "\n"; return 1; }
+        for (auto& r : p.riffs)
+        {
+            const auto heard = Bassist::listen (p, r, -1);
+            std::cout << "== " << r.name << "  " << r.bpm << " BPM, " << r.bars << " bars\n  heard:";
+            for (auto& h : heard) std::cout << " " << h.step << ":" << (h.pitch > 0 ? Bassist::noteName ((int) std::lround (h.pitch)) : juce::String ("?")) << "/" << h.length << "(" << juce::String (h.confidence, 2) << ")";
+            Bassist::Options o; o.style = Bassist::styleFromName (argv[3]); o.drums = &r.drums;
+            auto part = Bassist::write (heard, r.beatsPerBar, r.bars, o, err);
+            std::cout << "\n  bass: ";
+            if (! part) { std::cout << err << "\n"; continue; }
+            for (auto& n : part->notes) std::cout << " " << n.step << ":" << Bassist::noteName (n.pitch) << "/" << n.length;
+            std::cout << "\n";
+        }
+        return 0;
+    }
     // --ai-song <model folder> <song.riffforge> <variation> <seed>: what the AI Drummer hears and writes for every riff.
     if (argc == 6 && juce::String (argv[1]) == "--ai-song")
     {
@@ -2441,6 +2641,141 @@ int main (int argc, char** argv)
         CHECK (part.pattern[Lane::kick][0] == Step::accent && part.pattern[Lane::snare][4] == Step::hit && part.pattern[Lane::snare][5] == Step::ghost
                && part.pattern[Lane::ohh][2] == Step::hit && part.pattern[Lane::chh][2] == Step::off && part.pattern[Lane::tom][8] == Step::hit,
                "ai drummer: the groove becomes a pattern (accents, ghost notes, toms, one hi-hat at a time)");
+    }
+
+    // ------------------------------------------------------------------ 2.0: Virtual Bassist
+    {
+        int sn = 0, sr2 = 0, pn = 0, pr = 0, on = 0, orr = 0;
+        for (float drive : { 0.0f, 12.0f })
+            for (int seed = 1; seed <= 3; ++seed)
+            {
+                auto a = bassHearing (testSingleNotes(), drive, false, nullptr, seed); sr2 += a[1]; sn += a[2];
+                auto b = bassHearing (testPowerChords(), drive, true, nullptr, seed); pr += b[0]; pn += b[2];
+                auto c = bassHearing (testOpenChords(), drive, true, nullptr, seed); orr += c[0]; on += c[2];
+            }
+        CHECK (sr2 * 100 >= sn * 98, "bassist: hears single notes, clean and distorted (" + juce::String (sr2) + " of " + juce::String (sn) + " exactly right)");
+        CHECK (pr * 100 >= pn * 95, "bassist: hears power chords' roots (" + juce::String (pr) + " of " + juce::String (pn) + ")");
+        CHECK (orr * 100 >= on * 90, "bassist: hears open chords' roots, drop D too (" + juce::String (orr) + " of " + juce::String (on) + ")");
+        {
+            std::vector<float> quiet (48000, 0.0f);
+            CHECK (Bassist::lowestPitch (quiet.data(), (int) quiet.size(), 48000) == 0, "bassist: hears no pitch in silence");
+        }
+
+        // Writing: every style, from the E minor single-note riff and from the power chords.
+        const double sr = 48000, step = 60.0 / 110 / 4;
+        const auto heardSingle = Bassist::hear (makeGuitarRiff (testSingleNotes(), sr, step, 32, 4.0f), sr, step, 32);
+        const auto heardChords = Bassist::hear (makeGuitarRiff (testPowerChords(), sr, step, 32, 4.0f), sr, step, 32);
+        juce::String err;
+        bool allOk = true;
+        juce::String sizes;
+        for (auto& st : Bassist::styles())
+            for (auto* heard : { &heardSingle, &heardChords })
+            {
+                Bassist::Options o; o.style = st.style;
+                auto part = Bassist::write (*heard, 4, 2, o, err);
+                bool ok = part && part->bars == 2 && part->length() == 32 && ! part->notes.empty() && part->style == st.name;
+                for (size_t k = 0; ok && k < part->notes.size(); ++k)
+                {
+                    const auto& n = part->notes[k];
+                    ok = n.step >= 0 && n.step + n.length <= 32 && n.length >= 1 && n.pitch >= 28 && n.pitch <= 28 + 36
+                         && (k == 0 || n.step >= part->notes[k - 1].step + part->notes[k - 1].length);   // one note at a time
+                }
+                allOk = allOk && ok;
+                if (heard == &heardChords && part) sizes << st.name << " " << (int) part->notes.size() << "  ";
+            }
+        CHECK (allOk, "bassist: every style writes a playable line: in range, one note at a time (" + sizes + ")");
+        {
+            Bassist::Options o; o.style = Bassist::Style::followRiff;
+            auto part = Bassist::write (heardChords, 4, 2, o, err);
+            // E5 G5 A5 C5 D5 B5 F#5 E5 on steps 0, 4 ... 28: the bass doubles the roots an octave down: E1 G1 A1 C2 D2 B1 F#1 E1
+            const int want[] = { 28, 31, 33, 36, 38, 35, 30, 28 };
+            bool same = part && part->notes.size() == 8;
+            for (int k = 0; same && k < 8; ++k) same = part->notes[(size_t) k].step == k * 4 && part->notes[(size_t) k].pitch == want[k];
+            CHECK (same, "bassist: Follow the riff doubles the riff's roots an octave down, on its rhythm");
+            o.style = Bassist::Style::rootEighths;
+            auto eighths = Bassist::write (heardChords, 4, 2, o, err);
+            bool driving = eighths && eighths->notes.size() == 16;
+            for (int k = 0; driving && k < 16; ++k) driving = eighths->notes[(size_t) k].step == k * 2 && eighths->notes[(size_t) k].pitch % 12 == want[k / 2] % 12;
+            CHECK (driving, "bassist: Root eighths plays 8th notes on each chord's root");
+            DrumPart drums; drums.bars = 1;
+            for (auto& lane : drums.pattern) lane.assign (16, Step::off);
+            drums.pattern[Lane::kick][0] = drums.pattern[Lane::kick][7] = drums.pattern[Lane::kick][10] = Step::hit;
+            o.style = Bassist::Style::lockToKick; o.drums = &drums;
+            auto locked = Bassist::write (heardChords, 4, 2, o, err);
+            bool onKicks = locked && ! locked->notes.empty();
+            for (auto& n : locked->notes) onKicks = onKicks && (n.step % 16 == 0 || n.step % 16 == 7 || n.step % 16 == 10);
+            CHECK (onKicks, "bassist: Lock to the kick plays with the drum part's kicks");
+            o = {}; o.lowest = 23;   // a 5-string
+            auto five = Bassist::write (heardChords, 4, 2, o, err);
+            CHECK (five && five->notes[0].pitch == 28 && five->notes[6].pitch == 30, "bassist: a 5-string keeps the same notes where they fit");
+            CHECK (! Bassist::write ({}, 4, 2, o, err) && err.isNotEmpty(), "bassist: says so when there's nothing to listen to");
+        }
+        // Playing: a known line through the built-in bass, each note's pitch measured in the render.
+        {
+            Basses::setFolderForTesting (juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("rf_bass_test"));
+            juce::String e;
+            const auto file = Basses::builtInFile (e);
+            BassPlayer bp;
+            CHECK (file.existsAsFile() && bp.load (file, Basses::builtIn(), e) && bp.numRegions() == 140,
+                   "bassist: the built-in bass is written out and loads (" + juce::String (bp.numRegions()) + " regions) " + e);
+            Project p = Project::createDefault();
+            auto& r = p.riffs.front();
+            r.bars = 2; r.bpm = 100; r.beatsPerBar = 4;
+            r.drums.enabled = false;
+            r.bass.enabled = true; r.bass.bars = 2; r.bass.stepsPerBar = 16;
+            const int pitches[] = { 28, 31, 33, 35, 36, 38, 40, 43 };   // E1 G1 A1 B1 C2 D2 E2 G2
+            for (int k = 0; k < 8; ++k) r.bass.notes.push_back ({ k * 4, 4, pitches[k], 100 });
+            p.song = { SongBlock { r.id, 1 } };
+            juce::AudioBuffer<float> out;
+            const bool ok = renderOffline (p, p.songSegments(), -3, 48000, out);
+            const double stepSec = 60.0 / 100 / 4;
+            int right = 0; juce::String heard;
+            for (int k = 0; ok && k < 8; ++k)
+            {
+                const int a = (int) ((k * 4 * stepSec + 0.08) * 48000), b = (int) ((k * 4 * stepSec + 0.5) * 48000);
+                std::vector<float> mono ((size_t) (b - a));
+                for (int i = a; i < b; ++i) mono[(size_t) (i - a)] = 0.5f * (out.getSample (0, i) + out.getSample (1, i));
+                const float hz = Bassist::lowestPitch (mono.data(), (int) mono.size(), 48000, 25.0f, 200.0f);
+                const int got = hz > 0 ? (int) std::lround (69 + 12 * std::log2 (hz / 440.0)) : 0;
+                right += got == pitches[k];
+                heard << Bassist::noteName (got) << " ";
+            }
+            CHECK (ok && right == 8, "bassist: the bass plays each note at its pitch (" + heard + ")");
+            CHECK (out.getMagnitude (0, out.getNumSamples()) > 0.05f && out.getMagnitude (0, out.getNumSamples()) < 1.0f,
+                   "bassist: at a sensible level (peak " + juce::String (out.getMagnitude (0, out.getNumSamples()), 2) + ")");
+            juce::AudioBuffer<float> muted, drumsOnly;
+            r.bassMute = true;
+            renderOffline (p, p.songSegments(), -1, 48000, muted);
+            r.bassMute = false; r.drums.enabled = true;
+            renderOffline (p, p.songSegments(), -2, 48000, drumsOnly);
+            CHECK (muted.getMagnitude (0, muted.getNumSamples()) < 1.0e-4f, "bassist: mute silences the bass");
+            // the drum stem has no bass in it: compare with drums alone
+            Project q = p; q.riffs.front().bass.enabled = false;
+            juce::AudioBuffer<float> drumsNoBass;
+            renderOffline (q, q.songSegments(), -2, 48000, drumsNoBass);
+            float diff = 0;
+            for (int i = 0; i < juce::jmin (drumsOnly.getNumSamples(), drumsNoBass.getNumSamples()); ++i) diff = juce::jmax (diff, std::abs (drumsOnly.getSample (0, i) - drumsNoBass.getSample (0, i)));
+            CHECK (diff < 1.0e-4f, "bassist: the bass isn't in the drum stem");
+            // saved with the song
+            auto f = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("rf_bass_song.riffforge");
+            p.bassInstrument = "Black And Blue Basses"; r.bassVolume = 0.55f; r.bassSolo = true; r.bass.style = "Groove";
+            Project back; juce::String e2;
+            CHECK (saveProjectFile (p, f, e2) && loadProjectFile (back, f, e2) && back.bassInstrument == "Black And Blue Basses"
+                   && back.riffs.front().bass.notes == r.bass.notes && back.riffs.front().bass.style == "Groove" && back.riffs.front().bass.bars == 2
+                   && std::abs (back.riffs.front().bassVolume - 0.55f) < 0.001f && back.riffs.front().bassSolo,
+                   "bassist: the bass part, its lane and the song's bass are saved with the song " + e2);
+            f.deleteFile();
+            Project old = Project::createDefault();
+            CHECK (! old.riffs.front().bass.enabled && old.bassInstrument == "Growlybass Lite", "bassist: new songs (and older ones) start without a bass part, on Growlybass Lite");
+            Basses::builtIn();
+            juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("rf_bass_test").deleteRecursively();
+            Basses::setFolderForTesting ({});
+        }
+        {
+            Project p;
+            p.tracks.resize (2); p.tracks[0].name = "Rhythm"; p.tracks[1].name = "Bass";
+            CHECK (! Bassist::isBassLayer (p, 0) && Bassist::isBassLayer (p, 1), "bassist: \"all layers\" leaves out a layer that's a bass already");
+        }
     }
 
     // 1.9.7: quitting crashed on macOS because the TONE3000 threads were only stopped by exit()

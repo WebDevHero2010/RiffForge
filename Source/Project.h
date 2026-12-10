@@ -31,6 +31,26 @@ struct DrumPart
     int stepsPerBar() const { return bars > 0 ? length() / bars : length(); }
 };
 
+// The Virtual Bassist's part in one riff: notes on a 16th grid, looped through the riff.
+struct BassNote
+{
+    int step = 0;          // where it starts, in 16ths from the start of the part
+    int length = 2;        // how long it's held, in 16ths
+    int pitch = 28;        // concert pitch as a MIDI note (the low E string is E1 = 28)
+    uint8_t velocity = 100;
+    bool operator== (const BassNote& o) const { return step == o.step && length == o.length && pitch == o.pitch && velocity == o.velocity; }
+};
+
+struct BassPart
+{
+    bool enabled = false;
+    juce::String style;            // how it was written ("Follow the riff", "Root eighths", ...)
+    int bars = 1;                  // its length (1 to 8 bars), looped through the riff
+    int stepsPerBar = 16;          // the riff's beats per bar x 4
+    std::vector<BassNote> notes;
+    int length() const { return bars * stepsPerBar; }
+};
+
 // A layer's mix in one riff. Every riff has its own (so a guitar can sit left in the verse
 // and right in the chorus).
 struct LayerMix
@@ -50,6 +70,9 @@ struct Riff
     std::vector<LayerMix> mix;         // one per layer, like takes
     float drumVolume = 0.8f;           // the Virtual Drummer's lane in this riff
     bool drumMute = false, drumSolo = false;
+    BassPart bass;                     // the Virtual Bassist
+    float bassVolume = 0.8f;           // its lane in this riff
+    bool bassMute = false, bassSolo = false;
     RackSettings rack;                 // AMP RACK: the guitar tone for this riff
     int numTakes() const { int n = 0; for (auto& t : takes) n += t.isNotEmpty(); return n; }
 };
@@ -79,6 +102,7 @@ struct Project
 {
     juce::String name = "Untitled Song";
     juce::String drumKit = "Black Pearl"; // Virtual Drummer kit for the whole song (see Kits::names)
+    juce::String bassInstrument = "Growlybass Lite";   // Virtual Bassist sound for the whole song (see Bass.h)
     int bpm = 120, beatsPerBar = 4;       // defaults for new riffs (and for files saved before riffs had their own)
     bool metronome = true, countIn = true;
     int latencyOffsetMs = 0;            // added on top of the driver-reported latency

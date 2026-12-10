@@ -124,9 +124,54 @@ bool KitLibrary::checksumMatches (const DownloadableKit& def, const juce::File& 
     return in.openedOk() && juce::SHA256 (in).toHexString() == def.sha256;
 }
 
+const std::vector<DownloadableKit>& KitLibrary::basses()
+{
+    static const std::vector<DownloadableKit> v = []
+    {
+        std::vector<DownloadableKit> b;
+        {
+            DownloadableKit k;
+            k.id = "Growlybass";
+            k.description = "The whole Growlybass: Squier Jazz bass, four round robins per note and long sustains";
+            k.credit = "Karoryfer Samples (Karoryfer Lecolds)";
+            k.shortCredit = "by Karoryfer Samples";
+            k.licence = "CC0 1.0"; k.licenceUrl = "https://creativecommons.org/publicdomain/zero/1.0/";
+            k.homepage = "https://github.com/sfzinstruments/karoryfer.growlybass";
+            k.url = "https://github.com/sfzinstruments/karoryfer.growlybass/archive/4f483268fc66b5a6d5781d421c0d11b8d08d3fc6.zip";
+            k.downloadBytes = 165'000'000;
+            k.sfzName = "growlybass_dirty.sfz";
+            k.isBass = true;
+            k.bass.id = k.id; k.bass.description = k.description; k.bass.credit = k.credit;
+            k.bass.licence = k.licence; k.bass.licenceUrl = k.licenceUrl; k.bass.homepage = k.homepage;
+            k.bass.sfzName = k.sfzName; k.bass.keyOffset = 12; k.bass.lowest = 25; k.bass.trim = 1.9f;   // the same samples as Growlybass Lite
+            b.push_back (k);
+        }
+        {
+            DownloadableKit k;
+            k.id = "Black And Blue Basses";
+            k.description = "5-string bass with a low B for drop-tuned metal: fingered, four velocity layers";
+            k.credit = "Karoryfer Samples (Karoryfer Lecolds)";
+            k.shortCredit = "by Karoryfer Samples";
+            k.licence = "CC0 1.0"; k.licenceUrl = "https://creativecommons.org/publicdomain/zero/1.0/";
+            k.homepage = "https://github.com/sfzinstruments/karoryfer.black-and-blue-basses";
+            k.url = "https://github.com/sfzinstruments/karoryfer.black-and-blue-basses/archive/6e7d674cdb41be7a54dbccb15472401ad01099b9.zip";
+            k.downloadBytes = 1'010'000'000;
+            k.sfzName = "05-darkblack_pluck.sfz";
+            k.isBass = true;
+            k.bass.id = k.id; k.bass.description = k.description; k.bass.credit = k.credit;
+            k.bass.licence = k.licence; k.bass.licenceUrl = k.licenceUrl; k.bass.homepage = k.homepage;
+            k.bass.sfzName = k.sfzName; k.bass.keyOffset = 12; k.bass.lowest = 23; k.bass.trim = 1.0f;
+            b.push_back (k);
+        }
+        return b;
+    }();
+    return v;
+}
+
 const DownloadableKit* KitLibrary::find (const juce::String& id)
 {
     for (auto& k : catalogue()) if (k.id == id) return &k;
+    for (auto& k : basses()) if (k.id == id) return &k;
     return nullptr;
 }
 
@@ -156,8 +201,12 @@ void KitLibrary::setRoot (const juce::File& folder)
 void KitLibrary::scan()
 {
     if (root == juce::File()) { sendChangeMessage(); return; }
-    for (auto& k : catalogue())
+    std::vector<const DownloadableKit*> everything;
+    for (auto& k : catalogue()) everything.push_back (&k);
+    for (auto& k : basses()) everything.push_back (&k);
+    for (auto* kp : everything)
     {
+        const auto& k = *kp;
         if (const auto now = status (k.id).state; now == State::downloading || now == State::unpacking) continue;
         Status s;
         const auto marker = kitFolder (k.id).getChildFile (kMarker);

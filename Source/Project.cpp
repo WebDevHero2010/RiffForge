@@ -48,6 +48,7 @@ Riff Project::makeRiff (const juce::String& n, const Riff* like) const
     {
         r.mix = like->mix;
         r.drumVolume = like->drumVolume; r.drumMute = like->drumMute; r.drumSolo = like->drumSolo;
+        r.bassVolume = like->bassVolume; r.bassMute = like->bassMute; r.bassSolo = like->bassSolo;
         r.rack = like->rack;
     }
     r.takes.resize (tracks.size());
@@ -134,6 +135,43 @@ static juce::var drumsToVar (const DrumPart& d)
     return o;
 }
 
+// The Virtual Bassist's part: notes as [step, length, pitch, velocity].
+static juce::var bassToVar (const Riff& r)
+{
+    auto* o = new juce::DynamicObject();
+    const auto& b = r.bass;
+    o->setProperty ("enabled", b.enabled); o->setProperty ("style", b.style); o->setProperty ("bars", b.bars);
+    o->setProperty ("stepsPerBar", b.stepsPerBar);
+    juce::Array<juce::var> notes;
+    for (auto& n : b.notes) notes.add (juce::Array<juce::var> { n.step, n.length, n.pitch, (int) n.velocity });
+    o->setProperty ("notes", notes);
+    o->setProperty ("volume", r.bassVolume); o->setProperty ("mute", r.bassMute); o->setProperty ("solo", r.bassSolo);
+    return juce::var (o);
+}
+
+static void bassFromVar (Riff& r, const juce::var& v)
+{
+    if (! v.isObject()) return;   // songs from before 2.0: no bass
+    auto& b = r.bass;
+    b.enabled = v.getProperty ("enabled", false);
+    b.style = v.getProperty ("style", "").toString();
+    b.bars = juce::jlimit (1, 8, (int) v.getProperty ("bars", 1));
+    b.stepsPerBar = juce::jlimit (8, 28, (int) v.getProperty ("stepsPerBar", r.beatsPerBar * 4));
+    b.notes.clear();
+    if (auto* a = v["notes"].getArray())
+        for (auto& n : *a)
+        {
+            BassNote x;
+            x.step = juce::jlimit (0, b.length() - 1, (int) n[0]);
+            x.length = juce::jlimit (1, b.length() - x.step, (int) n[1]);
+            x.pitch = juce::jlimit (12, 72, (int) n[2]);
+            x.velocity = (uint8_t) juce::jlimit (1, 127, (int) n[3]);
+            b.notes.push_back (x);
+        }
+    r.bassVolume = juce::jlimit (0.0f, 1.2f, (float) (double) v.getProperty ("volume", 0.8));
+    r.bassMute = v.getProperty ("mute", false); r.bassSolo = v.getProperty ("solo", false);
+}
+
 static DrumPart drumsFromVar (const juce::var& v, int steps)
 {
     DrumPart d = defaultDrums (steps / 4);
@@ -173,6 +211,7 @@ static juce::var projectToVar (const Project& p, const juce::StringArray* only)
     o->setProperty ("format", "riffforge"); o->setProperty ("version", 2);
     o->setProperty ("name", p.name); o->setProperty ("bpm", p.bpm); o->setProperty ("beatsPerBar", p.beatsPerBar);
     o->setProperty ("drumKit", p.drumKit);
+    o->setProperty ("bassInstrument", p.bassInstrument);
     o->setProperty ("drumRoom", p.drumRoom); o->setProperty ("drumRoomLevel", p.drumRoomLevel);
     o->setProperty ("metronome", p.metronome); o->setProperty ("countIn", p.countIn); o->setProperty ("latencyOffsetMs", p.latencyOffsetMs);
     // Mix, drum lane and tone are kept per riff. The song-level copies (from the first riff) are
@@ -212,6 +251,7 @@ static juce::var projectToVar (const Project& p, const juce::StringArray* only)
         for (auto& m : r.mix) mix.add (mixVar (m, {}));
         ro->setProperty ("mix", mix);
         ro->setProperty ("drumBus", drumBusVar (r));
+        ro->setProperty ("bass", bassToVar (r));
         ro->setProperty ("rack", r.rack.toVar());
         riffs.add (ro);
     }
@@ -264,6 +304,7 @@ static void projectFromVar (Project& p, const juce::var& v)
     p.metronome = v.getProperty ("metronome", true);
     // Songs saved before the sampled kits keep the drums they were made with.
     p.drumKit = v.getProperty ("drumKit", "Classic").toString();
+    p.bassInstrument = v.getProperty ("bassInstrument", "Growlybass Lite").toString();
     // Songs from before 1.9.5 had no room: they stay dry.
     p.drumRoom = v.getProperty ("drumRoom", "dry").toString();
     p.drumRoomLevel = juce::jlimit (0.0f, 1.0f, (float) (double) v.getProperty ("drumRoomLevel", 0.35));
@@ -304,6 +345,7 @@ static void projectFromVar (Project& p, const juce::var& v)
             r.bpm = juce::jlimit (40, 300, (int) rv.getProperty ("bpm", p.bpm));                    // older files: the song's tempo
             r.beatsPerBar = juce::jlimit (2, 7, (int) rv.getProperty ("beatsPerBar", p.beatsPerBar));
             r.drums = drumsFromVar (rv["drums"], r.beatsPerBar * 4);
+            bassFromVar (r, rv["bass"]);
             r.takes.resize (p.tracks.size());
             if (auto* t = rv["takes"].getArray())
                 for (int i = 0; i < (int) p.tracks.size() && i < t->size(); ++i)

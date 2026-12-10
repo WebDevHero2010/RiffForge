@@ -22,7 +22,7 @@ static std::shared_ptr<const juce::AudioBuffer<float>> resampleTake (const Take&
 }
 
 std::shared_ptr<Snapshot> buildSnapshot (const Project& p, double sr, const std::vector<juce::String>& segs, int only, ResampleCache* cache,
-                                         std::shared_ptr<SfzKitPlayer> player, bool drumPluginReady)
+                                         std::shared_ptr<SfzKitPlayer> player, bool drumPluginReady, std::shared_ptr<BassPlayer> bass)
 {
     auto s = std::make_shared<Snapshot>();
     s->sr = sr; s->metronome = p.metronome;
@@ -48,7 +48,7 @@ std::shared_ptr<Snapshot> buildSnapshot (const Project& p, double sr, const std:
         rs.length = (int) std::llround (p.riffSeconds (r) * sr);
         rs.rack = r.rack;
         // this riff's mix: solo only counts within the riff
-        bool anySolo = r.drumSolo;
+        bool anySolo = r.drumSolo || r.bassSolo;
         for (auto& m : r.mix) anySolo |= m.solo;
         rs.gainL.assign ((size_t) nt, 0.0f); rs.gainR.assign ((size_t) nt, 0.0f);
         for (int i = 0; i < nt && i < (int) r.mix.size(); ++i)
@@ -56,12 +56,16 @@ std::shared_ptr<Snapshot> buildSnapshot (const Project& p, double sr, const std:
             const auto& m = r.mix[(size_t) i];
             float g = (m.mute || (anySolo && ! m.solo)) ? 0.0f : m.volume;
             if (only >= 0) g = (i == only) ? m.volume : 0.0f;
-            if (only == -2) g = 0.0f;
+            if (only == -2 || only == -3) g = 0.0f;
             rs.gainL[(size_t) i] = g * juce::jmin (1.0f, 1.0f - m.pan);
             rs.gainR[(size_t) i] = g * juce::jmin (1.0f, 1.0f + m.pan);
         }
         rs.drumGain = only == -1 ? ((r.drumMute || (anySolo && ! r.drumSolo)) ? 0.0f : r.drumVolume)
                     : only == -2 ? r.drumVolume : 0.0f;
+        rs.bass = r.bass;
+        rs.bassGain = ! r.bass.enabled ? 0.0f
+                    : only == -1 ? ((r.bassMute || (anySolo && ! r.bassSolo)) ? 0.0f : r.bassVolume)
+                    : only == -3 ? r.bassVolume : 0.0f;
         rs.takes.resize ((size_t) nt);
         for (int i = 0; i < nt && i < (int) r.takes.size(); ++i)
         {
@@ -83,6 +87,7 @@ std::shared_ptr<Snapshot> buildSnapshot (const Project& p, double sr, const std:
     }
     for (auto& id : segs)
         if (int idx = s->indexOf (id); idx >= 0) s->song.push_back (idx);
+    if (bass != nullptr && bass->isLoaded()) s->bass = bass;
     return s;
 }
 
@@ -185,6 +190,8 @@ void SongRenderer::renderBlock (const Snapshot& s, Transport& t, float* L, float
                 drums.click (b % cr.beatsPerBar == 0);
             }
             renderDrums (L + done + cursor, R + done + cursor, chunk - cursor, cr.drumGain);
+            chunkBase = done;
+            renderBass (s, nullptr, t, L + done, R + done, chunk);   // only rings out what was playing
             t.preroll -= chunk; done += chunk;
             continue;
         }
@@ -192,6 +199,8 @@ void SongRenderer::renderBlock (const Snapshot& s, Transport& t, float* L, float
         {   // let the last hits ring out
             const int last = t.prevRiff >= 0 && t.prevRiff < (int) s.riffs.size() ? t.prevRiff : juce::jlimit (0, juce::jmax (0, (int) s.riffs.size() - 1), t.loopRiff);
             renderDrums (L + done, R + done, n - done, s.riffs.empty() ? 0.0f : s.riffs[(size_t) last].drumGain);
+            chunkBase = done;
+            renderBass (s, nullptr, t, L + done, R + done, n - done);
             return;
         }
         if (t.curRiff < 0)
@@ -285,6 +294,71 @@ void SongRenderer::renderSegmentChunk (const Snapshot& s, Transport& t, const Ri
         else drums.trigger (ev[e].lane, ev[e].vel, ev[e].barPos);
     }
     renderDrums (L + cursor, R + cursor, n - cursor, r.drumGain);
+    renderBass (s, &r, t, L, R, n);
+}
+
+// The bass: its notes that start in [pos, pos + n) and the note-offs that are due, rendered
+// in between. Notes end on the renderer's clock, so one held over a riff change still ends on time.
+void SongRenderer::renderBass (const Snapshot& s, const RiffSnap* r, const Transport& t, float* L, float* R, int n)
+{
+    auto* bass = s.bass.get();
+    if (bass == nullptr || n <= 0) return;
+    if (bassReset.exchange (false)) { bass->silence(); numBassOn = 0; }
+    const juce::int64 base = clock + chunkBase;
+    struct Ev { int off; int pitch; int vel; };   // vel 0: note-off
+    Ev ev[96]; int ne = 0;
+    for (int i = 0; i < numBassOn;)
+    {
+        if (bassOn[(size_t) i].offAt < base + n)
+        {
+            if (ne < 96) ev[ne++] = { (int) std::max<juce::int64> (0, bassOn[(size_t) i].offAt - base), bassOn[(size_t) i].pitch, 0 };
+            bassOn[(size_t) i] = bassOn[(size_t) --numBassOn];
+        }
+        else ++i;
+    }
+    float gain = lastBassGain;
+    if (r != nullptr)
+    {
+        gain = lastBassGain = r->bassGain;
+        const auto& b = r->bass;
+        const int steps = r->beatsPerBar * 4;
+        if (b.enabled && r->bassGain > 0 && b.stepsPerBar == steps && b.length() > 0 && ! b.notes.empty())
+        {
+            const double stepDur = s.sr * 60.0 / r->bpm / 4.0;
+            const int len = b.length();
+            const auto& d = r->drums;   // the bassist swings with the drummer
+            const juce::int64 total = (juce::int64) steps * r->bars;
+            const juce::int64 k0 = std::max<juce::int64> (0, (juce::int64) std::floor ((t.pos - stepDur) / stepDur));
+            const juce::int64 k1 = (juce::int64) std::floor ((t.pos + n) / stepDur);
+            for (juce::int64 k = k0; k <= k1 && k < total; ++k)
+            {
+                const int i = (int) (k % steps), at = (int) (k % len);
+                const juce::int64 e = std::llround (k * stepDur + (d.enabled ? swingOffset (i, stepDur, d.swing, d.unit) : 0.0));
+                if (e < t.pos || e >= t.pos + n) continue;
+                for (auto& note : b.notes)
+                    if (note.step == at && ne < 94)
+                    {
+                        const int off = (int) (e - t.pos);
+                        ev[ne++] = { off, note.pitch, note.velocity };
+                        // let go a touch before the next note (a bassist's fingers do), so its
+                        // string noise and the next note's attack are both heard
+                        const juce::int64 hold = (juce::int64) std::llround (juce::jmax (0.5, note.length - 0.12) * stepDur);
+                        if (numBassOn < (int) bassOn.size()) bassOn[(size_t) numBassOn++] = { note.pitch, base + off + hold };
+                        else ev[ne++] = { juce::jmin (n - 1, off + (int) hold), note.pitch, 0 };
+                    }
+            }
+        }
+    }
+    // offs before ons at the same moment (a repeated note restarts cleanly)
+    std::sort (ev, ev + ne, [] (const Ev& a, const Ev& b) { return a.off != b.off ? a.off < b.off : a.vel < b.vel; });
+    int cursor = 0;
+    for (int e = 0; e < ne; ++e)
+    {
+        if (ev[e].off > cursor) { bass->render (L + cursor, R + cursor, ev[e].off - cursor, gain); cursor = ev[e].off; }
+        if (ev[e].vel > 0) bass->noteOn (ev[e].pitch, ev[e].vel);
+        else bass->noteOff (ev[e].pitch);
+    }
+    bass->render (L + cursor, R + cursor, n - cursor, gain);
 }
 
 // Runs an instrument plugin for a block and adds its first two outputs into L/R.
@@ -300,6 +374,22 @@ static void addPluginOutput (juce::AudioPluginInstance& plugin, juce::AudioBuffe
     if (outs <= 0 || gain <= 0.0f) return;
     juce::FloatVectorOperations::addWithMultiply (L, view.getReadPointer (0), gain, n);
     juce::FloatVectorOperations::addWithMultiply (R, view.getReadPointer (outs > 1 ? 1 : 0), gain, n);
+}
+
+// The song's bass, or the built-in one when it isn't installed (missing = true then).
+static const BassInstrument& bassToPlay (const Project& p, bool& missing)
+{
+    missing = false;
+    const auto* b = Basses::find (p.bassInstrument);
+    if (b == nullptr) return Basses::builtIn();
+    if (! b->builtIn && ! KitLibrary::get().isInstalled (b->id)) { missing = true; return Basses::builtIn(); }
+    return *b;
+}
+
+static bool loadBass (const BassInstrument& b, BassPlayer& player, juce::String& err)
+{
+    const auto file = b.builtIn ? Basses::builtInFile (err) : KitLibrary::get().sfzFile (b.id);
+    return file.existsAsFile() && player.load (file, b, err);
 }
 
 bool renderOffline (const Project& p, const std::vector<juce::String>& segs, int only, double sr, juce::AudioBuffer<float>& out,
@@ -319,7 +409,20 @@ bool renderOffline (const Project& p, const std::vector<juce::String>& segs, int
         }
         else player.reset();
     }
-    auto s = buildSnapshot (p, sr, segs, only, nullptr, player, drumPlugin != nullptr);
+    std::shared_ptr<BassPlayer> bass;
+    {
+        bool used = false;
+        for (auto& r : p.riffs) used |= r.bass.enabled;
+        if (used)
+        {
+            bool missing = false;
+            bass = std::make_shared<BassPlayer>();
+            juce::String err;
+            if (loadBass (bassToPlay (p, missing), *bass, err)) { bass->prepare (sr, 4096); bass->setOffline (true); }
+            else bass.reset();
+        }
+    }
+    auto s = buildSnapshot (p, sr, segs, only, nullptr, player, drumPlugin != nullptr, bass);
     if (s->song.empty()) return false;
     juce::int64 total = (juce::int64) (2.0 * sr);
     for (int idx : s->song) total += s->riffs[(size_t) idx].length;
@@ -478,6 +581,63 @@ void AudioEngine::updateKitPlayer()
     });
 }
 
+// ---------------------------------------------------------------- the Virtual Bassist's bass
+// Loaded in the background once a riff has a bass part (and again when the song's bass changes).
+void AudioEngine::updateBassPlayer()
+{
+    bool wanted = false;
+    for (auto& r : project->riffs) wanted |= r.bass.enabled;
+    if (! wanted && liveBass == nullptr) return;   // nothing to play yet: don't load
+    bool missing = false;
+    const auto& b = bassToPlay (*project, missing);
+    if (missing && missingBassReported != project->bassInstrument && onKitMessage)
+        onKitMessage ("This song's bass, " + project->bassInstrument + ", isn't installed, so Growlybass Lite is playing. "
+                      "Download it from VIRTUAL BASSIST.");
+    if (missing) missingBassReported = project->bassInstrument;
+    if (liveBass != nullptr && liveBass->getId() == b.id) return;
+    if (loadingBass == b.id) return;
+    loadingBass = b.id;
+    const auto inst = b;
+    const double sr = sampleRate.load();
+    const int block = maxBlock;
+    std::weak_ptr<bool> alive = aliveToken;
+    juce::Thread::launch ([this, alive, inst, sr, block]
+    {
+        auto player = std::make_shared<BassPlayer>();
+        juce::String err;
+        const bool ok = loadBass (inst, *player, err);
+        player->prepare (sr, block);
+        juce::MessageManager::callAsync ([this, alive, inst, player, ok, err]
+        {
+            if (alive.expired()) return;
+            if (loadingBass == inst.id) loadingBass.clear();
+            if (! ok) { if (onKitMessage) onKitMessage (err); return; }
+            bool missingNow = false;
+            if (project == nullptr || bassToPlay (*project, missingNow).id != inst.id) { projectChanged(); return; }   // changed meanwhile
+            if (sampleRate.load() != player->sampleRate()) player->prepare (sampleRate.load(), maxBlock);
+            liveBass = player;
+            projectChanged();
+        });
+    });
+}
+
+void AudioEngine::releaseBass (const juce::String& id)
+{
+    if (liveBass != nullptr && liveBass->getId() == id)
+    {
+        liveBass.reset();
+        projectChanged();
+        for (int i = 0; i < 50; ++i)
+        {
+            graveyard.erase (std::remove_if (graveyard.begin(), graveyard.end(), [] (auto& p) { return p.use_count() == 1; }), graveyard.end());
+            if (graveyard.empty()) break;
+            juce::Thread::sleep (10);
+        }
+    }
+}
+
+bool AudioEngine::bassReady() const { return liveBass != nullptr; }
+
 void AudioEngine::releaseKit (const juce::String& id)
 {
     if (livePlayer != nullptr && livePlayer->getKitId() == id)
@@ -517,6 +677,7 @@ void AudioEngine::projectChanged()
 {
     if (! project) return;
     updateKitPlayer();
+    updateBassPlayer();
     {
         // load every NAM capture and IR the song's riffs use, so riff changes never wait on a file
         std::vector<RackSettings> tones;
@@ -524,7 +685,7 @@ void AudioEngine::projectChanged()
         rackProc->useTones (tones);
     }
     renderer.room.setRoom (project->drumRoom);   // loads in the background if it changed
-    auto ns = buildSnapshot (*project, sampleRate.load(), project->songSegments(), -1, &resampleCache, livePlayer, drumInstReady.load());
+    auto ns = buildSnapshot (*project, sampleRate.load(), project->songSegments(), -1, &resampleCache, livePlayer, drumInstReady.load(), liveBass);
     std::shared_ptr<Snapshot> old;
     { const juce::SpinLock::ScopedLockType sl (snapLock); old = snap; snap = ns; }
     {
@@ -701,6 +862,7 @@ void AudioEngine::audioDeviceAboutToStart (juce::AudioIODevice* dev)
     graph->prepareToPlay (sr, maxBlock);
     renderer.prepare (sr);
     if (livePlayer != nullptr) livePlayer->prepare (sr, maxBlock);
+    if (liveBass != nullptr) liveBass->prepare (sr, maxBlock);
     {
         const juce::CriticalSection::ScopedLockType dl (drumInstLock);
         if (drumInst != nullptr) drumInst->prepareToPlay (sr, maxBlock);

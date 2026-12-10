@@ -91,6 +91,7 @@ RiffForge has to be able to write to the folder it's installed in. On macOS, kee
 - **Your plugins:** hosts VST3 (and Audio Units on macOS) after the built-in rack. Plugin settings are saved inside the project.
 - **Amp Rack:** play through **NAM and NAM2 captures** (Neural Amp Modeler, A1 and A2) and **cab impulse responses**, your own or downloaded from [TONE3000](https://www.tone3000.com) inside RiffForge, or the 4 classic amp models (4x oversampled) and 3 classic cabs. Plus a gate (4 types), compressor, chorus (5 types: chorus, ensemble, stereo, vibrato, flanger), tempo-synced delay (digital, ping-pong, tape, doubler) and reverb (room, plate, hall, chamber, spring, Cloud), 7 factory presets, your own presets, and A/B tone slots. See [Amp Rack: NAM captures, IRs and TONE3000](#amp-rack-nam-captures-irs-and-tone3000).
 - **Virtual Drummer:** two real, sampled acoustic kits (**Black Pearl** and **Red Zeppelin**, from Glen MacArthur's AVL Drumkits) with five velocity layers per drum, plus the original synthesized **Classic** kit. Five bigger kits are free optional downloads: the **Muldjord Kit**, the **Salamander Drumkit**, the **DRS Kit**, and two metal kits, the **Black Freitag Kit** and the **Crocell Kit** (see [Downloadable drum kits](#downloadable-drum-kits)). Includes **over 200 drum patterns sorted by genre** (Rock, Metal, Punk, Blues, Jazz, Country, Funk, Pop, Soul & R&B, Hip-Hop, Reggae, Latin, World and Dance), from real drummers' grooves and RiffForge's own, plus **your own MIDI drum patterns**, and an **AI Drummer** that listens to your riff and writes a part that follows it (see [AI Drummer](#ai-drummer)). Also a **ROOM** to play in (from a tight booth or a ringing garage to a studio live room, a club or an arena), an **INTENSITY** knob for how hard the drummer plays, a step editor with ghost notes and 1, 2 or 4-bar patterns, swing, crash on beat one, a fill on the last bar, and a metronome. See [Drum patterns](#drum-patterns). Hits vary slightly the way a real drummer's do, and the closed hi-hat cuts off a ringing open one.
+- **Virtual Bassist:** a bass player who listens to your riff and plays along. It hears the riff's notes and chords (single notes, power chords and open chords, clean or distorted) and writes a bass line in a style: **Follow the riff**, **Root eighths**, **Lock to the kick**, **Long notes** or **Groove**. It has its own lane under the drums, a note roll you can edit, and MIDI export. It plays a real sampled bass: Growlybass Lite is built in, and two bigger basses are free downloads, including a 5-string for drop-tuned metal (see [Virtual Bassist](#virtual-bassist)).
 - **Low latency:** ASIO (optional), WASAPI exclusive mode, CoreAudio and ALSA/JACK. Takes are automatically shifted to make up for driver, amp and plugin latency.
 - **Export:** WAV (24/16-bit), FLAC, MP3, Opus, OGG Vorbis and AAC/M4A (AAC on Windows and macOS), for full songs or single riffs, with optional per-layer stems.
 - **Sharing:** export a single riff file for a bandmate to add a part to, then import it back.
@@ -252,6 +253,24 @@ Record a riff, open **VIRTUAL DRUMMER** and press **AI DRUMMER...**. The drummer
 
 It runs on your computer, with no account and nothing sent anywhere. The first time, it downloads its model (16 MB) from Google Magenta; RiffForge checks the files before installing them. How it works: RiffForge finds where your notes start (in a busy riff, the accented ones), and Magenta's **Drumify** model (GrooVAE "tap2drum", trained on the same Groove MIDI Dataset as the drum patterns) turns that rhythm into a groove. It writes several takes and keeps the one that fits your riff best. If the model leaves a bar without a backbeat or a kick (it can on very syncopated riffs), RiffForge adds them. It works with any time signature, but the model learned on 4/4, so that's where it shines. Parts are up to 4 bars; a longer riff gets a part for its first 4 bars, looped.
 
+### Virtual Bassist
+Record a riff, open **VIRTUAL BASSIST** and press **WRITE BASS LINE**. The bassist listens to what you played and writes a bass line that follows it. Press it again (**TRY ANOTHER**) for another idea, and **Undo** brings back the one before. Each riff has its own bass line, and its own **Bass** lane under the drums in **LAYERS** (with mute, solo and volume).
+
+| Style | What the bassist plays |
+|---|---|
+| **Follow the riff** | Your riff's notes an octave down, on its rhythm: the classic rock and metal bass |
+| **Root eighths** | Driving 8th notes on each chord's root: punk, hard rock, pop-punk |
+| **Lock to the kick** | The root with every kick drum of the riff's drum part, so bass and drums hit as one |
+| **Long notes** | One held note per chord: ballads, slow and spacious parts |
+| **Groove** | Roots with octaves, fifths and passing notes into the next chord: funk, disco, blues |
+
+- **LISTEN TO** picks which layer it follows, or all of them together. "All layers" leaves out a layer whose name has "bass" in it, so a bass you recorded yourself doesn't confuse it.
+- **OCTAVE** moves the line down (to a 5-string's low B) or up. **VARIATION** goes from plain to busier: more octave jumps and passing notes.
+- **The roll** shows the line: click to add a note or remove one, and right-click a note to change its length. **EXPORT MIDI...** saves the line for your DAW.
+- **How it hears:** it finds where your notes start (the AI Drummer's onset detection). For each note, it measures the lowest pitch by summing its harmonics, then checks for a root sounding under it (a power chord's root under its fifth, a chord's root under its third). Notes it isn't sure about, often a slide or the last chord still ringing, take the pitch of the clear note they lead to. On RiffForge's test riffs it hears every single note exactly, and 94 to 100% of chord roots, with or without distortion.
+- **The sound:** **Growlybass Lite** is built in: Karoryfer Samples' Growlybass, a Squier Jazz bass played with fingers, with every note in four velocity layers and the string noise when a note is let go (8.7 MB). Two free downloads under **MORE BASSES**: the whole **Growlybass** (about 165 MB, longer sustains and four round robins), and **Black And Blue Basses** (about 1 GB), whose 5-string has a low B for drop-tuned metal. All three are [CC0](https://creativecommons.org/publicdomain/zero/1.0/): free for anything, no credit needed.
+- Everything runs on your computer. Songs from before 2.0 open without a bass part.
+
 ### Downloadable drum kits
 The Virtual Drummer can download five larger multi-sampled acoustic kits. They're free, and nothing extra is bundled with RiffForge. The first three come straight from their authors' GitHub repositories (pinned to a tested version). The two metal kits weren't in a format RiffForge plays, so RiffForge converted them (see below) and keeps the result on this repository's [drum-kits](https://github.com/WebDevHero2010/RiffForge/releases/tag/drum-kits) pre-release; RiffForge checks each download's SHA-256 before installing it.
 
@@ -303,6 +322,9 @@ Source/Engine.*           Audio device callback, plugin graph, transport, record
 Source/AmpRack.*          The Amp Rack processor (classic amps, NAM captures, IR cabs, effects) and presets
 Source/RackEffects.*      The Amp Rack's other gate, chorus, delay and reverb types
 Source/AiDrummer*.*       The AI Drummer: hearing a riff's rhythm, the Drumify model, its pop-up
+Source/VirtualBassist.*   The Virtual Bassist: hearing a riff's notes and chords, writing bass lines
+Source/Bass*.*            The bass sounds (built in and downloaded) and the VIRTUAL BASSIST tab
+Tools/basses/             Makes the built-in Growlybass Lite from Growlybass
 ThirdParty/               Airwindows effects and the Cloud Seed reverb (MIT)
 Source/NamAmp.*           Plays NAM captures (A1 and A2), resampling when the device isn't at the capture's rate
 Source/ToneLibrary.*      Your NAM captures and IRs, with where they came from
@@ -338,6 +360,8 @@ RiffForge is built on [JUCE](https://juce.com), which is used under its AGPLv3 o
 **Amp modeling:** NAM captures are played by [NeuralAmpModelerCore](https://github.com/sdatkinson/NeuralAmpModelerCore) by Steven Atkinson (MIT), with [Eigen](https://eigen.tuxfamily.org) (MPL-2.0) and [nlohmann/json](https://github.com/nlohmann/json) (MIT). They're downloaded at build time. The example capture that comes with RiffForge is NeuralAmpModelerCore's own example model (MIT), in [Resources/Tones](Resources/Tones) with its licence.
 
 **TONE3000:** tones from [TONE3000](https://www.tone3000.com) are downloaded only when you ask, and stay under their creators' licences. RiffForge is an independent app that uses TONE3000's API. The TONE3000 logo and T3K mark in [Resources/TONE3000](Resources/TONE3000) are TONE3000's, used to credit them as their API guidelines ask; they aren't covered by RiffForge's licence.
+
+**Virtual Bassist:** its basses are by **Karoryfer Samples** (Karoryfer Lecolds): [Growlybass](https://github.com/sfzinstruments/karoryfer.growlybass) and [Black And Blue Basses](https://github.com/sfzinstruments/karoryfer.black-and-blue-basses), released as CC0 1.0 (public domain). Growlybass Lite, built into RiffForge, is a trimmed Growlybass made by [Tools/basses/make_growlybass_lite.py](Tools/basses/make_growlybass_lite.py), in [Resources/Basses/Growlybass-Lite](Resources/Basses/Growlybass-Lite) with its licence. RiffForge isn't made by Karoryfer Samples.
 
 **AI Drummer:** the model is Drumify (GrooVAE tap2drum, 2 bars) by Google Magenta (Gillick et al., "Learning to Groove with Inverse Sequence Transformations", ICML 2019), released under the [Apache License 2.0](https://github.com/magenta/magenta-js/blob/master/LICENSE). It isn't shipped with RiffForge: it's downloaded from Magenta's servers the first time you use the AI Drummer. RiffForge's own code runs it ([Source/AiDrummer.cpp](Source/AiDrummer.cpp)); RiffForge isn't made by Google.
 

@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "AiDrummerBox.h"
+#include "VirtualBassist.h"
 #include "MainComponent.h"
 #include "PluginScanner.h"
 #include "SampleKit.h"
@@ -66,9 +67,11 @@ public:
         Kits::preloadInBackground();   // decode the Virtual Drummer kits while the window opens
         for (auto arg : juce::StringArray::fromTokens (commandLine, true))
         {
+            arg = arg.unquoted();   // an argument with spaces arrives in quotes
             if (arg.startsWith ("--pretend-version=")) Update::versionOverride = arg.fromFirstOccurrenceOf ("=", false, false);
             if (arg == "--auto-install-update") Update::autoInstallForTesting = true;
             if (arg == "--tone-example") toneExampleForScreenshots = true;
+            if (arg.startsWith ("--bass=")) bassForScreenshots = arg.fromFirstOccurrenceOf ("=", false, false);   // writes a bass line in this style for every riff
             if (arg.startsWith ("--ai-drummer=")) aiDrummerForScreenshots = arg.fromFirstOccurrenceOf ("=", false, false);   // the model folder: shows the AI DRUMMER and its part
             if (arg.startsWith ("--add-layers=")) addLayersForScreenshots = arg.fromFirstOccurrenceOf ("=", false, false).getIntValue();   // presses "add layer" N times
             if (arg.startsWith ("--drum-pattern=")) drumPatternForScreenshots = arg.fromFirstOccurrenceOf ("=", false, false);
@@ -156,7 +159,7 @@ public:
 
     void snapshotTab (juce::File dir, int tab)
     {
-        static const juce::StringArray names { "LAYERS", "VIRTUAL DRUMMER", "AMP RACK", "PLUGINS", "TUNER", "SETTINGS" };
+        static const juce::StringArray names { "LAYERS", "VIRTUAL DRUMMER", "AMP RACK", "PLUGINS", "TUNER", "SETTINGS", "VIRTUAL BASSIST" };   // (screenshot numbers kept: the bassist is tab6)
         if (window && tab == names.size())
         {
             // also capture the start window
@@ -285,6 +288,18 @@ public:
         }
         if (! window || tab >= names.size()) { quit(); return; }
         juce::Desktop::getInstance().setMousePosition ({ 1, 1 });       // no hover highlights in the shots
+        if (tab == 0 && bassForScreenshots.isNotEmpty())
+        {
+            auto& st = window->main->stateForTesting();
+            for (auto& r : st.project.riffs)
+            {
+                Bassist::Options o; o.style = Bassist::styleFromName (bassForScreenshots); o.drums = &r.drums;
+                juce::String e;
+                if (auto part = Bassist::write (Bassist::listen (st.project, r, -1), r.beatsPerBar, r.bars, o, e)) r.bass = *part;
+                else std::cerr << "bass: " << e << "\n";
+            }
+            st.changed (R_ALL);
+        }
         if (tab == 0 && addLayersForScreenshots > 0)
         {
             for (int i = 0; i < addLayersForScreenshots; ++i) window->main->stateForTesting().addLayer();
@@ -414,7 +429,7 @@ private:
     std::unique_ptr<LinkPoller> linkPoller;
     bool toneExampleForScreenshots = false;
     int addLayersForScreenshots = 0;
-    juce::String aiDrummerForScreenshots;
+    juce::String aiDrummerForScreenshots, bassForScreenshots;
     juce::String drumPatternForScreenshots, drumRoomForScreenshots;
     std::unique_ptr<AudioEngine> engine;
     std::unique_ptr<MainWindow> window;

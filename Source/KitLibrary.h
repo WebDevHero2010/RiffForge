@@ -4,6 +4,7 @@
 
 #pragma once
 #include "SfzKit.h"
+#include "Bass.h"
 
 // =====================================================================================
 // Optional Virtual Drummer kits: the catalogue, plus downloading, unpacking, checking and
@@ -23,14 +24,17 @@ struct DownloadableKit
     juce::String sfzName;        // the kit file to look for once unpacked
     juce::String fixFrom, fixTo; // a correction made to the kit file after unpacking (empty: none)
     KitLaneMap map;
+    bool isBass = false;         // a Virtual Bassist bass, not a drum kit (downloads the same way)
+    BassInstrument bass;         // ...and how to play it
 };
 
 class KitLibrary : public juce::ChangeBroadcaster
 {
 public:
     static KitLibrary& get();
-    static const std::vector<DownloadableKit>& catalogue();
-    static const DownloadableKit* find (const juce::String& id);
+    static const std::vector<DownloadableKit>& catalogue();   // drum kits
+    static const std::vector<DownloadableKit>& basses();      // Virtual Bassist basses
+    static const DownloadableKit* find (const juce::String& id);   // either
     // A downloaded zip is the expected one (always true for kits without a checksum).
     static bool checksumMatches (const DownloadableKit&, const juce::File& zip);
 

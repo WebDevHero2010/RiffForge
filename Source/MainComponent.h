@@ -5,6 +5,7 @@
 #pragma once
 #include "AppState.h"
 #include "Panels.h"
+#include "BassPanel.h"
 #include "Lanes.h"
 #include "SongViews.h"
 #include "UpdateWindow.h"
@@ -140,6 +141,7 @@ private:
     std::unique_ptr<AmpPanel> ampPanel;
     std::unique_ptr<PluginPanel> pluginPanel;
     std::unique_ptr<DrumPanel> drumPanel;
+    std::unique_ptr<BassPanel> bassPanel;
     std::unique_ptr<TunerPanel> tunerPanel;
     std::unique_ptr<SetupPanel> setupPanel;
     juce::Slider laneScroll;
