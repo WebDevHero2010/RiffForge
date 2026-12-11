@@ -166,6 +166,36 @@ int main (int argc, char** argv)
         std::cout << (e.isEmpty() ? "written" : e) << "\n";
         return 0;
     }
+    // --pattern-demo <out.mp3> <id:bpm> ...: plays drum patterns one after another (4 bars each), on Black Pearl.
+    if (argc >= 4 && juce::String (argv[1]) == "--pattern-demo")
+    {
+        juce::ScopedJuceInitialiser_GUI init;
+        Project p = Project::createDefault();
+        p.riffs.clear(); p.song.clear();
+        p.drumKit = "Black Pearl";
+        for (int a = 3; a < argc; ++a)
+        {
+            const juce::String arg (argv[a]);
+            const auto pat = DrumPatterns::get().find (arg.upToLastOccurrenceOf (":", false, false));
+            if (! pat) { std::cout << "no pattern " << arg << "\n"; continue; }
+            Riff r;
+            r.id = "r" + juce::String (a); r.name = pat->name;
+            r.beatsPerBar = pat->beats; r.bpm = arg.fromLastOccurrenceOf (":", false, false).getIntValue();
+            r.bars = juce::jmax (4, pat->bars * 2);
+            r.drums = DrumPart();
+            pat->applyTo (r.drums, r.beatsPerBar);
+            r.drums.enabled = true; r.drums.crashOnStart = true;
+            r.takes.resize ((size_t) p.numTracks()); r.mix.resize ((size_t) p.numTracks());
+            p.riffs.push_back (r);
+            p.song.push_back ({ r.id, 1 });
+            std::cout << pat->name << " (" << r.bpm << " BPM, " << pat->beats << "/4)\n";
+        }
+        juce::AudioBuffer<float> out; juce::String e;
+        if (! renderOffline (p, p.songSegments(), -1, 44100, out)) { std::cout << "render failed\n"; return 1; }
+        Export::write (out, 44100, juce::File (argv[2]), Export::Format::mp3, e);
+        std::cout << "written " << juce::String (out.getNumSamples() / 44100.0, 1) << " s " << e << "\n";
+        return 0;
+    }
     // --bass-probe <instrument.sfz> <key offset> <trim>: plays a test line on a bass, measures each note's
     // pitch and its level against the built-in Growlybass Lite.
     if (argc == 5 && juce::String (argv[1]) == "--bass-probe")
@@ -2013,6 +2043,8 @@ int main (int argc, char** argv)
         for (auto n : { "Rock", "Hard Rock", "Funk", "Blues Shuffle", "Metal", "Punk", "Half-Time", "Ballad", "Disco", "Reggae", "Country Train" })
             oldNames = oldNames && lib.findByName (n).has_value();
         CHECK (oldNames && lib.count ("Metal", 4) >= 8 && lib.count ("Jazz", 4) >= 10 && lib.count ("Country", 3) >= 1, "patterns: the old styles are still there; Metal, Jazz and 3/4 have patterns");
+        CHECK (lib.count ("Metal", 4) >= 28 && lib.count ("Metal", 3) >= 2 && lib.count ("Metal", 5) >= 1 && lib.count ("Metal", 7) >= 1,
+               "patterns: 2.0's metal patterns: " + juce::String (lib.count ("Metal", 4)) + " in 4/4, plus 3/4, 5/4 and 7/4");
 
         // a two-bar pattern loops through a four-bar riff, and comes back after save/load
         {

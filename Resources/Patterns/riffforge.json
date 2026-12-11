@@ -279,6 +279,350 @@
    }
   },
   {
+   "id": "rf:heavy-metal-rock",
+   "name": "Heavy Metal Rock",
+   "genre": "Metal",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 4,
+   "bars": 1,
+   "lanes": {
+    "crash": "X...............",
+    "chh": "..x.X.x.X.x.X.x.",
+    "snare": "....X.......X...",
+    "kick": "X.....x.X.x....."
+   }
+  },
+  {
+   "id": "rf:reverse-gallop",
+   "name": "Reverse Gallop",
+   "genre": "Metal",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 4,
+   "bars": 1,
+   "lanes": {
+    "crash": "X...............",
+    "ride": "....x...x...x...",
+    "snare": "....X.......X...",
+    "kick": "XX.xxx.xxx.xxx.x"
+   }
+  },
+  {
+   "id": "rf:power-metal",
+   "name": "Power Metal Double Kick",
+   "genre": "Metal",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 4,
+   "bars": 1,
+   "lanes": {
+    "crash": "X...............",
+    "ride": "..x.X.x.x.x.X.x.",
+    "snare": "....X.......X...",
+    "kick": "xxxxxxxxxxxxxxxx"
+   }
+  },
+  {
+   "id": "rf:doom-crawl",
+   "name": "Doom Crawl",
+   "genre": "Metal",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 4,
+   "bars": 2,
+   "lanes": {
+    "crash": "X.......X.......X.......X.......",
+    "snare": "........X...............X.......",
+    "kick": "X.........x.....X...............",
+    "tom": "..............................xx"
+   }
+  },
+  {
+   "id": "rf:sludge-shuffle",
+   "name": "Sludge Shuffle",
+   "genre": "Metal",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 4,
+   "bars": 1,
+   "lanes": {
+    "crash": "X...............",
+    "ride": "..x.x.x.x.x.x.x.",
+    "snare": "....X.......X...",
+    "kick": "X.....x.X.....x."
+   },
+   "swing": 0.66,
+   "unit": 8
+  },
+  {
+   "id": "rf:thrash-8th-kicks",
+   "name": "Thrash 8th Kicks",
+   "genre": "Metal",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 4,
+   "bars": 1,
+   "lanes": {
+    "crash": "X...............",
+    "chh": "..x.X.x.X.x.X.x.",
+    "snare": "....X.......X...",
+    "kick": "x.x.x.x.x.x.x.x."
+   }
+  },
+  {
+   "id": "rf:double-kick-skank",
+   "name": "Double Kick Skank",
+   "genre": "Metal",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 4,
+   "bars": 1,
+   "lanes": {
+    "crash": "X...x...x...x...",
+    "snare": "..X...X...X...X.",
+    "kick": "xxxxxxxxxxxxxxxx"
+   }
+  },
+  {
+   "id": "rf:thrash-skank-fill",
+   "name": "Thrash Skank & Fill",
+   "genre": "Metal",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 4,
+   "bars": 2,
+   "lanes": {
+    "crash": "X...............................",
+    "ride": "....x...x...x...x...x...x.......",
+    "snare": "..X...X...X...X...X...X...X.gxXX",
+    "tom": "................................",
+    "kick": "X...x...x...x...x...x...x......."
+   }
+  },
+  {
+   "id": "rf:bomb-blast",
+   "name": "Bomb Blast",
+   "genre": "Metal",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 4,
+   "bars": 1,
+   "lanes": {
+    "crash": "X...............",
+    "ride": "..x.x.x.x.x.x.x.",
+    "snare": "X.x.x.x.x.x.x.x.",
+    "kick": "xxxxxxxxxxxxxxxx"
+   }
+  },
+  {
+   "id": "rf:black-metal-blast",
+   "name": "Black Metal Blast",
+   "genre": "Metal",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 4,
+   "bars": 1,
+   "lanes": {
+    "crash": "X...x...x...x...",
+    "snare": ".x.x.x.x.x.x.x.x",
+    "kick": "x.x.x.x.x.x.x.x."
+   }
+  },
+  {
+   "id": "rf:half-time-double-kick",
+   "name": "Half-Time Double Kick",
+   "genre": "Metal",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 4,
+   "bars": 1,
+   "lanes": {
+    "crash": "X...x...x...x...",
+    "snare": "........X.......",
+    "kick": "xxxxxxxxxxxxxxxx"
+   }
+  },
+  {
+   "id": "rf:blast-tom-fill",
+   "name": "Blast & Tom Fill",
+   "genre": "Metal",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 4,
+   "bars": 2,
+   "lanes": {
+    "crash": "X...............................",
+    "ride": "x.x.x.x.x.x.x.x.x.x.x.x.........",
+    "snare": ".X.X.X.X.X.X.X.X.X.X.X.X........",
+    "tom": "........................xxxxxxxx",
+    "kick": "x.x.x.x.x.x.x.x.x.x.x.x.x...x..."
+   }
+  },
+  {
+   "id": "rf:groove-metal",
+   "name": "Groove Metal",
+   "genre": "Metal",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 4,
+   "bars": 1,
+   "lanes": {
+    "crash": "X...............",
+    "chh": "..x.x.x.x.x.x.x.",
+    "snare": "....X.......X...",
+    "kick": "X.xx......xx.x.."
+   }
+  },
+  {
+   "id": "rf:nu-metal",
+   "name": "Nu Metal Bounce",
+   "genre": "Metal",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 4,
+   "bars": 1,
+   "lanes": {
+    "chh": "x.x.x.x.x.x.x...",
+    "ohh": "..............x.",
+    "snare": "....X..g....X...",
+    "kick": "X..x..x..xx....."
+   }
+  },
+  {
+   "id": "rf:metalcore",
+   "name": "Metalcore Beat",
+   "genre": "Metal",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 4,
+   "bars": 1,
+   "lanes": {
+    "crash": "X...............",
+    "chh": "..x.X.x.X.x.X.x.",
+    "snare": "....X.......X...",
+    "kick": "X..x..x...x.x..."
+   }
+  },
+  {
+   "id": "rf:chug-breakdown",
+   "name": "Chug Breakdown",
+   "genre": "Metal",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 4,
+   "bars": 2,
+   "lanes": {
+    "crash": "X...x...x...x...X...x...x...x...",
+    "snare": "........X...............X.......",
+    "kick": "X..X..X.X..X..X.X..X..X.XXX.X.X."
+   }
+  },
+  {
+   "id": "rf:tom-breakdown",
+   "name": "Tom Breakdown",
+   "genre": "Metal",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 4,
+   "bars": 2,
+   "lanes": {
+    "crash": "X...............X...............",
+    "tom": "..x...x...x...x...x...x...x.xxxx",
+    "snare": "........X...............X.......",
+    "kick": "X...X.......X...X...X..........."
+   }
+  },
+  {
+   "id": "rf:djent-3-over-4",
+   "name": "Djent 3-Over-4",
+   "genre": "Metal",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 4,
+   "bars": 2,
+   "lanes": {
+    "ride": "X...x...x...x...X...x...x...x...",
+    "snare": "........X...............X.......",
+    "kick": "X..x..x..x..x..x..x..x..x..x..x."
+   }
+  },
+  {
+   "id": "rf:tribal-toms",
+   "name": "Tribal Toms",
+   "genre": "Metal",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 4,
+   "bars": 1,
+   "lanes": {
+    "crash": "X...............",
+    "tom": "..x..xx...x..xx.",
+    "snare": "....X.......X...",
+    "kick": "X.....x.X.....x."
+   }
+  },
+  {
+   "id": "rf:metal-waltz",
+   "name": "Metal Waltz",
+   "genre": "Metal",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 3,
+   "bars": 1,
+   "lanes": {
+    "crash": "X...........",
+    "ride": "....x...x...",
+    "snare": "....X...X...",
+    "kick": "xxxxxxxxxxxx"
+   }
+  },
+  {
+   "id": "rf:doom-waltz",
+   "name": "Doom Waltz",
+   "genre": "Metal",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 3,
+   "bars": 2,
+   "lanes": {
+    "crash": "X...........X...........",
+    "snare": "........X...........X...",
+    "kick": "X...........X.....x.....",
+    "tom": "......................xx"
+   }
+  },
+  {
+   "id": "rf:prog-five",
+   "name": "Prog Metal in 5",
+   "genre": "Metal",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 5,
+   "bars": 1,
+   "lanes": {
+    "crash": "X...................",
+    "ride": "....x...x...x...x...",
+    "snare": "........X.......X...",
+    "kick": "X.x.x.....x.X......."
+   }
+  },
+  {
+   "id": "rf:prog-seven",
+   "name": "Prog Metal in 7",
+   "genre": "Metal",
+   "source": "riffforge",
+   "credit": "RiffForge",
+   "beats": 7,
+   "bars": 1,
+   "lanes": {
+    "crash": "X...........................",
+    "ride": "....x...x...x...x...x...x...",
+    "snare": "........X...........X.......",
+    "kick": "X..x..x.....X..x..x.....x.x."
+   }
+  },
+  {
    "id": "rf:d-beat",
    "name": "D-Beat",
    "genre": "Punk",
