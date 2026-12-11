@@ -17,9 +17,13 @@ RiffForge is a love letter to the classic riff-based recording workflow of RiffW
 
 ![RiffForge - layers view](docs/screenshots/layers.png)
 
-| Drums | Amp Rack |
+| Virtual Drummer | Virtual Bassist |
 |---|---|
-| ![Drums](docs/screenshots/drums.png) | ![Amp Rack](docs/screenshots/effects.png) |
+| ![Virtual Drummer](docs/screenshots/drums.png) | ![Virtual Bassist](docs/screenshots/bassist.png) |
+
+| Amp Rack | Modern Dark theme |
+|---|---|
+| ![Amp Rack](docs/screenshots/effects.png) | ![Modern Dark theme](docs/screenshots/modern-dark-layers.png) |
 
 ### Themes
 Pick a look from the **THEME** menu under the logo. The layout stays the same and only the colours change. Your choice is remembered.
@@ -255,6 +259,8 @@ It runs on your computer, with no account and nothing sent anywhere. The first t
 
 ### Virtual Bassist
 Record a riff, open **VIRTUAL BASSIST** and press **WRITE BASS LINE**. The bassist listens to what you played and writes a bass line that follows it. Press it again (**TRY ANOTHER**) for another idea, and **Undo** brings back the one before. Each riff has its own bass line, and its own **Bass** lane under the drums in **LAYERS** (with mute, solo and volume).
+
+<img src="docs/screenshots/bassist.png" width="720" alt="Virtual Bassist">
 
 | Style | What the bassist plays |
 |---|---|
