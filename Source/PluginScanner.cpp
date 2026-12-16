@@ -14,7 +14,7 @@ namespace
     class Worker final : private juce::ChildProcessWorker, private juce::AsyncUpdater
     {
     public:
-        Worker() { formats.addDefaultFormats(); }
+        Worker() { juce::addDefaultFormatsToManager (formats); }
         bool start (const juce::String& cmd) { return initialiseFromCommandLine (cmd, processId, 20000); }
 
     private:

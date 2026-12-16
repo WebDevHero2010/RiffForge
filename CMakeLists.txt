@@ -19,7 +19,7 @@ else()
     include(FetchContent)
     FetchContent_Declare(JUCE
         GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
-        GIT_TAG 8.0.9
+        GIT_TAG 8.0.12
         GIT_SHALLOW ON)
     FetchContent_MakeAvailable(JUCE)
 endif()
@@ -39,9 +39,6 @@ if(MSVC)
 else()
     target_compile_options(riffforge_airwin PRIVATE -O2 -w)
 endif()
-
-# Optional: Steinberg ASIO SDK for lowest-latency drivers on Windows.
-set(RIFFFORGE_ASIO_SDK "" CACHE PATH "Path to the Steinberg ASIO SDK folder (Windows only, optional)")
 
 juce_add_gui_app(RiffForge
     PRODUCT_NAME "RiffForge"
@@ -140,10 +137,9 @@ else()
     target_sources(RiffForge PRIVATE Source/MicAccess.cpp)
 endif()
 
-if(WIN32 AND RIFFFORGE_ASIO_SDK)
+# ASIO, for the lowest latency on Windows. JUCE 8.0.11 and newer include the ASIO SDK files (used under GPLv3).
+if(WIN32)
     target_compile_definitions(RiffForge PRIVATE JUCE_ASIO=1)
-    target_include_directories(RiffForge PRIVATE "${RIFFFORGE_ASIO_SDK}/common")
-    message(STATUS "RiffForge: ASIO support enabled")
 endif()
 
 target_link_libraries(RiffForge

@@ -509,7 +509,7 @@ bool renderOffline (const Project& p, const std::vector<juce::String>& segs, int
 // ============================================================ engine
 AudioEngine::AudioEngine()
 {
-    formatManager.addDefaultFormats();
+    juce::addDefaultFormatsToManager (formatManager);
     graph = std::make_unique<Graph>();
     graph->setPlayConfigDetails (2, 2, 48000.0, 512);
     renderer.midiOut = &drumMidi;

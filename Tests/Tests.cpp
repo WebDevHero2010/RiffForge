@@ -1823,7 +1823,7 @@ int main (int argc, char** argv)
    #ifdef RF_TEST_VST3
     // ---- real VST3 hosting: scan, instantiate, process, chain in the engine, save + restore
     {
-        juce::AudioPluginFormatManager fm; fm.addDefaultFormats();
+        juce::AudioPluginFormatManager fm; juce::addDefaultFormatsToManager (fm);
         juce::OwnedArray<juce::PluginDescription> found;
         juce::AudioPluginFormat* vst3 = nullptr;
         for (auto* f : fm.getFormats()) if (f->getName() == "VST3") vst3 = f;
@@ -1900,7 +1900,7 @@ int main (int argc, char** argv)
    #ifdef RF_TEST_DRUM_VST3
     // ---- the Virtual Drummer playing a drum instrument plugin (like Kontakt) over MIDI
     {
-        juce::AudioPluginFormatManager fm; fm.addDefaultFormats();
+        juce::AudioPluginFormatManager fm; juce::addDefaultFormatsToManager (fm);
         juce::AudioPluginFormat* vst3 = nullptr;
         for (auto* f : fm.getFormats()) if (f->getName() == "VST3") vst3 = f;
         juce::OwnedArray<juce::PluginDescription> found;
