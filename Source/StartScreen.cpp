@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "StartScreen.h"
+#include "Translate.h"
 
 static constexpr int kRowH = 46;
 
@@ -14,12 +15,12 @@ StartScreen::StartScreen (const juce::StringArray& recentPaths, juce::Image ic) 
 
     newBtn.getProperties().set ("bold", true);
     newBtn.setToggleState (true, juce::dontSendNotification);   // highlighted as the main action
-    newBtn.setTooltip ("Start a new song with one empty riff");
-    openBtn.setTooltip ("Browse for a .riffforge project or a RiffWorks song (.rws)");
+    newBtn.setTooltip (TR ("Start a new song with one empty riff"));
+    openBtn.setTooltip (TR ("Browse for a .riffforge project or a RiffWorks song (.rws)"));
     newBtn.onClick = [this] { if (onNew) onNew(); };
     openBtn.onClick = [this] { if (onBrowse) onBrowse(); };
-    riffWorksBtn.setTooltip ("Coming from RiffWorks? Choose the folder with your songs (.rws): each becomes a RiffForge song, saved in "
-                             "RiffForge's projects folder under \"From RiffWorks\". (One song: OPEN PROJECT...)");
+    riffWorksBtn.setTooltip (TR ("Coming from RiffWorks? Choose the folder with your songs (.rws): each becomes a RiffForge song, saved in "
+                                 "RiffForge's projects folder under \"From RiffWorks\". (One song: OPEN PROJECT...)"));
     riffWorksBtn.onClick = [this] { if (onRiffWorks) onRiffWorks(); };
     promptRemove.getProperties().set ("bold", true);
     promptRemove.onClick = [this] { if (asking >= 0) removeEntry (asking); };
@@ -46,16 +47,16 @@ void StartScreen::setUpdateState (UpdateState st, const juce::String& version)
     updateBtn.setEnabled (st != UpdateState::checking);
     switch (st)
     {
-        case UpdateState::idle:      updateBtn.setButtonText ("CHECK FOR UPDATES");
-                                     updateBtn.setTooltip ("See if there's a newer version of RiffForge"); break;
-        case UpdateState::checking:  updateBtn.setButtonText ("CHECKING FOR UPDATES...");
+        case UpdateState::idle:      updateBtn.setButtonText (TR ("CHECK FOR UPDATES"));
+                                     updateBtn.setTooltip (TR ("See if there's a newer version of RiffForge")); break;
+        case UpdateState::checking:  updateBtn.setButtonText (TR ("CHECKING FOR UPDATES..."));
                                      updateBtn.setTooltip ({}); break;
-        case UpdateState::upToDate:  updateBtn.setButtonText ("UP TO DATE");
-                                     updateBtn.setTooltip ("You have the latest RiffForge. Click to check again."); break;
-        case UpdateState::available: updateBtn.setButtonText ("UPDATE AVAILABLE  " + version);
-                                     updateBtn.setTooltip ("RiffForge " + version + " is out. Click to see what's new and update."); break;
-        case UpdateState::failed:    updateBtn.setButtonText ("CHECK FOR UPDATES");
-                                     updateBtn.setTooltip ("Couldn't reach GitHub just now. Click to try again."); break;
+        case UpdateState::upToDate:  updateBtn.setButtonText (TR ("UP TO DATE"));
+                                     updateBtn.setTooltip (TR ("You have the latest RiffForge. Click to check again.")); break;
+        case UpdateState::available: updateBtn.setButtonText (TR ("UPDATE AVAILABLE  {1}", version));
+                                     updateBtn.setTooltip (TR ("RiffForge {1} is out. Click to see what's new and update.", version)); break;
+        case UpdateState::failed:    updateBtn.setButtonText (TR ("CHECK FOR UPDATES"));
+                                     updateBtn.setTooltip (TR ("Couldn't reach GitHub just now. Click to try again.")); break;
     }
     repaint();
 }
@@ -113,14 +114,14 @@ void StartScreen::paint (juce::Graphics& g)
     g.drawText ("RiffForge", head.removeFromTop (58).withTrimmedTop (14), juce::Justification::bottomLeft);
     g.setColour (hi);
     g.setFont (juce::FontOptions (12.0f, juce::Font::bold).withKerningFactor (0.3f));
-    g.drawText ("RIFF RECORDER", head.removeFromTop (20), juce::Justification::topLeft);
+    g.drawText (TR ("RIFF RECORDER"), head.removeFromTop (20), juce::Justification::topLeft);
 
     // under the update button: which version this is
     if (currentVersion.isNotEmpty())
     {
         g.setColour (Theme::muted);
         g.setFont (juce::FontOptions (11.5f));
-        juce::String line = "Version " + currentVersion;
+        juce::String line = TR ("Version {1}", currentVersion);
         if (updateState == UpdateState::failed) line << "  " << juce::String (juce::CharPointer_UTF8 ("\xc2\xb7")) << "  couldn't check";
         g.drawText (line, updateBtn.getBounds().translated (0, updateBtn.getHeight() + 4).withHeight (16), juce::Justification::centred);
     }
@@ -134,12 +135,12 @@ void StartScreen::paint (juce::Graphics& g)
 
     g.setColour (Theme::muted);
     g.setFont (juce::FontOptions (11.0f, juce::Font::bold).withKerningFactor (0.15f));
-    g.drawText ("RECENT PROJECTS", listArea.getX(), listArea.getY() - 24, 300, 18, juce::Justification::centredLeft);
+    g.drawText (TR ("RECENT PROJECTS"), listArea.getX(), listArea.getY() - 24, 300, 18, juce::Justification::centredLeft);
     if (entries.isEmpty())
     {
         g.setColour (Theme::muted);
         g.setFont (juce::FontOptions (14.0f));
-        g.drawText ("No recent projects yet - your saved songs will show up here.", listArea.withHeight (kRowH), juce::Justification::centredLeft);
+        g.drawText (TR ("No recent projects yet - your saved songs will show up here."), listArea.withHeight (kRowH), juce::Justification::centredLeft);
     }
     for (int i = 0; i < entries.size(); ++i)
     {
@@ -157,10 +158,10 @@ void StartScreen::paint (juce::Graphics& g)
         {
             g.setColour (Theme::text);
             g.setFont (juce::FontOptions (13.5f, juce::Font::bold));
-            g.drawText ("\"" + e.file.getFileNameWithoutExtension() + "\" wasn't found.", tr.removeFromTop (tr.getHeight() / 2 + 2), juce::Justification::bottomLeft, true);
+            g.drawText (TR ("\"{1}\" wasn't found.", e.file.getFileNameWithoutExtension()), tr.removeFromTop (tr.getHeight() / 2 + 2), juce::Justification::bottomLeft, true);
             g.setColour (Theme::muted);
             g.setFont (juce::FontOptions (11.5f));
-            g.drawText ("It may have been moved, renamed or deleted.", tr, juce::Justification::topLeft, true);
+            g.drawText (TR ("It may have been moved, renamed or deleted."), tr, juce::Justification::topLeft, true);
             continue;
         }
         auto when = tr.removeFromRight (120);
@@ -176,7 +177,7 @@ void StartScreen::paint (juce::Graphics& g)
         {
             g.setColour (Theme::rec);
             g.setFont (juce::FontOptions (11.5f, juce::Font::bold));
-            g.drawText ("File not found", when, juce::Justification::centredRight);
+            g.drawText (TR ("File not found"), when, juce::Justification::centredRight);
         }
         // remove (x) button
         auto x = removeBounds (i).toFloat();

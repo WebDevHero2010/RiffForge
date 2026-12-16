@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Marcus Elliott
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+#include "Translate.h"
 #include "Diagnostics.h"
 #include "CompEditor.h"
 #include "AiDrummerBox.h"
@@ -49,6 +50,8 @@ public:
             quit();
             return;
         }
+        // the interface's language, before any window is made (empty: the computer's, if RiffForge has it)
+        Tr::set (props.getUserSettings()->getValue ("language"));
         T3k::Session::get().setSettings (props.getUserSettings());
         KitLibrary::get().setRoot (props.getUserSettings()->getFile().getParentDirectory().getChildFile ("Kits"));
         ToneLibrary::get().setRoot (props.getUserSettings()->getFile().getParentDirectory().getChildFile ("Tones"));

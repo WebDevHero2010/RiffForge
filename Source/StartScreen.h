@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #pragma once
+#include "Translate.h"
 #include "Widgets.h"
 
 // The window shown when RiffForge starts: New Project, Open Project..., and recent projects.
@@ -48,9 +49,9 @@ private:
     UpdateState updateState = UpdateState::idle;
     juce::String updateVersion;
     juce::TextButton updateBtn;
-    juce::TextButton newBtn { "NEW PROJECT" }, openBtn { "OPEN PROJECT..." };
-    juce::TextButton riffWorksBtn { "IMPORT A FOLDER OF RIFFWORKS SONGS..." };
-    juce::TextButton promptRemove { "REMOVE FROM LIST" }, promptKeep { "KEEP" };
+    juce::TextButton newBtn { TR ("NEW PROJECT") }, openBtn { TR ("OPEN PROJECT...") };
+    juce::TextButton riffWorksBtn { TR ("IMPORT A FOLDER OF RIFFWORKS SONGS...") };
+    juce::TextButton promptRemove { TR ("REMOVE FROM LIST") }, promptKeep { TR ("KEEP") };
     juce::Rectangle<int> listArea;
     int hover = -1, hoverRemove = -1, asking = -1;
 };

@@ -28,6 +28,7 @@
 #include "Diagnostics.h"
 #include "Comp.h"
 #include "FootSwitch.h"
+#include "Translate.h"
 #include "RiffWorks.h"
 #include "DrumTranscriber.h"
 
@@ -3621,6 +3622,70 @@ int main (int argc, char** argv)
             auto im2 = RiffWorks::importSong (in2, "Other.rws", err);
             CHECK (im2 && im2->drumsFromBounce == 0 && im2->drumsMatched == 1 && im2->project.riffs[0].drums.patternId == "rf:rock",
                    "riffworks: a bounce that isn't of this song isn't used; the drummer's style is");
+        }
+    }
+
+    // Interface translations
+    {
+        CHECK (Tr::text ("Save") == "Save" && Tr::text ("Imported {1} riffs from {2}", 4, juce::String ("Song.rws")) == "Imported 4 riffs from Song.rws",
+               "translate: English without a translation, with its values put in");
+        Tr::setFromTextForTesting ("language: Testish\ncountries: tt\n\n\"Save\" = \"Opslaan\"\n\"Imported {1} riffs from {2}\" = \"Uit {2}: {1} riffs\"\n");
+        CHECK (Tr::text ("Save") == "Opslaan" && Tr::text ("Imported {1} riffs from {2}", 4, juce::String ("Song.rws")) == "Uit Song.rws: 4 riffs"
+               && Tr::text ("Not translated yet") == "Not translated yet",
+               "translate: a language file's text, its own word order for the values, and English for anything it doesn't have");
+        Tr::setFromTextForTesting ({});
+        CHECK (Tr::text ("Save") == "Save" && Tr::current() == "en", "translate: back to English");
+        CHECK (! Tr::available().empty() && Tr::available().front().code == "en", "translate: English is always a choice");
+
+        // every TR ("...") text in the source is in the template, and in every language file
+        auto rawKeys = [] (const juce::String& fileText)
+        {
+            juce::StringArray keys;
+            for (auto line : juce::StringArray::fromLines (fileText))
+            {
+                line = line.trim();
+                if (! line.startsWithChar ('"')) continue;
+                int i = 1; juce::String k;
+                for (; i < line.length() && line[i] != '"'; ++i) { if (line[i] == '\\' && i + 1 < line.length()) k += line[i++]; k += line[i]; }
+                keys.add (k);
+            }
+            return keys;
+        };
+        juce::StringArray used;
+        for (auto& f : juce::File (RF_SOURCE_DIR).getChildFile ("Source").findChildFiles (juce::File::findFiles, false, "*.cpp;*.h;*.mm"))
+        {
+            if (f.getFileName() == "Translate.h") continue;
+            const auto code = f.loadFileAsString();
+            for (int at = code.indexOf ("TR ("); at >= 0; at = code.indexOf (at + 1, "TR ("))   // (RiffForge's style: a space before the bracket)
+            {
+                if (at > 0 && (juce::CharacterFunctions::isLetterOrDigit (code[at - 1]) || code[at - 1] == '_')) continue;
+                int i = code.indexOfChar (at, '(') + 1;
+                juce::String text;
+                for (;;)
+                {
+                    while (i < code.length() && juce::CharacterFunctions::isWhitespace (code[i])) ++i;
+                    if (i >= code.length() || code[i] != '"') break;
+                    ++i;
+                    for (; i < code.length() && code[i] != '"'; ++i) { if (code[i] == '\\') text += code[i++]; text += code[i]; }
+                    ++i;
+                }
+                if (text.isNotEmpty()) used.addIfNotAlreadyThere (text);
+            }
+        }
+        const auto folder = juce::File (RF_SOURCE_DIR).getChildFile ("Resources/Translations");
+        const auto inTemplate = rawKeys (folder.getChildFile ("_template.txt").loadFileAsString());
+        juce::StringArray missing;
+        for (auto& u : used) if (! inTemplate.contains (u)) missing.add (u);
+        CHECK (used.size() > 10 && missing.isEmpty(), "translate: all " + juce::String (used.size()) + " marked texts are in Resources/Translations/_template.txt"
+               + (missing.isEmpty() ? juce::String() : " (run tools/translation_strings.py; missing e.g. \"" + missing[0] + "\")"));
+        for (auto& f : folder.findChildFiles (juce::File::findFiles, false, "*.txt"))
+        {
+            if (f.getFileName().startsWithChar ('_')) continue;
+            const auto keys = rawKeys (f.loadFileAsString());
+            juce::StringArray gaps;
+            for (auto& u : used) if (! keys.contains (u)) gaps.add (u);
+            CHECK (gaps.isEmpty(), "translate: " + f.getFileName() + " has every text (" + juce::String (gaps.size()) + " missing"
+                   + (gaps.isEmpty() ? juce::String() : ", e.g. \"" + gaps[0] + "\"") + ")");
         }
     }
 
