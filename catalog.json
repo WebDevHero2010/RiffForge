@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "packs": [
+    {
+      "id": "gmd-fills",
+      "name": "GMD Fills",
+      "description": "One-bar drum fills played by real drummers, in rock, punk, funk, jazz, Latin and more. Put one on a short riff before a chorus, or end a song with it.",
+      "patterns": 222,
+      "bytes": 68047,
+      "version": 1,
+      "minApp": "2.4.2",
+      "licence": "CC BY 4.0",
+      "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "Groove MIDI Dataset by Google Magenta (Gillick et al., 2019)",
+      "homepage": "https://magenta.tensorflow.org/datasets/groove",
+      "url": "https://raw.githubusercontent.com/WebDevHero2010/RiffForge/grooves/packs/gmd-fills.json",
+      "sha256": "f7a4ee64cacb3bf2aed148be6c1917a4c12d4980c93c9a8d5c521768064ba825"
+    },
+    {
+      "id": "gmd-phrases",
+      "name": "GMD Phrases",
+      "description": "Four-bar phrases from real performances: three bars of groove, then the drummer's own fill into the next part. Accents and ghost notes kept.",
+      "patterns": 135,
+      "bytes": 78990,
+      "version": 1,
+      "minApp": "2.4.2",
+      "licence": "CC BY 4.0",
+      "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "Groove MIDI Dataset by Google Magenta (Gillick et al., 2019)",
+      "homepage": "https://magenta.tensorflow.org/datasets/groove",
+      "url": "https://raw.githubusercontent.com/WebDevHero2010/RiffForge/grooves/packs/gmd-phrases.json",
+      "sha256": "1fd6094ca66cb2c7469a9f99ca384783d8088fc960d7d208c444b7f7bc404325"
+    }
+  ]
+}
