@@ -136,6 +136,7 @@ target_sources(RiffForge PRIVATE
     Source/Ambient.cpp
     Source/AmbientSky.cpp
     Source/PluginScanner.cpp
+    Source/VstFormat.cpp
     Source/SampleKit.cpp
     Source/SfzKit.cpp
     Source/KitLibrary.cpp
@@ -237,6 +238,34 @@ target_link_libraries(RiffForge
         juce::juce_recommended_lto_flags
         juce::juce_recommended_warning_flags)
 
+# --- VST2 plugins (Windows): RiffForge-vsthost.exe runs them, one process per plugin (see Source/VstBridge.h).
+# Only that program knows the VST2 interface, through FST's free headers (GPLv3 or later, see ThirdParty/fst).
+# Without it next to RiffForge.exe, RiffForge simply has no VST2 support.
+option(RIFFFORGE_VST2 "Build RiffForge-vsthost.exe, which runs VST2 plugins (Windows only)" ON)
+if(WIN32 AND RIFFFORGE_VST2)
+    if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+        set(_vsthost_name "RiffForge-vsthost")
+    else()
+        set(_vsthost_name "RiffForge-vsthost32")
+    endif()
+    juce_add_gui_app(RiffForgeVstHost PRODUCT_NAME "${_vsthost_name}" COMPANY_NAME "RiffForge" VERSION ${PROJECT_VERSION}
+        ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/Resources/icon.png")
+    juce_generate_juce_header(RiffForgeVstHost)
+    target_sources(RiffForgeVstHost PRIVATE Source/VstHostApp.cpp)
+    target_include_directories(RiffForgeVstHost SYSTEM PRIVATE ThirdParty/fst)
+    target_compile_definitions(RiffForgeVstHost PRIVATE DONT_SET_USING_JUCE_NAMESPACE=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0
+        JUCE_APPLICATION_VERSION_STRING="$<TARGET_PROPERTY:RiffForgeVstHost,JUCE_VERSION>"
+        JUCE_PLUGINHOST_VST=1 JUCE_PLUGINHOST_VST3=0 JUCE_PLUGINHOST_LV2=0 JUCE_PLUGINHOST_LADSPA=0)
+    target_link_libraries(RiffForgeVstHost PRIVATE juce::juce_audio_utils juce::juce_audio_processors
+        PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+    # It belongs next to RiffForge.exe, with FST's licence
+    add_dependencies(RiffForge RiffForgeVstHost)
+    add_custom_command(TARGET RiffForge POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:RiffForgeVstHost>" "$<TARGET_FILE_DIR:RiffForge>/"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/packaging/licenses/GPL-3.0.txt" "$<TARGET_FILE_DIR:RiffForge>/GPL-3.0.txt"
+        COMMENT "Copying the VST2 helper program")
+endif()
+
 # --- Tools/MakePatterns: rebuilds Resources/Patterns/groove.json from the Groove MIDI Dataset (not built by default)
 juce_add_console_app(MakePatterns PRODUCT_NAME "MakePatterns")
 set_target_properties(MakePatterns PROPERTIES EXCLUDE_FROM_ALL TRUE)
@@ -256,6 +285,7 @@ if(RIFFFORGE_TESTS)
     riffforge_add_codecs(RiffForgeTests)
     target_sources(RiffForgeTests PRIVATE Source/LayerIcons.cpp)
     target_include_directories(RiffForgeTests PRIVATE Source)
+    target_sources(RiffForgeTests PRIVATE Source/VstFormat.cpp)
     target_compile_definitions(RiffForgeTests PRIVATE JUCE_USE_MP3AUDIOFORMAT=1 JUCE_USE_WINDOWS_MEDIA_FORMAT=1 JUCE_MODAL_LOOPS_PERMITTED=1 DONT_SET_USING_JUCE_NAMESPACE=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_PLUGINHOST_VST3=1 JUCE_PLUGINHOST_LV2=0
         JUCE_USE_FLAC=1 JUCE_USE_OGGVORBIS=1)
     target_link_libraries(RiffForgeTests PRIVATE RiffForgeKits RiffForgeBass RiffForgeTones RiffForgePatterns riffforge_airwin riffforge_wavpack riffforge_velociloops sfizz::sfizz riffforge_nam juce::juce_cryptography juce::juce_audio_utils juce::juce_audio_processors juce::juce_audio_formats juce::juce_dsp
@@ -279,6 +309,14 @@ if(RIFFFORGE_TESTS)
     target_compile_definitions(RFTestDrum PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
     target_link_libraries(RFTestDrum PRIVATE juce::juce_audio_utils PUBLIC juce::juce_recommended_config_flags)
     add_dependencies(RiffForgeTests RFTestDrum_VST3)
+    # ...and a tiny VST2 effect, for the helper program that runs those
+    if(WIN32 AND RIFFFORGE_VST2)
+        add_library(RFTestVst2 MODULE Tests/TestVst2Plugin.cpp)
+        target_include_directories(RFTestVst2 SYSTEM PRIVATE ThirdParty/fst)
+        set_target_properties(RFTestVst2 PROPERTIES PREFIX "" SUFFIX ".dll" OUTPUT_NAME "RF Test VST2")
+        add_dependencies(RiffForgeTests RFTestVst2 RiffForgeVstHost)
+        target_compile_definitions(RiffForgeTests PRIVATE RF_TEST_VST2="$<TARGET_FILE:RFTestVst2>" RF_VSTHOST="$<TARGET_FILE:RiffForgeVstHost>")
+    endif()
     # the real app, to check it works as the plugin-scanner process
     target_compile_definitions(RiffForgeTests PRIVATE RF_APP_BINARY="$<TARGET_FILE:RiffForge>")
     target_compile_definitions(RiffForgeTests PRIVATE RF_TEST_DRUM_VST3="${CMAKE_BINARY_DIR}/RFTestDrum_artefacts/$<CONFIG>/VST3/RF Test Drum.vst3")

@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "PluginScanner.h"
+#include "VstFormat.h"
 #include <condition_variable>
 #include <queue>
 
@@ -14,7 +15,7 @@ namespace
     class Worker final : private juce::ChildProcessWorker, private juce::AsyncUpdater
     {
     public:
-        Worker() { formats.addDefaultFormats(); }
+        Worker() { VstFormat::addFormats (formats); }
         bool start (const juce::String& cmd) { return initialiseFromCommandLine (cmd, processId, 20000); }
 
     private:
@@ -197,5 +198,36 @@ namespace
 std::unique_ptr<juce::KnownPluginList::CustomScanner> makeOutOfProcessScanner (const juce::File& executable)
 {
     return std::make_unique<OutOfProcess> (executable);
+}
+
+juce::Array<juce::PluginDescription> withMenuNames (const juce::Array<juce::PluginDescription>& plugins)
+{
+    const auto formatName = [] (const juce::PluginDescription& d) { return d.pluginFormatName == "VST" ? juce::String ("Legacy VST") : d.pluginFormatName; };
+    // Where it is: its folder, or the whole path when another copy is in the same folder ({} for Audio Units)
+    const auto place = [] (const juce::PluginDescription& d, bool wholePath)
+    {
+        if (! juce::File::isAbsolutePath (d.fileOrIdentifier)) return juce::String();
+        const juce::File f (d.fileOrIdentifier);
+        return wholePath ? f.getFullPathName() : f.getParentDirectory().getFullPathName();
+    };
+    auto out = plugins;
+    for (int i = 0; i < plugins.size(); ++i)
+    {
+        const auto& d = plugins.getReference (i);
+        bool otherFormat = false, sameFormat = false, sameFolder = false;
+        for (int j = 0; j < plugins.size(); ++j)
+        {
+            const auto& o = plugins.getReference (j);
+            if (j == i || o.name != d.name || o.manufacturerName != d.manufacturerName) continue;
+            if (o.pluginFormatName != d.pluginFormatName) { otherFormat = true; continue; }
+            sameFormat = true;
+            if (place (o, false) == place (d, false)) sameFolder = true;
+        }
+        juce::StringArray tell;
+        if (otherFormat) tell.add (formatName (d));
+        if (const auto p = place (d, sameFolder); sameFormat && p.isNotEmpty()) tell.add (p);
+        if (! tell.isEmpty()) out.getReference (i).name = d.name + " (" + tell.joinIntoString (", ") + ")";
+    }
+    return out;
 }
 }

@@ -2209,7 +2209,7 @@ void MainComponent::chooseDrumPlugin()
     }
     juce::PopupMenu m;
     m.addSectionHeader ("Play the Virtual Drummer through...");
-    juce::KnownPluginList::addToMenu (m, *instruments, juce::KnownPluginList::sortByManufacturer);
+    juce::KnownPluginList::addToMenu (m, PluginScan::withMenuNames (*instruments), juce::KnownPluginList::sortByManufacturer);
     m.addSeparator();
     m.addItem (-2, "Scan for plugins...");
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (drumPanel.get()).withMousePosition(), [this, instruments] (int result)

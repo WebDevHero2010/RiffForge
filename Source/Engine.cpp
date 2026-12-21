@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "Engine.h"
+#include "VstFormat.h"
 #include "PowerThrottling.h"
 #include "KitLibrary.h"
 
@@ -565,7 +566,7 @@ bool renderOffline (const Project& p, const std::vector<juce::String>& segs, int
 // ============================================================ engine
 AudioEngine::AudioEngine()
 {
-    formatManager.addDefaultFormats();
+    VstFormat::addFormats (formatManager);
     graph = std::make_unique<Graph>();
     graph->setPlayConfigDetails (2, 2, 48000.0, 512);
     renderer.midiOut = &drumMidi;

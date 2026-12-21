@@ -14,6 +14,7 @@
 #include "Updater.h"
 #include "Ambient.h"
 #include "PluginScanner.h"
+#include "VstFormat.h"
 #include "KitLibrary.h"
 #include "SampleKit.h"
 #include "NamAmp.h"
@@ -151,11 +152,271 @@ static std::vector<TestNote> testPowerChords()
     return { {0,pc(40)}, {4,pc(43)}, {8,pc(45)}, {12,pc(48)}, {16,pc(50)}, {20,pc(47)}, {24,pc(42)}, {28,pc(40)} };
 }
 
+// ---- plugin menus: plugins with the same name say what tells them apart
+static void testPluginMenuNames()
+{
+    const auto plugin = [] (const char* name, const char* maker, const char* format, const juce::String& file)
+    {
+        juce::PluginDescription d;
+        d.name = name; d.manufacturerName = maker; d.pluginFormatName = format; d.fileOrIdentifier = file;
+        return d;
+    };
+    const juce::File a ("C:\\Program Files\\VstPlugins"), b ("C:\\Program Files\\Steinberg\\VstPlugins");
+    const juce::Array<juce::PluginDescription> list {
+        plugin ("Rig", "NI", "VST", a.getChildFile ("Rig.dll").getFullPathName()),
+        plugin ("Rig", "NI", "VST", b.getChildFile ("Rig.dll").getFullPathName()),
+        plugin ("Rig", "NI", "VST3", "C:\\Program Files\\Common Files\\VST3\\Rig.vst3"),
+        plugin ("Comp", "A", "VST", a.getChildFile ("Comp.dll").getFullPathName()),
+        plugin ("Comp", "A", "VST", a.getChildFile ("Comp x64.dll").getFullPathName()),
+        plugin ("Comp", "B", "VST3", "C:\\Program Files\\Common Files\\VST3\\Comp.vst3"),
+        plugin ("Delay", "A", "VST3", "C:\\Program Files\\Common Files\\VST3\\Delay.vst3") };
+    const auto named = PluginScan::withMenuNames (list);
+    CHECK (named.size() == list.size(), "plugin menu: every plugin is still there, in the same order");
+    CHECK (named[0].name == "Rig (Legacy VST, " + a.getFullPathName() + ")" && named[1].name == "Rig (Legacy VST, " + b.getFullPathName() + ")",
+           "plugin menu: copies of a plugin in two folders show the folder (" + named[0].name + ")");
+    CHECK (named[2].name == "Rig (VST3)", "plugin menu: the same plugin in another format shows the format");
+    CHECK (named[3].name == "Comp (" + a.getChildFile ("Comp.dll").getFullPathName() + ")" && named[4].name.endsWith ("Comp x64.dll)"),
+           "plugin menu: two in the same folder show their files");
+    CHECK (named[5].name == "Comp" && named[6].name == "Delay", "plugin menu: other plugins keep their names (another maker's isn't a copy)");
+    CHECK (named[1].fileOrIdentifier == list[1].fileOrIdentifier && named[1].isDuplicateOf (list[1]), "plugin menu: the chosen entry is still the same plugin");
+}
+
+#ifdef RF_TEST_VST2
+// ---- VST2 plugins, each in its own RiffForge-vsthost.exe (on their own: RiffForgeTests --vst2)
+static void testVst2()
+{
+    VstFormat::setHelperFolder (juce::File (RF_VSTHOST).getParentDirectory());
+    const auto info = VstFormat::inspectDll (juce::File (RF_TEST_VST2));
+    CHECK (info.isPlugin && info.is64Bit == (sizeof (void*) == 8), "VST2: recognised without loading it");
+    CHECK (! VstFormat::inspectDll (juce::File ("C:\\Windows\\System32\\version.dll")).isPlugin && ! VstFormat::inspectDll (juce::File (__FILE__)).isPlugin,
+           "VST2: other DLLs and files aren't taken for plugins");
+    juce::AudioPluginFormatManager fm; VstFormat::addFormats (fm);
+    juce::AudioPluginFormat* vst2 = nullptr;
+    for (auto* f : fm.getFormats()) if (f->getName() == "VST") vst2 = f;
+    CHECK (vst2 != nullptr, "VST2: offered when the helper program is there");
+    juce::OwnedArray<juce::PluginDescription> found;
+    if (vst2 != nullptr) vst2->findAllTypesForFile (found, RF_TEST_VST2);
+    CHECK (found.size() == 1 && found[0]->name == "RF Test VST2" && found[0]->manufacturerName == "RiffForge" && ! found[0]->isInstrument,
+           "VST2: the scan finds the test plugin (" + juce::String (found.size()) + ")");
+    if (found.size() == 1)
+    {
+        const auto& desc = *found[0];
+        juce::String err;
+        auto fill = [] (juce::AudioBuffer<float>& b) { for (int c = 0; c < b.getNumChannels(); ++c) juce::FloatVectorOperations::fill (b.getWritePointer (c), 0.8f, b.getNumSamples()); };
+        auto near = [] (float a, float b) { return std::abs (a - b) < 1.0e-4f; };
+        juce::MidiBuffer midi;
+        if (auto inst = fm.createPluginInstance (desc, 48000, 512, err))
+        {
+            CHECK (inst->getTotalNumInputChannels() == 2 && inst->getTotalNumOutputChannels() == 2 && inst->getParameters().size() == 3
+                   && inst->getParameters()[0]->getName (32) == "Gain" && inst->getLatencySamples() == 32, "VST2: channels, parameters and latency arrive");
+            inst->prepareToPlay (48000, 512);
+            juce::AudioBuffer<float> b (2, 512);
+            fill (b); inst->processBlock (b, midi);
+            CHECK (near (b.getSample (0, 100), 0.4f) && near (b.getSample (1, 511), 0.4f), "VST2: plays audio (0.8 -> " + juce::String (b.getSample (0, 100), 3) + ")");
+            inst->getParameters()[0]->setValue (0.25f);
+            fill (b); inst->processBlock (b, midi);
+            CHECK (near (b.getSample (1, 10), 0.2f), "VST2: a parameter change is heard in the next block");
+            CHECK (inst->getParameters()[0]->getCurrentValueAsText() == "0.25", "VST2: the plugin describes its value");
+            midi.addEvent (juce::MidiMessage::noteOn (1, 100, 0.8f), 5);
+            fill (b); inst->processBlock (b, midi);
+            CHECK (near (b.getSample (0, 0), 0.3f), "VST2: MIDI notes reach the plugin");
+            midi.clear();
+            juce::AudioBuffer<float> big (2, 20000);        // more than fits in one go
+            fill (big); inst->processBlock (big, midi);
+            CHECK (near (big.getSample (0, 0), 0.2f) && near (big.getSample (1, 19999), 0.2f), "VST2: long blocks are played in parts");
+
+            juce::MemoryBlock state;
+            inst->getParameters()[0]->setValue (0.75f);
+            inst->getStateInformation (state);
+            inst->getParameters()[0]->setValue (0.1f);
+            inst->setStateInformation (state.getData(), (int) state.getSize());
+            CHECK (state.getSize() > 0 && near (inst->getParameters()[0]->getValue(), 0.75f), "VST2: settings are saved and restored");
+
+            // how long a block takes in all (the plugin itself does next to nothing)
+            juce::AudioBuffer<float> small (2, 64);
+            std::vector<double> times;
+            for (int i = 0; i < 4000; ++i)
+            {
+                const auto t0 = juce::Time::getHighResolutionTicks();
+                inst->processBlock (small, midi);
+                times.push_back (juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - t0) * 1.0e6);
+            }
+            std::sort (times.begin(), times.end());
+            CHECK (times[times.size() / 2] < 300.0, "VST2: handing a block over takes " + juce::String (times[times.size() / 2], 1) + " us (99%: "
+                   + juce::String (times[times.size() * 99 / 100], 1) + " us, longest " + juce::String (times.back(), 1) + " us)");
+
+            std::unique_ptr<juce::AudioProcessorEditor> ed (inst->createEditorIfNeeded());
+            CHECK (ed != nullptr && ed->getWidth() > 0 && ed->getHeight() > 0 && std::abs (ed->getWidth() * 180 - ed->getHeight() * 320) < 700,
+                   "VST2: the plugin's window opens" + (ed ? " (" + juce::String (ed->getWidth()) + " x " + juce::String (ed->getHeight()) + ")" : juce::String()));
+            ed.reset();
+
+            // the plugin crashes while it plays
+            inst->getParameters()[1]->setValue (1.0f);
+            const auto t0 = juce::Time::getMillisecondCounter();
+            for (int i = 0; i < 10; ++i) { fill (b); inst->processBlock (b, midi); }
+            const auto ms = juce::Time::getMillisecondCounter() - t0;
+            juce::MemoryBlock after;
+            inst->getStateInformation (after);
+            CHECK (near (b.getSample (0, 100), 0.8f) && ms < 3000 && after == state,
+                   "VST2: when a plugin crashes, RiffForge plays on and keeps its last settings (" + juce::String (ms) + " ms)");
+        }
+        else CHECK (false, "VST2: the test plugin loads: " + err);
+
+        if (auto inst = fm.createPluginInstance (desc, 48000, 512, err))
+        {   // ...or hangs: one late block, then the sound goes past it
+            inst->prepareToPlay (48000, 512);
+            inst->getParameters()[2]->setValue (1.0f);
+            juce::AudioBuffer<float> b (2, 512);
+            const auto t0 = juce::Time::getMillisecondCounter();
+            for (int i = 0; i < 20; ++i) { fill (b); inst->processBlock (b, midi); }
+            const auto ms = juce::Time::getMillisecondCounter() - t0;
+            CHECK (near (b.getSample (0, 100), 0.8f) && ms < 1000, "VST2: a plugin that hangs doesn't stop the sound (" + juce::String (ms) + " ms)");
+        }
+
+        // through the engine's plugin chain, saved with the song and back
+        AudioEngine eng;
+        Project proj = Project::createDemo();
+        eng.setProject (&proj);
+        bool added = false;
+        eng.addPlugin (desc, [&] (juce::String e) { added = e.isEmpty(); });
+        for (int i = 0; i < 250 && ! added; ++i) juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+        CHECK (added && eng.numPlugins() == 1, "VST2: the engine adds it to the chain");
+        if (added)
+        {
+            eng.plugin (0)->getParameters()[0]->setValueNotifyingHost (0.3f);
+            eng.storePluginStates();
+            auto pf = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("rf_vst2.riffforge");
+            saveProjectFile (proj, pf, err);
+            Project back; loadProjectFile (back, pf, err);
+            pf.deleteFile();
+            AudioEngine eng2; eng2.setProject (&back);
+            bool restored = false; juce::StringArray miss;
+            eng2.restorePlugins ([&] (juce::StringArray m) { restored = true; miss = m; });
+            for (int i = 0; i < 250 && ! restored; ++i) juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+            CHECK (restored && miss.isEmpty() && eng2.numPlugins() == 1 && std::abs (eng2.plugin (0)->getParameters()[0]->getValue() - 0.3f) < 1.0e-4f,
+                   "VST2: a saved song brings it back with its settings");
+            eng2.shutdown();
+        }
+        eng.shutdown();
+    }
+}
+
+// --vst2-play <plugin.dll>: loads a real VST2 plugin the way RiffForge does, plays through it and opens its window.
+static void playVst2 (const juce::File& dll)
+{
+    VstFormat::setHelperFolder (juce::File (RF_VSTHOST).getParentDirectory());
+    juce::AudioPluginFormatManager fm; VstFormat::addFormats (fm);
+    juce::OwnedArray<juce::PluginDescription> found;
+    for (auto* f : fm.getFormats()) if (f->getName() == "VST") f->findAllTypesForFile (found, dll.getFullPathName());
+    CHECK (! found.isEmpty(), "the scan finds " + dll.getFileName());
+    if (found.isEmpty()) return;
+    juce::String err;
+    auto t0 = juce::Time::getMillisecondCounterHiRes();
+    auto p = fm.createPluginInstance (*found[0], 48000, 128, err);
+    CHECK (p != nullptr, "it loads in " + juce::String (juce::Time::getMillisecondCounterHiRes() - t0, 0) + " ms " + err);
+    if (p == nullptr) return;
+    std::cout << "      " << p->getName() << ": " << p->getTotalNumInputChannels() << " in, " << p->getTotalNumOutputChannels() << " out, "
+              << p->getParameters().size() << " parameters, latency " << p->getLatencySamples() << "\n";
+    p->prepareToPlay (48000, 128);
+    juce::AudioBuffer<float> b (2, 128); juce::MidiBuffer midi;
+    if (p->acceptsMidi() && p->getTotalNumInputChannels() == 0) midi.addEvent (juce::MidiMessage::noteOn (1, 36, 0.9f), 0);
+    double energy = 0.0, peak = 0.0, phase = 0.0; bool finite = true;
+    std::vector<double> times;
+    for (int i = 0; i < 3000; ++i)      // 8 seconds of sound, as fast as it goes
+    {
+        for (int s = 0; s < 128; ++s) { const auto v = (float) (0.2 * std::sin (phase)); phase += 0.0288; b.setSample (0, s, v); b.setSample (1, s, v); }
+        t0 = juce::Time::getMillisecondCounterHiRes();
+        p->processBlock (b, midi);
+        times.push_back (juce::Time::getMillisecondCounterHiRes() - t0);
+        midi.clear();
+        for (int c = 0; c < 2; ++c) for (int s = 0; s < 128; ++s)
+        {
+            const double v = b.getSample (c, s);
+            finite = finite && std::isfinite (v); energy += v * v; peak = juce::jmax (peak, std::abs (v));
+        }
+    }
+    std::sort (times.begin(), times.end());
+    CHECK (finite && energy > 0.0 && peak < 10.0, "it plays (RMS " + juce::String (std::sqrt (energy / (3000.0 * 256.0)), 3) + ", peak " + juce::String (peak, 3) + ")");
+    std::cout << "      a block of 128 (2.67 ms): median " << juce::String (times[1500], 3) << " ms, 99% " << juce::String (times[2970], 3)
+              << " ms, longest " << juce::String (times.back(), 3) << " ms\n";
+    juce::StringArray named;
+    for (auto* prm : p->getParameters()) if (named.size() < 12 && prm->getName (64).trim().isNotEmpty()) named.add (prm->getName (64) + " = " + prm->getCurrentValueAsText());
+    std::cout << "      parameters: " << named.joinIntoString (", ") << "\n";
+    // which parameters change the sound (the same 20 blocks each time)?
+    auto level = [&]
+    {
+        double e = 0.0, ph = 0.0;
+        for (int i = 0; i < 20; ++i)
+        {
+            for (int s = 0; s < 128; ++s) { const auto v = (float) (0.2 * std::sin (ph)); ph += 0.0288; b.setSample (0, s, v); b.setSample (1, s, v); }
+            p->processBlock (b, midi);
+            if (i >= 10) for (int s = 0; s < 128; ++s) e += (double) b.getSample (0, s) * b.getSample (0, s);
+        }
+        return std::sqrt (e / 1280.0);
+    };
+    const auto before = level();
+    juce::StringArray audible;
+    for (int i = 0; i < juce::jmin (64, p->getParameters().size()); ++i)
+    {
+        auto* prm = p->getParameters()[i];
+        const auto old = prm->getValue();
+        prm->setValue (old > 0.5f ? 0.0f : 1.0f);
+        if (const auto now = level(); std::abs (now - before) > 0.02 * juce::jmax (1.0e-4, before)) audible.add (prm->getName (64) + ": " + juce::String (before, 3) + " -> " + juce::String (now, 3));
+        prm->setValue (old);
+        level();
+    }
+    std::cout << "      parameters that change the sound: " << (audible.isEmpty() ? juce::String ("none of the first 64") : audible.joinIntoString (", ")) << "\n";
+    juce::MemoryBlock state, again;
+    p->getStateInformation (state);
+    p->setStateInformation (state.getData(), (int) state.getSize());
+    p->getStateInformation (again);
+    CHECK (state.getSize() > 0 && ! again.isEmpty(), "it saves its settings (" + juce::String ((int) state.getSize()) + " bytes) and takes them back");
+    {
+        juce::DocumentWindow w (p->getName(), juce::Colours::black, juce::DocumentWindow::closeButton);
+        w.setUsingNativeTitleBar (true);
+        auto* ed = p->createEditorIfNeeded();
+        CHECK (ed != nullptr, "its window opens");
+        if (ed != nullptr)
+        {
+            w.setContentOwned (ed, true);
+            w.setTopLeftPosition (60, 60);
+            w.setAlwaysOnTop (true);
+            w.setVisible (true);
+            for (int i = 0; i < 300; ++i)       // 6 seconds to try things in it, while it plays
+            {
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+                p->processBlock (b, midi);
+            }
+            std::cout << "      window: " << ed->getWidth() << " x " << ed->getHeight() << "\n";
+        }
+    }
+    // a plugin that's gone would pass the input on as it is, left and right
+    double left = 0.0, right = 0.0, ph = 0.0;
+    for (int i = 0; i < 400; ++i)
+    {
+        for (int s = 0; s < 128; ++s) { b.setSample (0, s, (float) (0.2 * std::sin (ph))); ph += 0.0288; b.setSample (1, s, 0.0f); }
+        p->processBlock (b, midi);
+        if (i >= 200) for (int s = 0; s < 128; ++s) { left += (double) b.getSample (0, s) * b.getSample (0, s); right += (double) b.getSample (1, s) * b.getSample (1, s); }
+    }
+    juce::MemoryBlock last;
+    p->getStateInformation (last);
+    std::cout << "      after its window closed, 0.141 on the left only gives " << juce::String (std::sqrt (left / 25600.0), 3) << " left, "
+              << juce::String (std::sqrt (right / 25600.0), 3) << " right; its settings are " << (int) last.getSize() << " bytes\n";
+    t0 = juce::Time::getMillisecondCounterHiRes();
+    p.reset();
+    std::cout << "      closed in " << juce::String (juce::Time::getMillisecondCounterHiRes() - t0, 0) << " ms\n";
+}
+#endif
+
 int main (int argc, char** argv)
 {
     // --ai-ref <model folder> <taps.json> <out.json>: runs the AI Drummer's model on [[step, offset], ...]
     // and writes its groove, to compare with Magenta.js's own output (see Tests/ai_drummer_reference.md).
     // --bass-demo <song.riffforge> <style> <out.mp3>: the song with a bass line written for every riff.
+   #ifdef RF_TEST_VST2
+    if (argc == 3 && juce::String (argv[1]) == "--vst2-play") { juce::ScopedJuceInitialiser_GUI gui; playVst2 (juce::File (argv[2])); return failures; }
+    if (argc == 2 && juce::String (argv[1]) == "--vst2") { juce::ScopedJuceInitialiser_GUI gui; testVst2(); std::cout << (failures ? "FAILED\n" : "ALL PASSED\n"); return failures; }
+   #endif
     if (argc == 5 && juce::String (argv[1]) == "--bass-demo")
     {
         juce::ScopedJuceInitialiser_GUI init;
@@ -2468,6 +2729,11 @@ int main (int argc, char** argv)
         }
     }
    #endif
+
+   #ifdef RF_TEST_VST2
+    testVst2();
+   #endif
+    testPluginMenuNames();
 
    #ifdef RF_TEST_DRUM_VST3
     // ---- the Virtual Drummer playing a drum instrument plugin (like Kontakt) over MIDI
