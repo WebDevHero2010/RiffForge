@@ -305,6 +305,12 @@ MainComponent::MainComponent (AudioEngine& e, juce::ApplicationProperties& props
     st.selectRiff = [this] (const juce::String& id) { selectRiff (id); };
     st.playSong = [this] (int b) { playSong (b); };
     st.showTab = [this] (const juce::String& n) { showTab (n); };
+    st.switchOn = [this] (const juce::String& what)   // + DRUMMER / + BASSIST under the lanes
+    {
+        if (what == "bass") { bassPanel->switchOn(); return; }   // (as its ON switch: it writes a line if there's none)
+        st.riff().drums.enabled = true;
+        st.changed (R_EDITOR | R_DRUMS);
+    };
     st.importAudio = [this] (const juce::File& f, int layer)
     {
         showTab ("LAYERS");
@@ -3509,10 +3515,10 @@ void MainComponent::runExport (const juce::File& target, int what, int fmt, bool
 
 void MainComponent::showLayer (int layer)
 {
-    // scroll the LAYERS list just enough to show the layer's row (rows: drums, bass, then the layers)
+    // scroll the LAYERS list just enough to show the layer's row (rows: drums and bass when they're on, then the layers)
     const int maxY = juce::jmax (0, lanes.getHeight() - lanesView.getHeight());
     if (maxY == 0 || layer < 0) return;
-    const int top = LanesComponent::rowH() * (layer + 2), bottom = top + LanesComponent::rowH();
+    const int top = LanesComponent::rowH() * (layer + lanes.firstLayerRow()), bottom = top + LanesComponent::rowH();
     int y = lanesView.getViewPositionY();
     if (top < y) y = top;
     else if (bottom > y + lanesView.getHeight()) y = bottom - lanesView.getHeight();

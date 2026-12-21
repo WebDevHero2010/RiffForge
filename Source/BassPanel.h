@@ -19,6 +19,7 @@ public:
     void resized() override;
     void paint (juce::Graphics&) override;
     void write();                       // WRITE BASS LINE / TRY ANOTHER (background, result on the message thread)
+    void switchOn();                    // as its ON switch (+ BASSIST under the lanes)
     std::function<void (const juce::String& bassId)> onDeleteBass;   // the engine lets go of it first
 
 private:

@@ -197,7 +197,7 @@ The window follows the classic RiffWorks layout: three hardware-style sections, 
   <img src="docs/screenshots/tap-tempo.png" width="360" alt="Tap Tempo window">
 - The tape across the top shows bars and beats with the playhead.
 - Tabs:
-  - **LAYERS:** the recorded layers, with mute, solo, volume and pan for this riff.
+  - **LAYERS:** the recorded layers, with mute, solo, volume and pan for this riff. The Virtual Drummer and the Virtual Bassist have lanes above them while they are on in this riff, marked with a spark where layers have **R**; click it to open their tab. **+ DRUMMER** and **+ BASSIST** under the lanes switch them on when they are off.
   - **VIRTUAL DRUMMER:** RiffForge's built-in drums. Pick a **KIT** (Black Pearl, Red Zeppelin, Classic, or a kit you've downloaded) for the whole song, then a **SESSION** (a groove, by genre), its **PART** and the step grid for each riff. **MORE KITS...** opens the Drum Kits window, where you download, use and delete the optional kits. To play your own drum plugin instead (Kontakt, EZdrummer, Superior Drummer, Addictive Drums...), see [Drum plugins](#drum-plugins). New songs start with Black Pearl; songs made before 1.8.0 keep the Classic kit until you change it.
   - **AMP RACK:** this riff's guitar tone: a classic amp or a NAM capture, a classic cab or an IR, and effects, with presets and A/B tone slots. **BROWSE TONE3000** and **MY TONES...** open the Tones window. The **RE-AMP** strip along the bottom changes the tone of takes you've already recorded (see [Re-amping](#re-amping)).
   - **PLUGINS:** your VST3/AU chain.
@@ -420,7 +420,7 @@ Record a riff, open **VIRTUAL DRUMMER** and press **AI DRUMMER...**. The drummer
 It runs on your computer, with no account and nothing sent anywhere. The first time, it downloads its model (16 MB) from Google Magenta; RiffForge checks the files before installing them. How it works: RiffForge finds where your notes start (in a busy riff, the accented ones), and Magenta's **Drumify** model (GrooVAE "tap2drum", trained on the same Groove MIDI Dataset as the drum patterns) turns that rhythm into a groove. It writes several takes and keeps the one that fits your riff best. If the model leaves a bar without a backbeat or a kick (it can on very syncopated riffs), RiffForge adds them. It works with any time signature, but the model learned on 4/4, so that's where it shines. Parts are up to 4 bars; a longer riff gets a part for its first 4 bars, looped.
 
 ### Virtual Bassist
-Record a riff, open **VIRTUAL BASSIST** and press **WRITE BASS LINE**. The bassist listens to what you played and writes a bass line that follows it. Press it again (**TRY ANOTHER**) for another idea, and **Undo** brings back the one before. Each riff has its own bass line, and its own **Bass** lane under the drums in **LAYERS** (with mute, solo and volume).
+Record a riff, open **VIRTUAL BASSIST** and press **WRITE BASS LINE**. The bassist listens to what you played and writes a bass line that follows it. Press it again (**TRY ANOTHER**) for another idea, and **Undo** brings back the one before. Each riff has its own bass line, and its own **Bass** lane under the drums in **LAYERS** (with mute, solo and volume) while the bassist is on in that riff.
 
 <img src="docs/screenshots/bassist.png" width="720" alt="Virtual Bassist">
 

@@ -94,6 +94,14 @@ struct Riff
     FxStrip fx;                        // 2.4.4: Riff FX, on the riff's mix
     bool fxDrumsBass = true;           // ...with the drums and bass in it too (else just the layers)
     int numTakes() const { int n = 0; for (auto& t : takes) n += t.isNotEmpty(); return n; }
+    // Is anything in this riff soloed? The drum and bass lanes' solo counts only while the Virtual Drummer or
+    // Bassist is on: switched off, its lane isn't shown, so nothing would tell why the layers went quiet.
+    bool anySolo() const
+    {
+        bool any = (drumSolo && drums.enabled) || (bassSolo && bass.enabled);
+        for (auto& m : mix) any |= m.solo;
+        return any;
+    }
     bool operator== (const Riff&) const = default;
 };
 

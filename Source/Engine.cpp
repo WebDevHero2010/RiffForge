@@ -58,8 +58,7 @@ std::shared_ptr<Snapshot> buildSnapshot (const Project& p, double sr, const std:
         for (int i = 0; i < nt && i < (int) r.mix.size(); ++i)
             if (r.mix[(size_t) i].fx.active()) { rs.layerFx[(size_t) i] = r.mix[(size_t) i].fx; s->fxLayers = juce::jmax (s->fxLayers, i + 1); }
         // this riff's mix: solo only counts within the riff
-        bool anySolo = r.drumSolo || r.bassSolo;
-        for (auto& m : r.mix) anySolo |= m.solo;
+        const bool anySolo = r.anySolo();   // (a drummer or bassist that's off doesn't count)
         rs.gainL.assign ((size_t) nt, 0.0f); rs.gainR.assign ((size_t) nt, 0.0f);
         for (int i = 0; i < nt && i < (int) r.mix.size(); ++i)
         {

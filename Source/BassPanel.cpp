@@ -23,7 +23,8 @@ BassPanel::BassPanel (AppState& s) : st (s), seed (juce::Time::currentTimeMillis
     {
         auto& b = st.riff().bass;
         b.enabled = enabled.getToggleState();
-        if (b.enabled && b.notes.empty()) { write(); return; }   // switched on with nothing written yet: write one
+        // switched on with nothing written yet: write one (with no takes to listen to, it's just on: its lane shows)
+        if (b.enabled && b.notes.empty() && st.riff().numTakes() > 0) { write(); return; }
         st.changed (R_EDITOR | R_DRUMS);
     };
 
@@ -204,6 +205,12 @@ void BassPanel::setPlayStep (int step)
     if (roll.playStep == step) return;
     roll.playStep = step;
     roll.repaint();
+}
+
+void BassPanel::switchOn()
+{
+    enabled.setToggleState (true, juce::dontSendNotification);
+    if (enabled.onClick) enabled.onClick();
 }
 
 void BassPanel::write()

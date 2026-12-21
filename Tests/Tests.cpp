@@ -538,6 +538,14 @@ int main (int argc, char** argv)
         renderOffline (q, { q.riffs[0].id, q.riffs[1].id }, -1, 48000, b2);
         CHECK (b2.getMagnitude (0, 1000, seg - 2000) < 1e-4f && b2.getMagnitude (1, seg + 1000, seg - 2000) > 0.1f, "riffs: solo only applies inside its own riff");
         q.riffs[0].mix[1].solo = false;
+        // the drum and bass lanes' solo only counts while they're on: switched off, their lanes aren't shown
+        q.riffs[0].drumSolo = true; q.riffs[0].bassSolo = true;   // (drums and bass are off here)
+        juce::AudioBuffer<float> b2b;
+        renderOffline (q, { q.riffs[0].id }, -1, 48000, b2b);
+        CHECK (b2b.getMagnitude (0, 1000, seg - 2000) > 0.1f && ! q.riffs[0].anySolo(), "riffs: a soloed drum or bass lane that's off doesn't silence the layers");
+        q.riffs[0].drums.enabled = true;
+        CHECK (q.riffs[0].anySolo(), "riffs: ...and counts again once the drummer is on");
+        q.riffs[0].drums.enabled = false; q.riffs[0].drumSolo = false; q.riffs[0].bassSolo = false;
         // drum lane per riff
         for (auto& r : q.riffs) { r.drums.enabled = true; r.mix[0].mute = true; }
         q.riffs[0].drumVolume = 0.0f;

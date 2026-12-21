@@ -51,6 +51,7 @@ struct AppState
     std::function<void (const juce::String&)> selectRiff;
     std::function<void (int)> playSong;
     std::function<void (const juce::String&)> showTab;
+    std::function<void (const juce::String&)> switchOn;   // "drums" or "bass": the Virtual Drummer or Bassist on in the selected riff (+ DRUMMER, + BASSIST)
     std::function<void (const juce::File&, int)> importAudio;   // an audio file or REX loop into a layer of the selected riff (-1: the first empty one)
     std::function<void (int)> openComp;   // COMP TAKES for a layer of the selected riff (the lane's COMP, C, the loop toast)
 
