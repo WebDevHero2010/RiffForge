@@ -2700,6 +2700,8 @@ void MainComponent::openFile (const juce::File& f)
     else st.say ("Couldn't open " + f.getFileName() + ": " + err);
 }
 
+void MainComponent::openFileAsking (const juce::File& f) { confirmDiscard ([this, f] { openFile (f); }); }
+
 bool MainComponent::isInterestedInFileDrag (const juce::StringArray& files)
 {
     if (files.size() > 1)   // several RiffWorks files at once
@@ -2723,7 +2725,7 @@ void MainComponent::filesDropped (const juce::StringArray& files, int, int)
     const juce::File f (files[0]);
     if (f.isDirectory()) { importRiffWorksFolder (f); return; }
     if (AudioImport::isAudioFile (f)) { if (st.importAudio) st.importAudio (f, -1); return; }
-    confirmDiscard ([this, f] { openFile (f); });
+    openFileAsking (f);
 }
 
 namespace

@@ -45,6 +45,7 @@ public:
     bool keyPressed (const juce::KeyPress&) override;
 
     void openFile (const juce::File&);
+    void openFileAsking (const juce::File&);    // asks first when there are unsaved changes
     // Songs and RiffWorks songs dropped on the window open (after asking about unsaved changes).
     bool isInterestedInFileDrag (const juce::StringArray& files) override;
     void filesDropped (const juce::StringArray& files, int x, int y) override;

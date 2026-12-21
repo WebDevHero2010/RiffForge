@@ -693,7 +693,8 @@ public:
     void anotherInstanceStarted (const juce::String& commandLine) override
     {
         if (auto link = AppLinks::findLink (commandLine); link.isNotEmpty()) { handleLink (link); return; }
-        openFromCommandLine (commandLine);
+        // (a song double-clicked while RiffForge is open: it mustn't replace unsaved work without asking)
+        if (openFromCommandLine (commandLine)) window->toFront (true);
     }
 
 private:
@@ -720,7 +721,7 @@ private:
         {
             arg = arg.unquoted();
             if ((arg.endsWithIgnoreCase (".riffforge") || arg.endsWithIgnoreCase (".rws") || arg.endsWithIgnoreCase (".rwr")) && ! arg.startsWith ("--") && window && window->main)
-                if (juce::File::isAbsolutePath (arg)) { window->main->openFile (juce::File (arg)); opened = true; }
+                if (juce::File::isAbsolutePath (arg)) { window->main->openFileAsking (juce::File (arg)); opened = true; }
         }
         return opened;
     }
