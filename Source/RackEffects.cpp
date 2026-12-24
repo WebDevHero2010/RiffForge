@@ -262,7 +262,8 @@ bool RackEffects::chorus (const RackSettings& s, float* L, float* R, int n) noex
                 float pos = (float) flPos - d;
                 while (pos < 0) pos += (float) len;
                 const int i0 = (int) pos; const float fr = pos - (float) i0;
-                return flBuf[(size_t) i0] * (1 - fr) + flBuf[(size_t) ((i0 + 1) % len)] * fr;
+                // (i0 % len: a pos just under 0 plus len can round up to len itself, one past the buffer)
+                return flBuf[(size_t) (i0 % len)] * (1 - fr) + flBuf[(size_t) ((i0 + 1) % len)] * fr;
             };
             const float x = (L[i] + R[i]) * 0.5f;
             const float a = tap (base + sweep * lfoL), b = tap (base + sweep * lfoR);

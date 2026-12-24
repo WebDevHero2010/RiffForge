@@ -312,6 +312,15 @@ if(RIFFFORGE_TESTS)
         JUCE_USE_FLAC=1 JUCE_USE_OGGVORBIS=1)
     target_link_libraries(RiffForgeTests PRIVATE riffforge_stretch RiffForgeKits RiffForgeBass RiffForgeTones RiffForgePatterns riffforge_airwin riffforge_wavpack riffforge_velociloops sfizz::sfizz riffforge_nam juce::juce_cryptography juce::juce_audio_utils juce::juce_audio_processors juce::juce_audio_formats juce::juce_dsp
         PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+    # The tests are one long main(). With each of its locals in a place of its own it needs about 900 KB of stack
+    # (clang at -O0: 900,248 bytes; at -O2 clang shares the places and needs 86 KB, other compilers share fewer),
+    # and a Windows program gets 1 MB where macOS and Linux give 8 MB. With too little left over, the tests crash
+    # wherever a call happens to go deepest. So the test program gets 8 MB on Windows too.
+    if(MSVC)
+        target_link_options(RiffForgeTests PRIVATE /STACK:8388608)
+    elseif(WIN32)
+        target_link_options(RiffForgeTests PRIVATE -Wl,--stack,8388608)
+    endif()
 
     # A tiny real VST3 so the tests can prove plugin hosting end to end
     juce_add_plugin(RFTestGain FORMATS VST3 PRODUCT_NAME "RF Test Gain" COMPANY_NAME "RiffForge"

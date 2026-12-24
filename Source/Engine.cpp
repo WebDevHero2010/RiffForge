@@ -1380,9 +1380,11 @@ void AudioEngine::audioDeviceAboutToStart (juce::AudioIODevice* dev)
     const bool changed = std::abs (sampleRate.load() - sr) > 0.5;
     sampleRate.store (sr);
     clockSamples.store (0); clockFirstMs.store (0.0);
-    juce::MessageManager::callAsync ([this] { clockChecked = false; clockFromMs = 0.0; clockFromSamples = 0; });
+    // (these run later, on the message thread: not once the engine is gone)
+    std::weak_ptr<bool> alive = aliveToken;
+    juce::MessageManager::callAsync ([this, alive] { if (alive.expired()) return; clockChecked = false; clockFromMs = 0.0; clockFromSamples = 0; });
     if (changed)
-        juce::MessageManager::callAsync ([this] { projectChanged(); });
+        juce::MessageManager::callAsync ([this, alive] { if (! alive.expired()) projectChanged(); });
 }
 
 void AudioEngine::audioDeviceStopped() { deviceRunning.store (false); }
@@ -1390,7 +1392,8 @@ void AudioEngine::audioDeviceStopped() { deviceRunning.store (false); }
 void AudioEngine::audioDeviceError (const juce::String& e)
 {
     deviceRunning.store (false);
-    juce::MessageManager::callAsync ([this, e] { if (onDeviceError) onDeviceError (e); });
+    std::weak_ptr<bool> alive = aliveToken;
+    juce::MessageManager::callAsync ([this, alive, e] { if (! alive.expired() && onDeviceError) onDeviceError (e); });
 }
 
 std::vector<float> AudioEngine::calibrationClick (double sr)

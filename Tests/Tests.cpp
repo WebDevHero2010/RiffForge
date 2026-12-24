@@ -475,6 +475,9 @@ static void playVst2 (const juce::File& dll)
 
 int main (int argc, char** argv)
 {
+    // Every line goes out as it is written (a file or a pipe would otherwise get it in blocks of a few KB): if the
+    // tests crash, the last line shown is the last check that passed, not one some 50 checks earlier.
+    std::cout << std::unitbuf;
     // --ai-ref <model folder> <taps.json> <out.json>: runs the AI Drummer's model on [[step, offset], ...]
     // and writes its groove, to compare with Magenta.js's own output (see Tests/ai_drummer_reference.md).
     // --bass-demo <song.riffforge> <style> <out.mp3>: the song with a bass line written for every riff.
