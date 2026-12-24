@@ -1502,7 +1502,7 @@ void LanesComponent::Overlay::paint (juce::Graphics& g)
 LanesComponent::LanesComponent (AppState& s, bool ed) : editor (ed), headW (ed ? 236 : mainHeadW), st (s)
 {
     addAndMakeVisible (addLayerBtn);
-    addLayerBtn.setTooltip ("Add another layer (up to 16)");
+    addLayerBtn.setTooltip ("Add another layer to this riff (up to " + juce::String (kMaxLayers) + ")");
     addLayerBtn.onClick = [this] { st.addLayer(); };
     closeDrawerKey.setButtonText ("CLOSE");
     closeDrawerKey.setTooltip ("Close this drawer (its effects stay as they are). The key that opened it closes it too");
@@ -1602,8 +1602,21 @@ int LanesComponent::layerTop (int layer) const
 void LanesComponent::setPlayhead (double progress, bool recording)
 {
     if (std::abs (progress - overlay.progress) < 1e-4 && recording == overlay.rec) return;
+    // 2.4.5: repaint only where the playhead was and where it is now, not the whole lane area every frame
+    // (that made a tooltip over the lanes flicker while playing, on Windows)
+    const auto strip = [this] (double p) -> juce::Rectangle<int>
+    {
+        if (p < 0) return {};
+        const auto body = virtualBody (overlay.getLocalBounds().withTrimmedLeft (headW));
+        const int x = body.getX() + (int) std::round (p * body.getWidth());
+        return { x - 6, 0, 12, overlay.getHeight() };
+    };
+    const auto before = strip (overlay.progress);
+    const bool recChanged = recording != overlay.rec;
     overlay.progress = progress; overlay.rec = recording;
-    overlay.repaint();
+    if (recChanged) { overlay.repaint(); return; }
+    if (! before.isEmpty()) overlay.repaint (before);
+    if (const auto now = strip (progress); ! now.isEmpty()) overlay.repaint (now);
 }
 
 void LanesComponent::paint (juce::Graphics& g)

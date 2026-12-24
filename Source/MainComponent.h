@@ -173,7 +173,7 @@ private:
     AudioEngine& engine;
     RFLook look;
     AppState st;
-    juce::TooltipWindow tooltips { this, 700 };
+    juce::TooltipWindow tooltips { nullptr, 700 };   // (2.4.5: a window of its own, so the main window redrawing under it, as it does while playing, can't make it flicker)
 
     // ---- SONG section
     RoundButton bRewind { RoundButton::rewind }, bSongStop { RoundButton::stop, Theme::lcd }, bSongPlay { RoundButton::play }, bForward { RoundButton::forward };

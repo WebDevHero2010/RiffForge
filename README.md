@@ -150,7 +150,7 @@ RiffForge has to be able to write to the folder it's installed in. On macOS, kee
 - **Status lights** on the LAYERS, VIRTUAL DRUMMER, VIRTUAL BASSIST, AMP RACK, PLUGINS, TUNER, RIFF FX and MASTER FX tabs and the SETTINGS cog show at a glance which ones are in use.
 - **Chromatic tuner**, analog-style VU meters, eighteen themes (nine of them animated), glass and frosted panels, corner styles, a riff bank of 6 to 18 slots, and Stage scene glow, all drawn in code.
 - **Mix like RiffWorks:** seven effects on every lane (each layer, the drums and the bass), the same seven on the whole riff (RIFF FX) and on the whole song (MASTER FX), and plugins of its own for every lane. Layer faders show their level in dB, and the pan knob reads PAN C, PAN L30 or PAN R30.
-- **Wrong-speed warning:** RiffForge checks that your audio device really runs at the sample rate its driver reports, and warns you (with how to fix it) before anything gets recorded out of tune.
+- **Wrong-speed warning:** RiffForge checks that your audio device really runs at the sample rate its driver reports, and warns you (with how to fix it) before anything gets recorded out of tune. It measures twice before it warns, so a device that was just plugged in and is still settling doesn't set it off.
 
 ## Getting a build
 

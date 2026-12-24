@@ -455,6 +455,15 @@ public:
     std::function<void (const juce::String&)> onDeviceError;   // beta 4: the driver reported an error (message thread)
     // The standard rate (32000...192000) within 1.5% of 'measured', or 0 if none is: for checking the device's clock.
     static double nearestStandardRate (double measured);
+    // 2.4.5: what one measurement of the device's real speed means. A mismatch is only reported when the next
+    // measurement agrees: a device that was just plugged in can run at another rate for a few seconds while it settles.
+    enum class ClockStep { ok, measureAgain, mismatch };
+    static ClockStep clockStep (double reported, double measured, double suspectedBefore)
+    {
+        const double real = nearestStandardRate (measured);
+        if (real <= 0.0 || std::abs (real - reported) <= 0.5) return ClockStep::ok;
+        return suspectedBefore == real ? ClockStep::mismatch : ClockStep::measureAgain;
+    }
 
     // AudioIODeviceCallback
     void audioDeviceIOCallbackWithContext (const float* const* in, int numIn, float* const* out, int numOut, int n,
@@ -581,6 +590,7 @@ private:
     std::atomic<double> clockFirstMs { 0.0 };
     std::atomic<juce::int64> clockSamples { 0 };
     bool clockChecked = false; double clockFromMs = 0.0; juce::int64 clockFromSamples = 0;
+    double clockSuspect = 0.0;   // (the rate the first measurement suggested, waiting for the second to agree)
     std::atomic<bool> inputOn { false }, monitor { true }, masterMute { false };
     std::atomic<int> inputChannel { 0 };
     std::atomic<bool> calActive { false }, calDone { false };

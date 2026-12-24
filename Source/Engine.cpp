@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "Engine.h"
+#include "Diagnostics.h"
 #include "VstFormat.h"
 #include <optional>
 #include "PowerThrottling.h"
@@ -1313,13 +1314,29 @@ void AudioEngine::timerCallback()
             // (the first 2 seconds are left out: drivers often stall or catch up while starting)
             const double now = juce::Time::getMillisecondCounterHiRes(), secs = (now - first) / 1000.0;
             if (secs >= 2.0 && clockFromMs == 0.0) { clockFromMs = now; clockFromSamples = clockSamples.load(); }
-            else if (clockFromMs > 0.0 && (now - clockFromMs) >= 5000.0)
+            else if (clockFromMs > 0.0 && (now - clockFromMs) >= (clockSuspect > 0.0 ? 10000.0 : 5000.0))
             {
-                clockChecked = true;
                 const double reported = sampleRate.load(),
                              measured = (double) (clockSamples.load() - clockFromSamples) / ((now - clockFromMs) / 1000.0);
-                const double real = nearestStandardRate (measured);
-                if (real > 0.0 && std::abs (real - reported) > 0.5 && onClockMismatch) onClockMismatch (reported, measured);
+                switch (clockStep (reported, measured, clockSuspect))
+                {
+                    case ClockStep::measureAgain:   // (2.4.5: once more, over 10 s, before saying anything)
+                        clockSuspect = nearestStandardRate (measured);
+                        Diagnostics::log ("Audio device clock: first look says about " + juce::String (measured, 0) + " Hz (driver says "
+                                          + juce::String ((int) reported) + " Hz); measuring again in case the device is still settling");
+                        clockFromMs = now; clockFromSamples = clockSamples.load();
+                        break;
+                    case ClockStep::mismatch:
+                        clockChecked = true;
+                        if (onClockMismatch) onClockMismatch (reported, measured);
+                        break;
+                    case ClockStep::ok:
+                        clockChecked = true;
+                        if (clockSuspect > 0.0)
+                            Diagnostics::log ("Audio device clock: settled at the driver's " + juce::String ((int) reported) + " Hz (about "
+                                              + juce::String (measured, 0) + " Hz), no warning");
+                        break;
+                }
             }
         }
     rackProc->collectGarbage();
@@ -1386,7 +1403,7 @@ void AudioEngine::audioDeviceAboutToStart (juce::AudioIODevice* dev)
     clockSamples.store (0); clockFirstMs.store (0.0);
     // (these run later, on the message thread: not once the engine is gone)
     std::weak_ptr<bool> alive = aliveToken;
-    juce::MessageManager::callAsync ([this, alive] { if (alive.expired()) return; clockChecked = false; clockFromMs = 0.0; clockFromSamples = 0; });
+    juce::MessageManager::callAsync ([this, alive] { if (alive.expired()) return; clockChecked = false; clockFromMs = 0.0; clockFromSamples = 0; clockSuspect = 0.0; });
     if (changed)
         juce::MessageManager::callAsync ([this, alive] { if (! alive.expired()) projectChanged(); });
 }

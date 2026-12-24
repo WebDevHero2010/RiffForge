@@ -867,6 +867,13 @@ int main (int argc, char** argv)
     CHECK (AudioEngine::nearestStandardRate (44090.0) == 44100.0 && AudioEngine::nearestStandardRate (48000.0) == 48000.0
            && AudioEngine::nearestStandardRate (46000.0) == 0.0 && AudioEngine::nearestStandardRate (30000.0) == 0.0,
            "device clock: a measured speed is matched to 44100/48000/... only when it's within 1.5%");
+    // 2.4.5: a mismatch is only reported when a second measurement agrees (a device just plugged in settles first)
+    CHECK (AudioEngine::clockStep (48000.0, 44100.0, 0.0) == AudioEngine::ClockStep::measureAgain
+           && AudioEngine::clockStep (48000.0, 44100.0, 44100.0) == AudioEngine::ClockStep::mismatch
+           && AudioEngine::clockStep (48000.0, 48010.0, 44100.0) == AudioEngine::ClockStep::ok
+           && AudioEngine::clockStep (48000.0, 48000.0, 0.0) == AudioEngine::ClockStep::ok
+           && AudioEngine::clockStep (48000.0, 46000.0, 0.0) == AudioEngine::ClockStep::ok,
+           "device clock: warns only when two measurements in a row find the same other rate");
 
     {
         const RackSettings d;
