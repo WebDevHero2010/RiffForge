@@ -31,7 +31,37 @@ ShareCloudForge::ShareCloudForge (AppState& s, AudioEngine& e) : st (s), engine 
     codeLabel.setFont (juce::FontOptions (26.0f, juce::Font::bold));
     codeLabel.setJustificationType (juce::Justification::centred);
     codeLabel.setColour (juce::Label::textColourId, Theme::accent);
-    for (auto* l : { &titleLbl, &genreLbl, &descLbl }) l->setFont (juce::FontOptions (13.0f, juce::Font::bold));
+    for (auto* l : { &titleLbl, &genreLbl, &descLbl, &whatLbl }) l->setFont (juce::FontOptions (13.0f, juce::Font::bold));
+    whatLbl.setText ("Share", juce::dontSendNotification);
+    riffId = st.riff().id;
+    riffName = st.riff().name;
+    what.addItem ("The whole song", 1);
+    what.addItem ("Just this riff: " + riffName + " (CloudForge Riffs, up to "
+                  + juce::String ((int) CloudShare::riffMaxSeconds) + " s)", 2);
+    what.setSelectedId (1, juce::dontSendNotification);
+    what.setTooltip ("A riff goes in CloudForge's Riffs: the selected riff, played once.");
+    what.onChange = [this] { whatChanged(); };
+    for (auto* l : { &tuningsLbl, &guitarsLbl }) l->setFont (juce::FontOptions (13.0f, juce::Font::bold));
+    tuningsLbl.setText ("Tunings (optional)", juce::dontSendNotification);
+    guitarsLbl.setText ("Guitars (optional)", juce::dontSendNotification);
+    tunings.addTokens (st.props.getUserSettings()->getValue (pickKey ("Tunings")), "|", {});
+    guitars.addTokens (st.props.getUserSettings()->getValue (pickKey ("Guitars")), "|", {});
+    tunings.removeEmptyStrings(); guitars.removeEmptyStrings();
+    tuningsBtn.onClick = [this] { pickFrom (true); };
+    guitarsBtn.onClick = [this] { pickFrom (false); };
+    tuningsBtn.setTooltip ("The tunings used in it. Pick as many as apply.");
+    guitarsBtn.setTooltip ("The guitars and basses played on it. Pick as many as apply.");
+    showPicks();
+    juce::Thread::launch ([alive = alive, sp = juce::Component::SafePointer<ShareCloudForge> (this)]
+    {   // (CloudForge's current lists; the built-in copy until then)
+        auto got = CloudShare::fetchInstruments();
+        juce::MessageManager::callAsync ([alive, sp, got]
+        {
+            if (! alive->load() || sp == nullptr) return;
+            sp->instruments = got;
+            sp->showPicks();
+        });
+    });
     titleLbl.setText ("Title", juce::dontSendNotification);
     genreLbl.setText ("Genre", juce::dontSendNotification);
     descLbl.setText ("About this song (optional)", juce::dontSendNotification);
@@ -66,11 +96,12 @@ ShareCloudForge::ShareCloudForge (AppState& s, AudioEngine& e) : st (s), engine 
     closeBtn.onClick = [this] { if (busy) { cancel->store (true); setStatus ("Stopping..."); } else if (onClose) onClose(); };
 
     for (auto* c : std::initializer_list<juce::Component*> { &heading, &accountLabel, &codeLabel, &note, &status, &connectBtn, &disconnectBtn, &openPageBtn,
-                                                             &shareBtn, &closeBtn, &titleLbl, &genreLbl, &descLbl, &title, &genre, &desc, &includeProject, &bar })
+                                                             &shareBtn, &closeBtn, &titleLbl, &genreLbl, &descLbl, &title, &genre, &desc, &includeProject, &bar,
+                                                             &whatLbl, &what, &tuningsLbl, &guitarsLbl, &tuningsBtn, &guitarsBtn })
         addAndMakeVisible (c);
     bar.setVisible (false);
     status.setFont (juce::FontOptions (13.0f));
-    setSize (580, 520);
+    setSize (580, 628);
     refreshAccount();
 }
 
@@ -97,11 +128,21 @@ void ShareCloudForge::resized()
     accountLabel.setBounds (acc);
     if (link) { r.removeFromTop (6); codeLabel.setBounds (r.removeFromTop (40)); }
     r.removeFromTop (12);
+    whatLbl.setBounds (r.removeFromTop (20));
+    what.setBounds (r.removeFromTop (28));
+    r.removeFromTop (8);
     titleLbl.setBounds (r.removeFromTop (20));
     title.setBounds (r.removeFromTop (28));
     r.removeFromTop (8);
     genreLbl.setBounds (r.removeFromTop (20));
     genre.setBounds (r.removeFromTop (28).withWidth (260));
+    r.removeFromTop (8);
+    {
+        auto labels = r.removeFromTop (20), row = r.removeFromTop (28);
+        const int half = (row.getWidth() - 10) / 2;
+        tuningsLbl.setBounds (labels.removeFromLeft (half)); labels.removeFromLeft (10); guitarsLbl.setBounds (labels);
+        tuningsBtn.setBounds (row.removeFromLeft (half)); row.removeFromLeft (10); guitarsBtn.setBounds (row);
+    }
     r.removeFromTop (8);
     descLbl.setBounds (r.removeFromTop (20));
     auto buttons = r.removeFromBottom (32);
@@ -127,7 +168,7 @@ void ShareCloudForge::setStatus (const juce::String& s, bool error)
 void ShareCloudForge::setBusy (bool b, const juce::String& s)
 {
     busy = b;
-    for (auto* c : std::initializer_list<juce::Component*> { &title, &genre, &desc, &includeProject, &shareBtn, &disconnectBtn, &connectBtn })
+    for (auto* c : std::initializer_list<juce::Component*> { &title, &genre, &desc, &includeProject, &shareBtn, &disconnectBtn, &connectBtn, &what, &tuningsBtn, &guitarsBtn })
         c->setEnabled (! b);
     closeBtn.setButtonText (b ? "CANCEL" : "CLOSE");
     bar.setVisible (b);
@@ -222,17 +263,90 @@ void ShareCloudForge::disconnect()
 }
 
 // ---------------------------------------------------------------- sharing
+juce::String ShareCloudForge::pickKey (const char* kind) const { return juce::String ("cloudForge") + kind + ":" + st.project.name; }
+
+void ShareCloudForge::showPicks()
+{   // (only names on the site's lists count)
+    auto keep = [] (juce::StringArray& picked, const juce::StringArray& from)
+    {
+        juce::StringArray out;
+        for (auto& p : picked) for (auto& f : from) if (f.equalsIgnoreCase (p)) out.addIfNotAlreadyThere (f);
+        picked = out;
+    };
+    keep (tunings, instruments.tunings);
+    keep (guitars, instruments.guitars);
+    while (tunings.size() > instruments.maxTunings) tunings.remove (tunings.size() - 1);
+    auto text = [] (const juce::StringArray& a, const char* none) { return a.isEmpty() ? juce::String (none) : a.joinIntoString (", "); };
+    tuningsBtn.setButtonText (text (tunings, "Pick tunings...") + juce::String::fromUTF8 (" \u25be"));
+    guitarsBtn.setButtonText (text (guitars, "Pick guitars...") + juce::String::fromUTF8 (" \u25be"));
+}
+
+void ShareCloudForge::pickFrom (bool tuningList)
+{   // a menu with ticks; it opens again after each pick, so several can be picked in a row
+    auto& picked = tuningList ? tunings : guitars;
+    const auto& from = tuningList ? instruments.tunings : instruments.guitars;
+    juce::PopupMenu m;
+    m.addSectionHeader (tuningList ? "Tunings used (up to " + juce::String (instruments.maxTunings) + ")" : juce::String ("Guitars used"));
+    for (int i = 0; i < from.size(); ++i)
+        m.addItem (i + 1, from[i], picked.contains (from[i]) || picked.size() < (tuningList ? instruments.maxTunings : 99), picked.contains (from[i]));
+    m.addSeparator();
+    m.addItem (1000, "Clear", ! picked.isEmpty());
+    auto* btn = tuningList ? &tuningsBtn : &guitarsBtn;
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (btn),
+                     [sp = juce::Component::SafePointer<ShareCloudForge> (this), tuningList] (int r)
+                     {
+                         if (sp == nullptr || r == 0) return;
+                         auto& list = tuningList ? sp->tunings : sp->guitars;
+                         const auto& names = tuningList ? sp->instruments.tunings : sp->instruments.guitars;
+                         if (r == 1000) list.clear();
+                         else if (const auto n = names[r - 1]; list.contains (n)) list.removeString (n);
+                         else list.add (n);
+                         sp->showPicks();
+                         if (r != 1000) sp->pickFrom (tuningList);
+                     });
+}
+
+std::vector<juce::String> ShareCloudForge::segments() const
+{
+    if (! riffMode()) return st.project.songSegments();
+    if (st.project.findRiff (riffId) == nullptr) return {};
+    return { riffId };
+}
+
+void ShareCloudForge::whatChanged()
+{   // a riff: its name for the title (unless one was typed), and the words to match
+    const bool r = riffMode();
+    const auto t = title.getText().trim();
+    if (t.isEmpty() || t == st.project.name || t == riffName) title.setText (r ? riffName : st.project.name, false);
+    descLbl.setText (r ? "About this riff (optional)" : "About this song (optional)", juce::dontSendNotification);
+    note.setText (juce::String (r ? "Shares this riff, played once," : "Shares the whole song,") + " turned to -14 LUFS like streaming sites, as OGG ("
+                  + juce::String (CloudShare::oggKbps) + " kbps), with its waveform. It goes public on "
+                  + CloudShare::siteUrl().fromFirstOccurrenceOf ("//", false, false) + " straight away.", juce::dontSendNotification);
+    includeProject.setButtonText (r ? "Include the riff as a RiffForge project, so others can download it and remix (25 MB at most)"
+                                    : "Include the RiffForge project, so others can download it and remix (25 MB at most)");
+    setStatus ({});
+}
+
 void ShareCloudForge::share()
 {
-    if (title.getText().trim().isEmpty()) { setStatus ("Give the song a title first.", true); title.grabKeyboardFocus(); return; }
+    const bool riff = riffMode();
+    if (title.getText().trim().isEmpty()) { setStatus (riff ? "Give the riff a title first." : "Give the song a title first.", true); title.grabKeyboardFocus(); return; }
     if (genre.getSelectedId() == 0) { setStatus ("Pick a genre first (or Other).", true); genre.showPopup(); return; }
-    const auto segs = st.project.songSegments();
-    if (segs.empty()) { setStatus ("The song is empty. Add riffs to the song first.", true); return; }
+    const auto segs = segments();
+    if (segs.empty()) { setStatus (riff ? "That riff isn't in the song any more. Pick the whole song, or reopen this window." : "The song is empty. Add riffs to the song first.", true); return; }
+    if (riff)
+        if (auto* r = st.project.findRiff (riffId))
+            if (const double secs = st.project.riffSeconds (*r); secs > CloudShare::riffMaxSeconds + 0.05)
+            {
+                setStatus ("This riff is " + juce::String (secs, 1) + " s long. CloudForge riffs can be up to " + juce::String ((int) CloudShare::riffMaxSeconds)
+                           + " s: use fewer bars, or share the whole song.", true);
+                return;
+            }
     // 2.4.5: before every upload, say what's sent and have it agreed to (Marcus)
     juce::AlertWindow::showAsync (juce::MessageBoxOptions().withIconType (juce::MessageBoxIconType::QuestionIcon)
-        .withTitle ("Share \"" + title.getText().trim() + "\" to CloudForge?")
+        .withTitle ("Share \"" + title.getText().trim() + "\" to CloudForge" + (riff ? " Riffs?" : "?"))
         .withMessage (CloudShare::uploadSummary (includeProject.getToggleState(), account.connected() ? account.shownName() : juce::String(),
-                                                 st.project.importedFrom.isObject()))
+                                                 st.project.importedFrom.isObject(), riff))
         .withButton ("I agree, share it").withButton ("Read the rules").withButton ("Cancel")
         .withAssociatedComponent (this),
         [sp = juce::Component::SafePointer<ShareCloudForge> (this)] (int r)
@@ -246,14 +360,25 @@ void ShareCloudForge::share()
 void ShareCloudForge::upload()
 {
     if (busy) return;
-    const auto segs = st.project.songSegments();
+    const auto segs = segments();
     if (segs.empty()) return;
+    const bool riff = riffMode();
     st.props.getUserSettings()->setValue ("cloudForgeGenre", genre.getText().trim());
 
     CloudShare::Song song;
     song.title = title.getText().trim();
     song.genre = genre.getText().trim();
     song.description = desc.getText().trim();
+    song.riff = riff;
+    song.tunings = tunings;
+    song.guitars = guitars;
+    st.props.getUserSettings()->setValue (pickKey ("Tunings"), tunings.joinIntoString ("|"));
+    st.props.getUserSettings()->setValue (pickKey ("Guitars"), guitars.joinIntoString ("|"));
+    if (auto* r = riff ? st.project.findRiff (riffId) : nullptr)
+    {
+        song.riffBars = r->bars;
+        song.riffMeter = juce::String (r->beatsPerBar) + "/" + juce::String (r->beatUnit);
+    }
     if (auto* first = st.project.findRiff (segs.front())) song.tempoBpm = first->bpm;
 
     cancel->store (false);
@@ -264,7 +389,8 @@ void ShareCloudForge::upload()
     const bool withProject = includeProject.getToggleState();
     const auto acc = account;
     auto* eng = &engine;
-    juce::Thread::launch ([alive = alive, cancel = cancel, sp = juce::Component::SafePointer<ShareCloudForge> (this), proj, segs, song, withProject, acc, eng]() mutable
+    juce::Thread::launch ([alive = alive, cancel = cancel, sp = juce::Component::SafePointer<ShareCloudForge> (this), proj, segs, song, withProject, acc, eng,
+                           only = riff ? juce::StringArray (segs.front()) : juce::StringArray()]() mutable
     {
         auto say = [alive, sp] (const juce::String& s, double p)
         {
@@ -323,7 +449,7 @@ void ShareCloudForge::upload()
         {
             say ("Packing the project", 0.5);
             juce::String err;
-            if (! saveProjectFile (*proj, projectTmp.getFile(), err)) { res.error = "Couldn't pack the project: " + err; finish (res); return; }
+            if (! saveProjectFile (*proj, projectTmp.getFile(), err, only.isEmpty() ? nullptr : &only)) { res.error = "Couldn't pack the project: " + err; finish (res); return; }
             if (projectTmp.getFile().getSize() > CloudShare::maxProjectBytes)
             {
                 res.error = "The project is " + megabytes (projectTmp.getFile().getSize()) + "; CloudForge takes projects up to "
@@ -334,7 +460,7 @@ void ShareCloudForge::upload()
             files.project = projectTmp.getFile();
         }
         if (cancel->load()) { res.error = "Cancelled."; finish (res); return; }
-        if (! withProject) song.projectInfo = projectJson (*proj, nullptr, true);   // (2.4.5: the song's details, without the project)
+        if (! withProject) song.projectInfo = projectJson (*proj, only.isEmpty() ? nullptr : &only, true);   // (2.4.5: the song's details, without the project)
         res = CloudShare::share (acc, song, files, [say] (const juce::String& s, double p) { say (s, 0.55 + 0.45 * p); });
         finish (res);
     });
