@@ -10,13 +10,6 @@
 #include "Project.h"
 #include "Widgets.h"
 
-static juce::String appName()
-{
-    const juce::String os = (juce::SystemStats::getOperatingSystemType() & juce::SystemStats::Windows) != 0 ? "Windows"
-                          : (juce::SystemStats::getOperatingSystemType() & juce::SystemStats::MacOSX) != 0 ? "macOS" : "Linux";
-    return "RiffForge " + juce::String (ProjectInfo::versionString) + " on " + os;
-}
-
 static juce::String megabytes (juce::int64 b) { return juce::String ((double) b / (1024.0 * 1024.0), 1) + " MB"; }
 
 ShareCloudForge::ShareCloudForge (AppState& s, AudioEngine& e) : st (s), engine (e)
@@ -257,7 +250,7 @@ void ShareCloudForge::connect()
     setStatus ("Asking CloudForge for a code...");
     juce::Thread::launch ([alive = alive, sp = juce::Component::SafePointer<ShareCloudForge> (this)]
     {
-        auto l = CloudShare::startLink (appName());
+        auto l = CloudShare::startLink();
         juce::MessageManager::callAsync ([alive, sp, l]
         {
             if (! alive->load() || sp == nullptr) return;
@@ -606,6 +599,7 @@ void ShareCloudForge::upload()
             }
             say ("Turning it to -14 LUFS", 0.42);
             Loudness::normalise (buf, sr, CloudShare::loudnessTarget);
+            CloudShare::trimSilentEnd (buf, sr);
             song.durationSec = buf.getNumSamples() / sr;
             say ("Writing the OGG", 0.45);
             juce::String err;
