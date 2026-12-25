@@ -93,14 +93,13 @@ static Response run (const juce::String& method, const juce::String& url, const 
         u = u.withPOSTData (data);
     }
     else if (post) u = u.withPOSTData (body);
-    auto opts = juce::URL::InputStreamOptions (post ? juce::URL::ParameterHandling::inPostData : juce::URL::ParameterHandling::inAddress)
+    const auto opts = juce::URL::InputStreamOptions (post ? juce::URL::ParameterHandling::inPostData : juce::URL::ParameterHandling::inAddress)
                     .withExtraHeaders ("User-Agent: " + juce::String (kAgent) + "\r\n" + headers.joinIntoString ("\r\n"))
                     .withConnectionTimeoutMs (timeoutSec * 1000)
                     .withNumRedirectsToFollow (8)
                     .withHttpRequestCmd (method)
                     .withStatusCode (&r.status);
-    if (stop) opts = opts.withProgressCallback ([&stop] (int, int) { return ! stop(); });
-    auto in = u.createInputStream (opts);
+    auto in = u.createInputStream (stop ? opts.withProgressCallback ([&stop] (int, int) { return ! stop(); }) : opts);
     if (stop && stop()) { r.status = 0; r.error = "Cancelled."; return r; }
     if (in == nullptr)
     {
