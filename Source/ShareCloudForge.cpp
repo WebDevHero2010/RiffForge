@@ -349,15 +349,22 @@ void ShareCloudForge::showPicks()
     keep (guitars, instruments.guitars);
     while (tunings.size() > instruments.maxTunings) tunings.remove (tunings.size() - 1);
     auto text = [] (const juce::StringArray& a, const char* none) { return a.isEmpty() ? juce::String (none) : a.joinIntoString (", "); };
-    tuningsBtn.setButtonText (text (tunings, "Pick tunings...") + juce::String::fromUTF8 (" \u25be"));
-    guitarsBtn.setButtonText (text (guitars, "Pick guitars...") + juce::String::fromUTF8 (" \u25be"));
+    tuningsBtn.setButtonText (text (tunings, "Pick tunings..."));
+    guitarsBtn.setButtonText (text (guitars, "Pick guitars..."));
     keep (topics, CloudShare::explicitTopicNames());
-    topicsBtn.setButtonText (text (topics, "What it's about...") + juce::String::fromUTF8 (" \u25be"));
+    topicsBtn.setButtonText (text (topics, "What it's about..."));
     topicsBtn.setEnabled (! busy && explicitBox.getToggleState());
 }
 
+void ShareCloudForge::PickButton::paintButton (juce::Graphics& g, bool over, bool down)
+{
+    juce::TextButton::paintButton (g, over, down);
+    const auto col = findColour (getToggleState() ? juce::TextButton::textColourOnId : juce::TextButton::textColourOffId);
+    RFLook::menuArrow (g, getLocalBounds().removeFromRight (18).toFloat().getCentre(), isEnabled() ? col : col.withAlpha (0.4f));
+}
+
 void ShareCloudForge::pickTopics()
-{   // (like pickFrom: the menu opens again after each pick)
+{   // (one pick at a time: the menu closes after each, as menus do)
     const auto& names = CloudShare::explicitTopicNames();
     juce::PopupMenu m;
     m.addSectionHeader ("What people should know");
@@ -368,12 +375,11 @@ void ShareCloudForge::pickTopics()
         const auto n = CloudShare::explicitTopicNames()[r - 1];
         if (sp->topics.contains (n)) sp->topics.removeString (n); else sp->topics.add (n);
         sp->showPicks();
-        sp->pickTopics();
     });
 }
 
 void ShareCloudForge::pickFrom (bool tuningList)
-{   // a menu with ticks; it opens again after each pick, so several can be picked in a row
+{   // a menu with ticks: each pick ticks or unticks one and closes it (open it again for another)
     auto& picked = tuningList ? tunings : guitars;
     const auto& from = tuningList ? instruments.tunings : instruments.guitars;
     juce::PopupMenu m;
@@ -393,7 +399,6 @@ void ShareCloudForge::pickFrom (bool tuningList)
                          else if (const auto n = names[r - 1]; list.contains (n)) list.removeString (n);
                          else list.add (n);
                          sp->showPicks();
-                         if (r != 1000) sp->pickFrom (tuningList);
                      });
 }
 

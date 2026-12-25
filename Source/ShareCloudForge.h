@@ -51,13 +51,19 @@ private:
     juce::ComboBox what;     // 2.4.5: the whole song, or just the selected riff (CloudForge's Riffs)
     // 2.4.5: the tunings and guitars used (several of each), from CloudForge's lists; remembered per song
     juce::Label tuningsLbl, guitarsLbl;
-    juce::TextButton tuningsBtn, guitarsBtn;
+    // A key that opens a menu: its words, and a small drawn arrow at the right (not a "▾" character: Windows'
+    // fonts showed that as "?")
+    struct PickButton : juce::TextButton
+    {
+        void paintButton (juce::Graphics&, bool over, bool down) override;
+    };
+    PickButton tuningsBtn, guitarsBtn;
     CloudShare::Instruments instruments = CloudShare::builtInInstruments();
     juce::StringArray tunings, guitars;
     void pickFrom (bool tuningList);
     // 2.4.5: strong language or a sensitive topic, and which; remembered per song
     juce::ToggleButton explicitBox { "Explicit: strong language or a sensitive topic" };
-    juce::TextButton topicsBtn;
+    PickButton topicsBtn;
     juce::StringArray topics;
     void pickTopics();
     // 2.4.5: the song on CloudForge this one is a remix of; remembered per song, and filled in when the song was made
