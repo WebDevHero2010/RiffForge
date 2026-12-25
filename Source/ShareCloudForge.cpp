@@ -228,6 +228,25 @@ void ShareCloudForge::share()
     if (genre.getSelectedId() == 0) { setStatus ("Pick a genre first (or Other).", true); genre.showPopup(); return; }
     const auto segs = st.project.songSegments();
     if (segs.empty()) { setStatus ("The song is empty. Add riffs to the song first.", true); return; }
+    // 2.4.5: before every upload, say what's sent and have it agreed to (Marcus)
+    juce::AlertWindow::showAsync (juce::MessageBoxOptions().withIconType (juce::MessageBoxIconType::QuestionIcon)
+        .withTitle ("Share \"" + title.getText().trim() + "\" to CloudForge?")
+        .withMessage (CloudShare::uploadSummary (includeProject.getToggleState(), account.connected() ? account.shownName() : juce::String()))
+        .withButton ("I agree, share it").withButton ("Read the rules").withButton ("Cancel")
+        .withAssociatedComponent (this),
+        [sp = juce::Component::SafePointer<ShareCloudForge> (this)] (int r)
+        {   // (buttons: 1, 2, then 0 for the last)
+            if (sp == nullptr) return;
+            if (r == 1) sp->upload();
+            else if (r == 2) juce::URL (CloudShare::siteUrl() + "/rules").launchInDefaultBrowser();
+        });
+}
+
+void ShareCloudForge::upload()
+{
+    if (busy) return;
+    const auto segs = st.project.songSegments();
+    if (segs.empty()) return;
     st.props.getUserSettings()->setValue ("cloudForgeGenre", genre.getText().trim());
 
     CloudShare::Song song;

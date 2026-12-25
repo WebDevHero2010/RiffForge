@@ -7216,6 +7216,12 @@ int main (int argc, char** argv)
             tmp.deleteRecursively();
         }
 
+        {
+            const auto with = CloudShare::uploadSummary (true, "@marcus"), without = CloudShare::uploadSummary (false, {});
+            CHECK (with.contains ("@marcus") && with.contains ("every recording") && with.contains ("rules") && with.contains ("public")
+                       && without.contains ("not uploaded") && ! without.contains ("every recording") && without.contains ("your account"),
+                   "cloudforge 2.4.5: the box before every upload says what's sent (the recordings only when the project is included) and links the rules");
+        }
         CHECK (CloudShare::genres().size() == 51 && CloudShare::genres()[0] == "Rock" && CloudShare::genres()[50] == "Other"
                    && CloudShare::matchGenre ("  hip hop ") == "Hip Hop" && CloudShare::matchGenre ("r&b") == "R&B" && CloudShare::matchGenre ("Rock, metal").isEmpty(),
                "cloudforge 2.4.5: the Share window offers CloudForge's 51 genres; an old typed-in genre is kept only if it's one of them");

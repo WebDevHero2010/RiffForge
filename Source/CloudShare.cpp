@@ -135,6 +135,23 @@ Storage storage (const Account& a)
 }
 
 // ---------------------------------------------------------------- uploading
+juce::String uploadSummary (bool withProject, const juce::String& who)
+{
+    juce::String t;
+    t << "This goes on thecloudforge.io, public to everyone, under " << (who.isNotEmpty() ? who : juce::String ("your account")) << ":\n\n"
+      << "  - The whole song, mixed down (OGG at -14 LUFS), and its waveform\n"
+      << "  - The title, genre and what you wrote about it\n"
+      << "  - The song's details: tempo, length, riffs, blocks, layers, effects, drum kit and bass, "
+         "which plugins and amp/pedal tones it uses (with TONE3000 credits), whether it came from RiffWorks, and the RiffForge version\n";
+    if (withProject)
+        t << "  - The RiffForge project: every recording in the song, with plugin settings, so anyone can download it and remix it\n";
+    else
+        t << "\nYour recordings and plugin settings are not uploaded (the project isn't included).\n";
+    t << "\nBy sharing, you confirm you have the right to share everything in this song (your playing, any samples, loops "
+         "or covers), and that it follows the CloudForge rules (thecloudforge.io/rules). You can delete it on the site at any time.";
+    return t;
+}
+
 juce::String songJson (const Song& s, juce::int64 oggBytes, juce::int64 peaksBytes, juce::int64 projectBytes)
 {
     auto* o = new juce::DynamicObject();

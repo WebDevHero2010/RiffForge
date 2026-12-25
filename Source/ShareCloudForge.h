@@ -29,7 +29,8 @@ private:
     void refreshAccount();
     void connect();
     void disconnect();
-    void share();
+    void share();    // checks, then the box saying what's uploaded (agreed to every time), then upload()
+    void upload();
     void setBusy (bool, const juce::String& status = {});
     void setStatus (const juce::String&, bool error = false);
 

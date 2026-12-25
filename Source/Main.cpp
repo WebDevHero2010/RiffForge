@@ -9,6 +9,7 @@
 #include "VirtualBassist.h"
 #include "MainComponent.h"
 #include "FxEditor.h"
+#include "CloudShare.h"
 #include "LookPanels.h"
 #include "PluginScanner.h"
 #include "SampleKit.h"
@@ -512,6 +513,11 @@ public:
                 // 2.4.5: the Share to CloudForge window (hidden in releases for now)
                 auto share = window->main->shareCloudForgeForTesting();
                 save (*share, "share_cloudforge.png");
+                {   // ...and the box agreed to before every upload
+                    juce::AlertWindow box ("Share \"HighwayDemo\" to CloudForge?", CloudShare::uploadSummary (true, "Marcus (@marcus)"), juce::MessageBoxIconType::QuestionIcon);
+                    box.addButton ("I agree, share it", 1); box.addButton ("Read the rules", 2); box.addButton ("Cancel", 0);
+                    save (box, "share_cloudforge_agree.png");
+                }
                 auto feedback = window->main->sendFeedbackForTesting();
                 save (*feedback, "send_feedback.png");
             }
