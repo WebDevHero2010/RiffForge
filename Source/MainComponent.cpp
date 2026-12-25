@@ -488,6 +488,22 @@ MainComponent::MainComponent (AudioEngine& e, juce::ApplicationProperties& props
     bDelete.onClick = [this] { deleteRiff(); };
     bExportRiff.onClick = [this] { cmdShareRiff(); };
     bDuplicate.onClick = [this] { duplicateRiff(); };
+    // 2.4.5: SORT tidies the riff bank: by name, in song order, or just closing the gaps
+    bSortRiffs.setTooltip ("Tidy the riff bank: sort the riffs by name or song order, or close the gaps. One Undo puts it back");
+    bSortRiffs.onClick = [this]
+    {
+        juce::PopupMenu m;
+        m.addSectionHeader ("Sort the riff bank (no gaps)");
+        m.addItem (1, "By name (Riff 2 before Riff 10)", st.project.riffs.size() > 1);
+        m.addItem (2, "By song order (riffs not in the song go last)", st.project.riffs.size() > 1);
+        m.addItem (3, "Close gaps only (keep the order)", ! st.project.riffs.empty());
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&bSortRiffs),
+                         [sp = juce::Component::SafePointer<MainComponent> (this)] (int r)
+                         {
+                             if (sp == nullptr || r == 0) return;
+                             sp->st.sortRiffs (r == 1 ? Project::RiffSort::byName : r == 2 ? Project::RiffSort::bySong : Project::RiffSort::closeGaps);
+                         });
+    };
     bImport.setTooltip ("Bring riffs (with their tracks) in from another project or a shared riff file");
     bExportRiff.setTooltip ("Save the selected riff as its own file to send to a bandmate");
     grid.onCreate = [this] { createRiff(); };
@@ -514,7 +530,7 @@ MainComponent::MainComponent (AudioEngine& e, juce::ApplicationProperties& props
     riffPage.setJustificationType (juce::Justification::centred);
     riffPage.setFont (juce::FontOptions (11.0f, juce::Font::bold));
     riffPage.setInterceptsMouseClicks (false, false);
-    for (auto* c : std::initializer_list<juce::Component*> { &bImport, &bCreate, &bDelete, &bExportRiff, &bDuplicate, &grid, &gridScroll, &bRiffUp, &bRiffDown, &riffPage }) addAndMakeVisible (c);
+    for (auto* c : std::initializer_list<juce::Component*> { &bImport, &bCreate, &bDelete, &bExportRiff, &bDuplicate, &bSortRiffs, &grid, &gridScroll, &bRiffUp, &bRiffDown, &riffPage }) addAndMakeVisible (c);
 
     // ---------------- RIFF RECORDER section
     rStop.setTooltip ("Stop (Esc)"); rPlay.setTooltip ("Loop the selected riff (Space)"); rRec.setTooltip ("Record the armed track (R)");
@@ -1168,7 +1184,8 @@ void MainComponent::resized()
         bCreate.setBounds (row1.removeFromLeft (kw)); row1.removeFromLeft (6);
         bDelete.setBounds (row1);
         bExportRiff.setBounds (row2.removeFromLeft (kw)); row2.removeFromLeft (6);
-        bDuplicate.setBounds (row2.removeFromLeft (kw + 30));
+        bDuplicate.setBounds (row2.removeFromLeft (kw + 30)); row2.removeFromLeft (6);
+        bSortRiffs.setBounds (row2);   // 2.4.5 (the space that was left after DUPLICATE)
         auto knob = a.removeFromRight (84);
         gridScroll.setVisible (! Theme::riffArrows);
         for (auto* c : std::initializer_list<juce::Component*> { &bRiffUp, &bRiffDown, &riffPage }) c->setVisible (Theme::riffArrows);

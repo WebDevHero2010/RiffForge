@@ -153,6 +153,37 @@ bool Project::moveRiff (int from, int toSlot)
     return true;
 }
 
+bool Project::sortRiffs (RiffSort how)
+{
+    const auto slots = riffSlots();
+    std::vector<size_t> order (riffs.size());
+    for (size_t i = 0; i < order.size(); ++i) order[i] = i;
+    if (how == RiffSort::byName)
+        std::stable_sort (order.begin(), order.end(), [this] (size_t a, size_t b)
+                          { return riffs[a].name.trim().compareNatural (riffs[b].name.trim()) < 0; });
+    else if (how == RiffSort::bySong)
+    {
+        std::map<juce::String, int> first;
+        for (int i = 0; i < (int) song.size(); ++i) first.emplace (song[(size_t) i].riffId, i);   // (keeps the first)
+        auto place = [&] (size_t i) { auto f = first.find (riffs[i].id); return f == first.end() ? INT_MAX : f->second; };
+        std::stable_sort (order.begin(), order.end(), [&] (size_t a, size_t b) { return place (a) < place (b); });
+    }
+    bool moved = false;
+    for (size_t k = 0; k < order.size(); ++k) moved = moved || order[k] != k || slots[k] != (int) k;
+    if (! moved) return false;
+    std::vector<Riff> sorted;
+    sorted.reserve (riffs.size());
+    for (size_t k = 0; k < order.size(); ++k)
+    {
+        auto r = riffs[order[k]];
+        if (r.colour < 0) r.colour = slots[order[k]] % 6;   // (the colour it has now goes with it)
+        r.slot = (int) k;
+        sorted.push_back (std::move (r));
+    }
+    riffs = std::move (sorted);
+    return true;
+}
+
 void Project::normalise (Riff& r)
 {
     const size_t n = juce::jmin ((size_t) kMaxLayers, juce::jmax (r.names.size(), r.takes.size(), r.mix.size()));

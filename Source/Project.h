@@ -294,6 +294,11 @@ struct Project
     // keeps the slot and colour it has now, so the colours go with the riffs. The song's blocks stay. False if
     // nothing moved.
     bool moveRiff (int from, int toSlot);
+    // 2.4.5: SORT in the riff bank. The riffs fill the bank from the first slot with no gaps, in this order:
+    // byName (natural: Riff 2 before Riff 10), bySong (the order they first play in the song; the rest after, as they
+    // were) or closeGaps (as they are). Each keeps its colour; layers and the song's blocks stay. False if nothing moved.
+    enum class RiffSort { byName, bySong, closeGaps };
+    bool sortRiffs (RiffSort);
 
     static void normalise (Riff&);                     // names, takes and mix the same length (a riff can have none)
     void normalise();                                  // every riff

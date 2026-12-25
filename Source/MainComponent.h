@@ -202,7 +202,7 @@ private:
     VUMeter vuL { "L" }, vuR { "R" };
 
     // ---- RIFFS section
-    juce::TextButton bImport { "IMPORT" }, bCreate { "CREATE" }, bDelete { "DELETE" }, bExportRiff { "EXPORT" }, bDuplicate { "DUPLICATE" };
+    juce::TextButton bImport { "IMPORT" }, bCreate { "CREATE" }, bDelete { "DELETE" }, bExportRiff { "EXPORT" }, bDuplicate { "DUPLICATE" }, bSortRiffs { "SORT" };
     RiffGrid grid { st };
     juce::Slider gridScroll;
     juce::TextButton bRiffUp, bRiffDown;   // 2.4.4: LOOK > RIFF SCROLLING > Arrows: a page at a time
