@@ -135,14 +135,17 @@ Storage storage (const Account& a)
 }
 
 // ---------------------------------------------------------------- uploading
-juce::String uploadSummary (bool withProject, const juce::String& who)
+juce::String uploadSummary (bool withProject, const juce::String& who, bool fromRiffWorks)
 {
     juce::String t;
     t << "This goes on thecloudforge.io, public to everyone, under " << (who.isNotEmpty() ? who : juce::String ("your account")) << ":\n\n"
       << "  - The whole song, mixed down (OGG at -14 LUFS), and its waveform\n"
       << "  - The title, genre and what you wrote about it\n"
       << "  - The song's details: tempo, length, riffs, blocks, layers, effects, drum kit and bass, "
-         "which plugins and amp/pedal tones it uses (with TONE3000 credits), whether it came from RiffWorks, and the RiffForge version\n";
+         "which plugins and amp/pedal tones it uses (with TONE3000 credits), and the RiffForge version\n";
+    if (fromRiffWorks)
+        t << "  - That it was imported from RiffWorks, with its import report card: the grade, each riff's tempo, time signature, "
+             "layers, drums and effects, and the import notes (not the RiffWorks file's name)\n";
     if (withProject)
         t << "  - The RiffForge project: every recording in the song, with plugin settings, so anyone can download it and remix it\n";
     else

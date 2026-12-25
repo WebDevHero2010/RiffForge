@@ -5912,6 +5912,29 @@ int main (int argc, char** argv)
             CHECK (names == expected, "riffworks: layers keep their RiffWorks names, in slot order (" + got.joinIntoString (", ") + ")");
             CHECK (im && im->project.importedFrom["app"].toString() == "RiffWorks" && im->project.importedFrom["file"].toString() == "Names.rws",
                    "riffworks 2.4.5: an imported song is marked as imported from RiffWorks, with the file's name");
+            {   // ...with its report card (no file names), kept through a save
+                const auto rep = im ? im->project.importedFrom["report"] : juce::var();
+                const auto g = rep["grade"];
+                bool saved = false;
+                if (im)
+                {
+                    const auto f = juce::File::createTempFile (".riffforge");
+                    Project back; juce::String e;
+                    saved = saveProjectFile (im->project, f, e) && loadProjectFile (back, f, e)
+                            && back.importedFrom["report"]["grade"]["letter"].toString() == g["letter"].toString()
+                            && back.importedFrom["report"]["riffRows"].size() == rep["riffRows"].size();
+                    f.deleteFile();
+                }
+                RiffWorks::Import fake;
+                fake.notes.add ("Song layers aren't imported.");
+                fake.notes.add ("The song's export, C:\\Music\\Song.wav, wasn't used.");
+                fake.notes.add ("Couldn't read take011.wav");
+                const auto fakeNotes = RiffWorks::reportVar (fake)["notes"];
+                CHECK (im && g["letter"].toString().isNotEmpty() && (int) g["percent"] > 0 && rep["riffRows"].size() == (int) im->riffInfo.size()
+                           && rep["riffRows"][0]["meter"].toString().contains ("/") && rep.hasProperty ("drums") && saved
+                           && fakeNotes.size() == 1 && ! juce::JSON::toString (rep).contains ("Names.rws"),
+                       "riffworks 2.4.5: the import report card is kept with the song (grade, riffs, drums, notes) and survives a save; notes naming files are left out");
+            }
         }
         // 2.4.5: RiffWorks' riff gain comes across as RIFF GAIN, and the riff sounds the same as before
         {
@@ -7221,6 +7244,10 @@ int main (int argc, char** argv)
             CHECK (with.contains ("@marcus") && with.contains ("every recording") && with.contains ("rules") && with.contains ("public")
                        && without.contains ("not uploaded") && ! without.contains ("every recording") && without.contains ("your account"),
                    "cloudforge 2.4.5: the box before every upload says what's sent (the recordings only when the project is included) and links the rules");
+            const auto imported = CloudShare::uploadSummary (false, {}, true);
+            const auto mark = importMarkForSharing (importMark ("RiffWorks", "Secret Song.rws"));
+            CHECK (imported.contains ("report card") && ! with.contains ("report card") && mark["app"].toString() == "RiffWorks" && ! mark.hasProperty ("file"),
+                   "cloudforge 2.4.5: for a RiffWorks import the box also names the import report card; the RiffWorks file's name isn't uploaded");
         }
         CHECK (CloudShare::genres().size() == 51 && CloudShare::genres()[0] == "Rock" && CloudShare::genres()[50] == "Other"
                    && CloudShare::matchGenre ("  hip hop ") == "Hip Hop" && CloudShare::matchGenre ("r&b") == "R&B" && CloudShare::matchGenre ("Rock, metal").isEmpty(),

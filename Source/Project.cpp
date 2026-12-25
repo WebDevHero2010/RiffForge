@@ -467,6 +467,29 @@ static std::vector<PluginSlotState> pluginsFrom (const juce::var& v)
     return out;
 }
 
+// 2.4.5: importedFrom as saved: its plain text values, and the import report card (a copy, up to 64 KB) (it's shown on a web page)
+static juce::var cleanImportMark (const juce::var& v)
+{
+    auto* m = new juce::DynamicObject();
+    if (auto* im = v.getDynamicObject())
+        for (auto& kv : im->getProperties())
+        {
+            if (kv.value.isString()) m->setProperty (kv.name, kv.value.toString().substring (0, 200));
+            else if (kv.name.toString() == "report" && kv.value.isObject())
+                if (const auto text = juce::JSON::toString (kv.value, true); text.length() < 65536)
+                    m->setProperty ("report", juce::JSON::parse (text));
+        }
+    return juce::var (m);
+}
+
+juce::var importMarkForSharing (const juce::var& v)
+{
+    if (! v.isObject()) return {};
+    auto c = cleanImportMark (v);   // (a copy: the song's own mark is left alone)
+    c.getDynamicObject()->removeProperty ("file");
+    return c;
+}
+
 static juce::var projectToVar (const Project& p, const juce::StringArray* only)
 {
     auto* o = new juce::DynamicObject();
@@ -622,12 +645,7 @@ static juce::var projectToVar (const Project& p, const juce::StringArray* only)
         song.add (bo);
     }
     o->setProperty ("song", song);
-    if (auto* im = p.importedFrom.getDynamicObject())   // (only plain text values: it's shown on a web page)
-    {
-        auto* m = new juce::DynamicObject();
-        for (auto& kv : im->getProperties()) if (kv.value.isString()) m->setProperty (kv.name, kv.value.toString().substring (0, 200));
-        o->setProperty ("importedFrom", juce::var (m));
-    }
+    if (p.importedFrom.isObject()) o->setProperty ("importedFrom", cleanImportMark (p.importedFrom));
     if (! p.versions.empty() || p.versionName != "Main")
     {   // 2.4.5: the other arrangements (older versions just play `song`)
         o->setProperty ("versionName", p.versionName);
@@ -813,13 +831,7 @@ static void projectFromVar (Project& p, const juce::var& v)
     if (auto* a = v["song"].getArray())
         for (auto& bv : *a) p.song.push_back ({ bv.getProperty ("riffId", "").toString(), juce::jmax (1, (int) bv.getProperty ("repeats", 1)) });
     p.versionName = v.getProperty ("versionName", "Main").toString();
-    p.importedFrom = juce::var();
-    if (auto* im = v["importedFrom"].getDynamicObject())
-    {
-        auto* m = new juce::DynamicObject();
-        for (auto& kv : im->getProperties()) if (kv.value.isString()) m->setProperty (kv.name, kv.value.toString().substring (0, 200));
-        p.importedFrom = juce::var (m);
-    }
+    p.importedFrom = v["importedFrom"].isObject() ? cleanImportMark (v["importedFrom"]) : juce::var();
     p.versions.clear();
     if (auto* a = v["versions"].getArray())
         for (auto& vv : *a)
