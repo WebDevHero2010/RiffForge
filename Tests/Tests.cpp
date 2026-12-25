@@ -6857,6 +6857,38 @@ int main (int argc, char** argv)
             CHECK (copy.colour == -1 && copy.slot == -1, "move riff: a duplicate takes the slot after its riff and that slot's colour, as before");
             f.deleteFile();
         }
+        // ---- 2.4.5: SORT in the riff bank: by name (naturally), in song order, or just closing gaps; colours go with
+        // the riffs, the song stays, one undo step
+        fresh();
+        {
+            p.riffs.clear();
+            for (auto n : { "Riff 10", "Chorus", "Riff 2", "Bridge" }) p.riffs.push_back (p.makeRiff (n));
+            p.song.clear();
+            p.song.push_back ({ p.riffs[2].id, 1 });   // Riff 2, Riff 10, Riff 2, then Chorus
+            p.song.push_back ({ p.riffs[0].id, 2 });
+            p.song.push_back ({ p.riffs[2].id, 1 });
+            p.song.push_back ({ p.riffs[1].id, 1 });
+            h.reset (st);
+            p.moveRiff (3, 9);   // gaps: Bridge far away
+            const auto song = p.song;
+            std::map<juce::String, juce::uint32> colour;
+            for (auto& r : p.riffs) colour[r.id] = st.riffColour (r.id).getARGB();
+            auto names = [&] { juce::StringArray a; for (auto& r : p.riffs) a.add (r.name); return a.joinIntoString (","); };
+            const bool gaps = p.sortRiffs (Project::RiffSort::closeGaps) && names() == "Riff 10,Chorus,Riff 2,Bridge" && p.riffSlots() == std::vector<int> ({ 0, 1, 2, 3 });
+            const bool again = ! p.sortRiffs (Project::RiffSort::closeGaps);
+            const bool byName = p.sortRiffs (Project::RiffSort::byName) && names() == "Bridge,Chorus,Riff 2,Riff 10";
+            const bool bySong = p.sortRiffs (Project::RiffSort::bySong) && names() == "Riff 2,Riff 10,Chorus,Bridge";
+            bool kept = p.song == song;
+            for (auto& r : p.riffs) kept = kept && st.riffColour (r.id).getARGB() == colour[r.id];
+            CHECK (gaps && again && byName && bySong && kept && p.riffSlots() == std::vector<int> ({ 0, 1, 2, 3 }),
+                   "sort riffs 2.4.5: close gaps, by name (Riff 2 before Riff 10), by song order (unused last); colours and the song stay (" + names() + ")");
+            h.reset (st);   // (the sorts above weren't undo steps)
+            h.name ("Sort riffs by name");
+            edit ([&] { p.sortRiffs (Project::RiffSort::byName); });
+            CHECK (h.undoLabel() == "Sort riffs by name" && names() == "Bridge,Chorus,Riff 2,Riff 10", "sort riffs 2.4.5: one undo step");
+            go (false);
+            CHECK (names() == "Riff 2,Riff 10,Chorus,Bridge", "sort riffs 2.4.5: undo puts the order back (" + names() + ")");
+        }
 
         // ---- the AMP RACK's and AMP FORGE's edits are steps like any other
         fresh();

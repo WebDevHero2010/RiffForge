@@ -119,6 +119,20 @@ struct AppState
         return true;
     }
 
+    // 2.4.5: SORT in the riff bank (Project::sortRiffs): one undo step
+    bool sortRiffs (Project::RiffSort how)
+    {
+        if (! project.sortRiffs (how))
+        {
+            say (how == Project::RiffSort::closeGaps ? "The riff bank has no gaps to close" : "The riffs are already in that order");
+            return false;
+        }
+        history.name (how == Project::RiffSort::byName ? "Sort riffs by name" : how == Project::RiffSort::bySong ? "Sort riffs by song order" : "Close gaps in the riff bank");
+        changed (R_RIFFS | R_SONG);
+        sayWithUndo (how == Project::RiffSort::byName ? "Sorted the riffs by name" : how == Project::RiffSort::bySong ? "Sorted the riffs in song order" : "Closed the gaps in the riff bank");
+        return true;
+    }
+
     void say (const juce::String& m) { if (toast) toast (m, {}, {}); }
     // Says what an edit did, with an UNDO button, while that edit is the last one. Call it right after changed().
     void sayWithUndo (const juce::String& m) { if (toastWithUndo) toastWithUndo (m); }
