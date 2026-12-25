@@ -240,7 +240,10 @@ struct Project
     juce::String referenceFile;         // 2.4.5: REFERENCE TRACK: a mix to compare the song with (the file's full path; not undone)
     std::vector<Riff> riffs;
     std::vector<SongBlock> song;
-    juce::String versionName = "Main";     // 2.4.5: the name of the arrangement in `song`
+    juce::String versionName = "Main";
+    // 2.4.5: when the song began as a RiffWorks import: {"app": "RiffWorks", "file": "Song.rws", "importedAt": "2026-12-24",
+    // "appVersion": "2.4.5"}. Kept through every save (CloudForge shows these songs as started in RiffWorks).
+    juce::var importedFrom;     // 2.4.5: the name of the arrangement in `song`
     std::vector<SongVersion> versions;     // and the song's other arrangements (SongVersion)
     // Switches to versions[i] (the one playing now takes its place in the list). False if there's no such version.
     bool switchVersion (int i);
@@ -322,6 +325,13 @@ juce::String newId();
 
 // .riffforge files are zip archives: project.json + takes/<id>.flac
 bool saveProjectFile (const Project&, const juce::File&, juce::String& error, const juce::StringArray* onlyRiffs = nullptr);
+// 2.4.5: the song's project.json, as saved in a .riffforge, with what CloudForge shows: "appVersion", "credits"
+// for the drum kit and bass ({credit, licence, licenceUrl, homepage}), and "tone3000" {id, url, author, licence}
+// on each amp, cab or pedal whose capture came from TONE3000. withoutPluginState leaves out plugins' saved settings
+// (CloudForge's project_info, sent when the project file itself isn't shared).
+juce::String riffForgeVersion();   // e.g. "2.4.5-beta"
+juce::var importMark (const juce::String& app, const juce::String& file);   // a new importedFrom (today, this version)
+juce::var projectJson (const Project&, const juce::StringArray* onlyRiffs = nullptr, bool withoutPluginState = false);
 bool loadProjectFile (Project&, const juce::File&, juce::String& error);   // also reads files from the Electron version
 
 // Where a tone (NAM capture or IR id) plays in the song: "Verse · amp", "Solo · pedal 1"... (Tones window)

@@ -21,6 +21,10 @@ namespace CloudShare
     // Not in releases yet (Marcus, 2026-12-23): Share to CloudForge only shows when RiffForge is started with
     // RIFFFORGE_CLOUDFORGE=1 in its environment, so it can be tested against the live site first.
     bool enabled();
+    // 2.4.5: CloudForge's genres, in its order (the site's src/genres.ts and GET /api/genres): the Share window offers
+    // only these, so songs sort cleanly. Matched without regard to case (e.g. a genre saved by an older version).
+    const juce::StringArray& genres();
+    juce::String matchGenre (const juce::String&);   // the list's spelling, or {} if it isn't one
 
     constexpr double loudnessTarget = -14.0;   // LUFS: what streaming sites, and CloudForge, play at
     constexpr int oggKbps = 160;               // about 1.2 MB a minute: a 12-minute song fits the site's 15 MB
@@ -60,8 +64,14 @@ namespace CloudShare
     {
         juce::String title, description, genre, key;   // key: musical key, e.g. "E minor"
         double tempoBpm = 0, durationSec = 0;
+        // 2.4.5: when the project file isn't shared, its project.json (no audio, no plugin settings) so the site can
+        // still show the song's details: kit, blocks, layers, FX... Sent as "project_info", only under maxProjectInfoBytes.
+        juce::var projectInfo;
     };
     struct Files { juce::File ogg, peaks, project; };   // project: optional (an empty File leaves it out)
+
+    // 2.4.5: what an upload sends, in plain words, for the box that has to be agreed to before every upload
+    juce::String uploadSummary (bool withProject, const juce::String& who);
 
     // Body of POST /api/songs (exposed for tests)
     juce::String songJson (const Song&, juce::int64 oggBytes, juce::int64 peaksBytes, juce::int64 projectBytes);
@@ -72,4 +82,5 @@ namespace CloudShare
 
     // Size caps the site enforces (bytes)
     constexpr juce::int64 maxOggBytes = 15 * 1024 * 1024, maxProjectBytes = 25 * 1024 * 1024, maxPeaksBytes = 256 * 1024;
+    constexpr juce::int64 maxProjectInfoBytes = 4 * 1024 * 1024 - 64 * 1024;   // (the site takes under 4 MB)
 }

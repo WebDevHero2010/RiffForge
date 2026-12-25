@@ -37,13 +37,14 @@ ShareCloudForge::ShareCloudForge (AppState& s, AudioEngine& e) : st (s), engine 
     descLbl.setText ("About this song (optional)", juce::dontSendNotification);
     title.setText (st.project.name, false);
     title.setInputRestrictions (120);
-    genre.setText (st.props.getUserSettings()->getValue ("cloudForgeGenre"), false);
-    genre.setInputRestrictions (40);
-    genre.setTextToShowWhenEmpty ("Rock, metal, blues...", Theme::muted);
+    genre.addItemList (CloudShare::genres(), 1);
+    genre.setTextWhenNothingSelected ("Pick a genre");
+    genre.setTooltip ("CloudForge sorts songs by these genres. Not sure? Pick Other.");
+    genre.setText (CloudShare::matchGenre (st.props.getUserSettings()->getValue ("cloudForgeGenre")), juce::dontSendNotification);
     desc.setMultiLine (true, true);
     desc.setReturnKeyStartsNewLine (true);
     desc.setInputRestrictions (2000);
-    for (auto* ed : { &title, &genre, &desc })
+    for (auto* ed : { &title, &desc })
     {
         ed->setColour (juce::TextEditor::backgroundColourId, Theme::panel2);
         ed->setColour (juce::TextEditor::outlineColourId, Theme::line2);
@@ -224,8 +225,28 @@ void ShareCloudForge::disconnect()
 void ShareCloudForge::share()
 {
     if (title.getText().trim().isEmpty()) { setStatus ("Give the song a title first.", true); title.grabKeyboardFocus(); return; }
+    if (genre.getSelectedId() == 0) { setStatus ("Pick a genre first (or Other).", true); genre.showPopup(); return; }
     const auto segs = st.project.songSegments();
     if (segs.empty()) { setStatus ("The song is empty. Add riffs to the song first.", true); return; }
+    // 2.4.5: before every upload, say what's sent and have it agreed to (Marcus)
+    juce::AlertWindow::showAsync (juce::MessageBoxOptions().withIconType (juce::MessageBoxIconType::QuestionIcon)
+        .withTitle ("Share \"" + title.getText().trim() + "\" to CloudForge?")
+        .withMessage (CloudShare::uploadSummary (includeProject.getToggleState(), account.connected() ? account.shownName() : juce::String()))
+        .withButton ("I agree, share it").withButton ("Read the rules").withButton ("Cancel")
+        .withAssociatedComponent (this),
+        [sp = juce::Component::SafePointer<ShareCloudForge> (this)] (int r)
+        {   // (buttons: 1, 2, then 0 for the last)
+            if (sp == nullptr) return;
+            if (r == 1) sp->upload();
+            else if (r == 2) juce::URL (CloudShare::siteUrl() + "/rules").launchInDefaultBrowser();
+        });
+}
+
+void ShareCloudForge::upload()
+{
+    if (busy) return;
+    const auto segs = st.project.songSegments();
+    if (segs.empty()) return;
     st.props.getUserSettings()->setValue ("cloudForgeGenre", genre.getText().trim());
 
     CloudShare::Song song;
@@ -311,6 +332,7 @@ void ShareCloudForge::share()
             files.project = projectTmp.getFile();
         }
         if (cancel->load()) { res.error = "Cancelled."; finish (res); return; }
+        if (! withProject) song.projectInfo = projectJson (*proj, nullptr, true);   // (2.4.5: the song's details, without the project)
         res = CloudShare::share (acc, song, files, [say] (const juce::String& s, double p) { say (s, 0.55 + 0.45 * p); });
         finish (res);
     });

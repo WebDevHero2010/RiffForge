@@ -53,6 +53,22 @@ void saveAccount (juce::PropertySet& s, const Account& a)
 static juce::String str (const juce::var& v, const char* k) { return v.getProperty (k, {}).toString(); }
 
 // The site's own words when it refused, or a plain one.
+const juce::StringArray& genres()
+{
+    static const juce::StringArray g { "Rock", "Hard Rock", "Classic Rock", "Alternative", "Indie", "Grunge", "Punk", "Pop Punk", "Post-Rock",
+        "Metal", "Heavy Metal", "Thrash Metal", "Death Metal", "Black Metal", "Doom Metal", "Power Metal", "Progressive Metal", "Metalcore",
+        "Deathcore", "Djent", "Nu Metal", "Stoner Rock", "Progressive Rock", "Pop", "Funk", "Disco", "Blues", "Jazz", "Fusion", "Country",
+        "Folk", "Acoustic", "Classical", "Ambient", "Electronic", "Industrial", "Synthwave", "Hip Hop", "R&B", "Soul", "Reggae", "Ska",
+        "Gospel", "Latin", "Surf", "Rockabilly", "Shoegaze", "Emo", "Instrumental", "Experimental", "Other" };
+    return g;
+}
+
+juce::String matchGenre (const juce::String& s)
+{
+    for (auto& g : genres()) if (g.equalsIgnoreCase (s.trim())) return g;
+    return {};
+}
+
 static juce::String errorOf (const Http::Response& r, const juce::String& fallback)
 {
     if (r.status == 0) return r.error.isNotEmpty() ? r.error : "Couldn't reach CloudForge. Are you online?";
@@ -119,6 +135,23 @@ Storage storage (const Account& a)
 }
 
 // ---------------------------------------------------------------- uploading
+juce::String uploadSummary (bool withProject, const juce::String& who)
+{
+    juce::String t;
+    t << "This goes on thecloudforge.io, public to everyone, under " << (who.isNotEmpty() ? who : juce::String ("your account")) << ":\n\n"
+      << "  - The whole song, mixed down (OGG at -14 LUFS), and its waveform\n"
+      << "  - The title, genre and what you wrote about it\n"
+      << "  - The song's details: tempo, length, riffs, blocks, layers, effects, drum kit and bass, "
+         "which plugins and amp/pedal tones it uses (with TONE3000 credits), whether it came from RiffWorks, and the RiffForge version\n";
+    if (withProject)
+        t << "  - The RiffForge project: every recording in the song, with plugin settings, so anyone can download it and remix it\n";
+    else
+        t << "\nYour recordings and plugin settings are not uploaded (the project isn't included).\n";
+    t << "\nBy sharing, you confirm you have the right to share everything in this song (your playing, any samples, loops "
+         "or covers), and that it follows the CloudForge rules (thecloudforge.io/rules). You can delete it on the site at any time.";
+    return t;
+}
+
 juce::String songJson (const Song& s, juce::int64 oggBytes, juce::int64 peaksBytes, juce::int64 projectBytes)
 {
     auto* o = new juce::DynamicObject();
@@ -133,6 +166,9 @@ juce::String songJson (const Song& s, juce::int64 oggBytes, juce::int64 peaksByt
     f->setProperty ("peaks", peaksBytes);
     if (projectBytes > 0) f->setProperty ("project", projectBytes);
     o->setProperty ("files", juce::var (f));
+    if (projectBytes <= 0 && s.projectInfo.isObject())
+        if (const auto info = juce::JSON::toString (s.projectInfo, true); info.getNumBytesAsUTF8() < (size_t) maxProjectInfoBytes)
+            o->setProperty ("project_info", s.projectInfo);   // (too big: the site shows the song without its details)
     return juce::JSON::toString (juce::var (o), true);
 }
 

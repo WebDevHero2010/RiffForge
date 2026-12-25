@@ -5910,6 +5910,8 @@ int main (int argc, char** argv)
             juce::StringArray got;
             for (auto& n : names) got.add (n);
             CHECK (names == expected, "riffworks: layers keep their RiffWorks names, in slot order (" + got.joinIntoString (", ") + ")");
+            CHECK (im && im->project.importedFrom["app"].toString() == "RiffWorks" && im->project.importedFrom["file"].toString() == "Names.rws",
+                   "riffworks 2.4.5: an imported song is marked as imported from RiffWorks, with the file's name");
         }
         // 2.4.5: RiffWorks' riff gain comes across as RIFF GAIN, and the riff sounds the same as before
         {
@@ -7158,6 +7160,71 @@ int main (int argc, char** argv)
         CHECK ((int) withProject.getProperty ("files", {}).getProperty ("project", 0) == 9000 && (int) without.getProperty ("files", {}).getProperty ("ogg", 0) == 4000
                    && ! without.getProperty ("files", {}).hasProperty ("project"),
                "cloudforge: the project is only declared when it's shared");
+
+        // 2.4.5: what CloudForge shows about the song: kit and bass credits, TONE3000 sources, app version; project_info
+        {
+            const auto tmp = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("rf-cf-details-" + juce::String (juce::Random().nextInt64()));
+            ToneLibrary::get().setRoot (tmp);
+            ToneInfo meta; meta.source = "tone3000"; meta.creator = "amp_guy"; meta.license = "cc-by"; meta.t3kTone = "101";
+            meta.url = "https://www.tone3000.com/tones/plexi-crunch-101";
+            juce::MemoryBlock fake; fake.setSize (64, true); fake[0] = 'x';
+            juce::String err;
+            const auto toneId = ToneLibrary::get().addData (fake, "Plexi.nam", meta, err);
+            Project pr;
+            pr.riffs.push_back (Riff {});
+            pr.riffs[0].id = "r1";
+            pr.riffs[0].rack.amp.source = "nam"; pr.riffs[0].rack.amp.nam = toneId; pr.riffs[0].rack.amp.namName = "Plexi";
+            pr.riffs[0].rack.cab.source = "ir"; pr.riffs[0].rack.cab.ir = "tffffffffffffffff"; pr.riffs[0].rack.cab.irName = "Mine";   // (not from TONE3000)
+            PluginSlotState ps; ps.name = "Big Plugin"; ps.stateBase64 = "SECRETSTATE";
+            pr.plugins.push_back (ps);   // (the guitar's chain)
+            pr.drumKit = "Black Pearl"; pr.bassInstrument = Basses::defaultBass();
+            const auto v = projectJson (pr);
+            const auto credits = v.getProperty ("credits", {});
+            const auto amp = v["riffs"][0]["rack"]["amp"], cab = v["riffs"][0]["rack"]["cab"];
+            const auto t = amp.getProperty ("tone3000", {});
+            CHECK (v.getProperty ("appVersion", "").toString().isNotEmpty()
+                       && credits["drumKit"]["licence"].toString() == "CC BY-SA 3.0" && credits["drumKit"]["licenceUrl"].toString().startsWith ("https://")
+                       && credits["bassInstrument"]["credit"].toString().contains ("Karoryfer") && credits["bassInstrument"]["homepage"].toString().startsWith ("https://"),
+                   "cloudforge 2.4.5: project.json credits the drum kit and the bass, and says which RiffForge made it");
+            CHECK (toneId.isNotEmpty() && t["id"].toString() == "101" && t["author"].toString() == "amp_guy" && t["licence"].toString() == "CC BY 4.0"
+                       && t["url"].toString() == meta.url && ! cab.hasProperty ("tone3000"),
+                   "cloudforge 2.4.5: an amp with a TONE3000 capture says where it came from (author, licence, link); your own IR doesn't");
+            pr.drumKit = Kits::classic;
+            CHECK (! projectJson (pr).getProperty ("credits", {}).hasProperty ("drumKit"), "cloudforge 2.4.5: the synthesized kit has nothing to credit");
+            // the details sent when the project isn't shared: no plugin settings, and only when the project isn't uploaded
+            const auto info = projectJson (pr, nullptr, true);
+            CHECK (juce::JSON::toString (info).contains ("Big Plugin") && ! juce::JSON::toString (info).contains ("SECRETSTATE")
+                       && juce::JSON::toString (projectJson (pr)).contains ("SECRETSTATE"),
+                   "cloudforge 2.4.5: project_info keeps which plugins are used but not their saved settings");
+            CloudShare::Song withInfo = song; withInfo.projectInfo = info;
+            const auto noProject = juce::JSON::parse (CloudShare::songJson (withInfo, 4000, 200, 0));
+            const auto shared = juce::JSON::parse (CloudShare::songJson (withInfo, 4000, 200, 9000));
+            CHECK (noProject["project_info"]["riffs"].size() == 1 && ! shared.hasProperty ("project_info") && ! without.hasProperty ("project_info"),
+                   "cloudforge 2.4.5: the song's details go with the upload when the project file isn't shared");
+            // songs imported from RiffWorks keep that mark through saves
+            pr.importedFrom = importMark ("RiffWorks", "Nov - Ants Bass.rws");
+            const auto saved = tmp.getChildFile ("imported.riffforge");
+            Project back;
+            juce::String e2;
+            const bool ok = saveProjectFile (pr, saved, e2) && loadProjectFile (back, saved, e2);
+            const auto mark = projectJson (back).getProperty ("importedFrom", {});
+            CHECK (ok && mark["app"].toString() == "RiffWorks" && mark["file"].toString() == "Nov - Ants Bass.rws"
+                       && mark["importedAt"].toString().length() == 10 && mark["appVersion"].toString().isNotEmpty()
+                       && ! projectJson (Project {}).hasProperty ("importedFrom"),
+                   "cloudforge 2.4.5: a song imported from RiffWorks keeps an importedFrom mark through saves; others have none");
+            ToneLibrary::get().setRoot ({});
+            tmp.deleteRecursively();
+        }
+
+        {
+            const auto with = CloudShare::uploadSummary (true, "@marcus"), without = CloudShare::uploadSummary (false, {});
+            CHECK (with.contains ("@marcus") && with.contains ("every recording") && with.contains ("rules") && with.contains ("public")
+                       && without.contains ("not uploaded") && ! without.contains ("every recording") && without.contains ("your account"),
+                   "cloudforge 2.4.5: the box before every upload says what's sent (the recordings only when the project is included) and links the rules");
+        }
+        CHECK (CloudShare::genres().size() == 51 && CloudShare::genres()[0] == "Rock" && CloudShare::genres()[50] == "Other"
+                   && CloudShare::matchGenre ("  hip hop ") == "Hip Hop" && CloudShare::matchGenre ("r&b") == "R&B" && CloudShare::matchGenre ("Rock, metal").isEmpty(),
+               "cloudforge 2.4.5: the Share window offers CloudForge's 51 genres; an old typed-in genre is kept only if it's one of them");
 
         juce::PropertySet settings;
         CHECK (! CloudShare::loadAccount (settings).connected(), "cloudforge: not connected to start with");

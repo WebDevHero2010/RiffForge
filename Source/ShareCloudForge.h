@@ -29,7 +29,8 @@ private:
     void refreshAccount();
     void connect();
     void disconnect();
-    void share();
+    void share();    // checks, then the box saying what's uploaded (agreed to every time), then upload()
+    void upload();
     void setBusy (bool, const juce::String& status = {});
     void setStatus (const juce::String&, bool error = false);
 
@@ -40,7 +41,8 @@ private:
     juce::Label heading, accountLabel, codeLabel, note, status;
     juce::TextButton connectBtn, disconnectBtn, openPageBtn, shareBtn, closeBtn;
     juce::Label titleLbl, genreLbl, descLbl;
-    juce::TextEditor title, genre, desc;
+    juce::TextEditor title, desc;
+    juce::ComboBox genre;   // 2.4.5: CloudForge's genres only (CloudShare::genres)
     juce::ToggleButton includeProject { "Include the RiffForge project, so others can download it and remix (25 MB at most)" };
     double progress = 0;
     juce::ProgressBar bar { progress };
