@@ -26,6 +26,11 @@ namespace Export
     bool write (const juce::AudioBuffer<float>& audio, double sampleRate, const juce::File& file, Format, juce::String& error);
     // 2.4.5: OGG Vorbis at a chosen bit rate (Share to CloudForge keeps files small)
     bool writeOgg (const juce::AudioBuffer<float>& audio, double sampleRate, const juce::File& file, int kbps, juce::String& error);
+
+    // 2.4.5: a render ends with 2 seconds for echoes and reverb to fade out. Where the sound in those really ends:
+    // after the last sample over -60 dB (never before the music's end), plus `room` seconds of quiet, at most the
+    // whole buffer. Share to CloudForge and MIX DOWN cut there; stems are all cut where the mix is, so they line up.
+    int soundEnds (const juce::AudioBuffer<float>&, double sampleRate, double room);
 }
 
 // Platform AAC encoders (AacEncoder_mac.mm / AacEncoder_win.cpp)

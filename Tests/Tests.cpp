@@ -7398,6 +7398,16 @@ int main (int argc, char** argv)
             CHECK (std::abs (ends (3.0, 0.0) - 3.0) < 0.001 && std::abs (ends (3.0, 1.0) - 4.05) < 0.001 && std::abs (ends (3.0, 2.0) - 5.0) < 0.001,
                    "cloudforge 2.4.5: a shared song ends with the music, not with silence");
         }
+        {   // MIX DOWN: the same cut with a quarter second of quiet kept, and never past the render
+            juce::AudioBuffer<float> b (2, 44100 * 5);
+            b.clear();
+            for (int i = 0; i < 44100; ++i) b.setSample (0, 44100 * 3 + i, 0.01f);   // an echo ringing 1 s past the music
+            juce::AudioBuffer<float> quiet (2, 44100 * 5);
+            quiet.clear();
+            CHECK (Export::soundEnds (b, 44100.0, 0.25) == 44100 * 4 + 11025 && Export::soundEnds (quiet, 44100.0, 0.25) == 44100 * 3 + 11025
+                       && Export::soundEnds (b, 44100.0, 9.0) == 44100 * 5,
+                   "mixdown 2.4.5: an export ends a quarter second after the last sound, not with 2 seconds of silence");
+        }
         {   // connecting says which computer it is
             const auto r = CloudShare::linkRequest (" STUDIO-PC ");
             CHECK (r["app"].toString() == CloudShare::appName() && CloudShare::appName().startsWith ("RiffForge ") && CloudShare::appName().contains (" on ")
