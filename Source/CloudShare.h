@@ -4,6 +4,7 @@
 
 #pragma once
 #include <JuceHeader.h>
+#include "Http.h"
 
 // 2.4.5: Share to CloudForge (https://thecloudforge.io), the free site for listening to and remixing songs
 // made in RiffForge. RiffForge does the work before uploading: the mix, turned to -14 LUFS, as OGG Vorbis,
@@ -127,10 +128,19 @@ namespace CloudShare
 
     struct Result { bool ok = false; juce::String url, error; bool signedOut = false; };
     // Starts the song, uploads each file and publishes it. `step` hears "Uploading the mix" etc.
-    // `stop` is asked before each step and while files are sent: true gives up, and nothing is published
-    // (the site clears away an unfinished upload within a day or two).
+    // `stop` is asked before each step and while files are sent: true gives up, and nothing is published.
+    // 2.4.5: each file carries its SHA-256 (the site checks what it stored), a file that fails on the way is sent
+    // again (up to 3 more times), a failed or cancelled share removes its unfinished draft on the site at once (so
+    // its space comes back), and a publish whose answer was lost is asked again: "already published" counts as shared.
     Result share (const Account&, const Song&, const Files&, const std::function<void (const juce::String& step, double progress)>& step,
                   const std::function<bool()>& stop = {});
+
+    // (exposed for tests) the file's SHA-256 as lowercase hex; whether a failed file is worth sending again
+    // (no answer, the site busy or erroring, or the file changed on the way); whether the site says it's already up
+    juce::String sha256Hex (const juce::File&);
+    bool worthRetrying (const Http::Response&);
+    bool alreadyPublished (const Http::Response&);
+    constexpr int fileRetries = 3;
 
     // Size caps the site enforces (bytes)
     constexpr juce::int64 maxOggBytes = 15 * 1024 * 1024, maxProjectBytes = 25 * 1024 * 1024, maxPeaksBytes = 256 * 1024;

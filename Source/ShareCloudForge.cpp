@@ -9,6 +9,7 @@
 #include "Loudness.h"
 #include "Project.h"
 #include "Widgets.h"
+#include <BinaryData.h>
 
 static juce::String megabytes (juce::int64 b) { return juce::String ((double) b / (1024.0 * 1024.0), 1) + " MB"; }
 
@@ -347,6 +348,51 @@ void ShareCloudForge::showPicks()
     keep (topics, CloudShare::explicitTopicNames());
     topicsBtn.setButtonText (text (topics, "What it's about..."));
     topicsBtn.setEnabled (! busy && explicitBox.getToggleState());
+}
+
+// The MIX DOWN box's key, with the CloudForge cloud just left of its words
+void ShareCloudForge::addShareKey (juce::AlertWindow& aw, int result)
+{   // (the leading spaces make the key wide enough; the logo and words are drawn over it together, centred)
+    aw.addButton ("      Share to CloudForge...", result);
+    auto* key = dynamic_cast<juce::TextButton*> (aw.getButton (aw.getNumButtons() - 1));
+    if (key == nullptr) return;
+    struct Logo : juce::Component
+    {
+        juce::TextButton& key;
+        explicit Logo (juce::TextButton& k) : key (k)
+        {
+            setInterceptsMouseClicks (false, false);
+            key.getProperties().set ("textColour", (juce::int64) juce::Colours::transparentBlack.getARGB());   // (the words are drawn here)
+        }
+        void paint (juce::Graphics& g) override
+        {
+            const auto img = juce::ImageCache::getFromMemory (BinaryData::cloudforge_mark_png, BinaryData::cloudforge_mark_pngSize);
+            const auto base = getLookAndFeel().getTextButtonFont (key, key.getHeight());
+            const auto f = Theme::modern() || Theme::soft() ? base : base.withExtraKerningFactor (0.04f);
+            const auto words = Theme::label (key.getButtonText().trim());
+            const float textW = juce::GlyphArrangement::getStringWidth (f, words);
+            const float h = juce::jmin (14.0f, (float) getHeight() - 8.0f), w = std::round (h * (float) img.getWidth() / (float) img.getHeight());
+            const float gap = 5.0f, x = std::round (((float) getWidth() - (w + gap + textW)) * 0.5f);
+            const float alpha = key.isEnabled() ? 1.0f : 0.4f;
+            g.setOpacity (alpha);
+            g.drawImage (img, { x, std::round (((float) getHeight() - h) * 0.5f), w, h }, juce::RectanglePlacement::stretchToFit);
+            const auto text = Theme::modern() || Theme::soft() ? Theme::text : Theme::keyText;   // (as RFLook draws a key's words)
+            g.setColour (text.withMultipliedAlpha (alpha));
+            g.setFont (f);
+            g.drawText (words, juce::Rectangle<float> (x + w + gap, 0.0f, textW + 6.0f, (float) getHeight()), juce::Justification::centredLeft, false);
+        }
+    };
+    struct Fit : juce::ComponentListener
+    {
+        juce::Component* logo;
+        explicit Fit (juce::Component* l) : logo (l) {}
+        void componentMovedOrResized (juce::Component& c, bool, bool) override { logo->setBounds (c.getLocalBounds()); }
+        void componentBeingDeleted (juce::Component& c) override { c.removeComponentListener (this); delete logo; delete this; }
+    };
+    auto* logo = new Logo (*key);
+    key->addAndMakeVisible (logo);
+    key->addComponentListener (new Fit (logo));
+    logo->setBounds (key->getLocalBounds());
 }
 
 void ShareCloudForge::PickButton::paintButton (juce::Graphics& g, bool over, bool down)

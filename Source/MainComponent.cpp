@@ -3953,7 +3953,7 @@ void MainComponent::cmdExport()
     if (st.project.song.empty()) aw->getComboBoxComponent ("what")->setSelectedItemIndex (1);
     aw->addCustomComponent (stems);
     aw->addButton ("Export...", 1, juce::KeyPress (juce::KeyPress::returnKey));
-    if (CloudShare::enabled()) aw->addButton ("Share to CloudForge...", 2);   // (hidden until a later release)
+    if (CloudShare::enabled()) ShareCloudForge::addShareKey (*aw, 2);   // (hidden until a later release)
     aw->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
     aw->enterModalState (true, juce::ModalCallbackFunction::create ([this, aw, stems] (int result)
     {

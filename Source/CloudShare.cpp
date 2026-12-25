@@ -385,6 +385,22 @@ juce::String songJson (const Song& s, juce::int64 oggBytes, juce::int64 peaksByt
     return juce::JSON::toString (juce::var (o), true);
 }
 
+juce::String sha256Hex (const juce::File& f)
+{
+    return juce::SHA256 (f).toHexString().removeCharacters (" ").toLowerCase();
+}
+
+bool worthRetrying (const Http::Response& r)
+{
+    return r.status == 0 || r.status == 408 || r.status == 429 || r.status >= 500
+        || (r.status == 422 && str (r.json(), "code") == "checksum_mismatch");
+}
+
+bool alreadyPublished (const Http::Response& r)
+{
+    return r.status == 409 && str (r.json(), "code") == "already_published";
+}
+
 Result share (const Account& a, const Song& song, const Files& files, const std::function<void (const juce::String&, double)>& step,
               const std::function<bool()>& stop)
 {
@@ -393,7 +409,22 @@ Result share (const Account& a, const Song& song, const Files& files, const std:
     const bool withProject = files.project.existsAsFile();
     const auto projectBytes = withProject ? files.project.getSize() : (juce::int64) 0;
 
+    juce::String draft;   // the song's id on the site once it's started, until it's published
+    // a share that fails or is cancelled takes its unfinished draft off the site again, so its space comes back at once
+    // (an older site refuses this; its daily clean-up still clears the draft)
+    auto removeDraft = [&]
+    {
+        if (draft.isNotEmpty()) Http::send ("DELETE", siteUrl() + "/api/songs/" + draft, authHeaders (a, false), {}, 15, 64 * 1024);
+        draft.clear();
+    };
+    struct Cleanup { std::function<void()> f; ~Cleanup() { f(); } } cleanup { removeDraft };
     auto stopped = [&] { if (! stop || ! stop()) return false; res.error = "Cancelled. Nothing was published."; return true; };
+    // waits `seconds` before trying again, asking `stop` as it goes; false: the user cancelled
+    auto pause = [&] (double seconds)
+    {
+        for (int i = 0; i < (int) (seconds * 10); ++i) { if (stop && stop()) return false; juce::Thread::sleep (100); }
+        return true;
+    };
 
     if (stopped()) return res;
     say ("Starting the upload", 0.0);
@@ -403,6 +434,7 @@ Result share (const Account& a, const Song& song, const Files& files, const std:
     const auto j = start.json();
     const auto id = str (j, "id");
     if (start.status != 201 || id.isEmpty()) { res.error = errorOf (start, "CloudForge didn't accept the song"); return res; }
+    draft = id;
 
     struct Part { const char* kind; juce::File file; const char* label; };
     std::vector<Part> parts { { "ogg", files.ogg, "Uploading the mix" }, { "peaks", files.peaks, "Uploading the waveform" } };
@@ -414,15 +446,39 @@ Result share (const Account& a, const Song& song, const Files& files, const std:
         say (parts[i].label, 0.05 + 0.85 * (double) i / (double) parts.size());
         auto path = str (uploads, parts[i].kind);
         if (! path.startsWith ("/api/")) path = "/api/songs/" + id + "/files/" + parts[i].kind;
-        const auto r = Http::sendFile ("PUT", siteUrl() + path, authHeaders (a, false), parts[i].file, 900, stop);
-        if (stopped()) return res;
+        auto headers = authHeaders (a, false);
+        headers.add ("X-Content-SHA256: " + sha256Hex (parts[i].file));
+        Http::Response r;
+        for (int attempt = 0;; ++attempt)
+        {
+            r = Http::sendFile ("PUT", siteUrl() + path, headers, parts[i].file, 900, stop);
+            if (stopped()) return res;
+            if (r.status == 200 || attempt >= fileRetries || ! worthRetrying (r)) break;
+            say (juce::String (parts[i].label) + " (trying again, " + juce::String (attempt + 2) + " of " + juce::String (fileRetries + 1) + ")",
+                 0.05 + 0.85 * (double) i / (double) parts.size());
+            if (! pause (attempt == 0 ? 2.0 : attempt == 1 ? 5.0 : 10.0)) { stopped(); return res; }
+        }
+        if (r.status == 401) { res.signedOut = true; res.error = errorOf (r, "Signed out"); return res; }
         if (r.status != 200) { res.error = errorOf (r, juce::String ("Couldn't upload the ") + parts[i].kind + " file"); return res; }
     }
 
     if (stopped()) return res;
     say ("Publishing", 0.92);
-    const auto pub = Http::send ("POST", siteUrl() + "/api/songs/" + id + "/publish", authHeaders (a), "{}", 60, 1024 * 1024);
-    if (pub.status != 200) { res.error = errorOf (pub, "CloudForge couldn't publish the song"); return res; }
+    auto pub = Http::send ("POST", siteUrl() + "/api/songs/" + id + "/publish", authHeaders (a), "{}", 60, 1024 * 1024);
+    for (int attempt = 0; worthRetrying (pub) && attempt < 2; ++attempt)
+    {   // (no answer: the song may be up already. Asking again says so, or publishes it now)
+        say ("Publishing (checking it went up)", 0.95);
+        if (! pause (3.0)) { stopped(); return res; }
+        pub = Http::send ("POST", siteUrl() + "/api/songs/" + id + "/publish", authHeaders (a), "{}", 60, 1024 * 1024);
+    }
+    if (pub.status != 200 && ! alreadyPublished (pub))
+    {
+        if (pub.status == 0) draft.clear();   // (still no answer: it may be up, so it isn't removed)
+        res.error = errorOf (pub, "CloudForge couldn't publish the song");
+        if (pub.status == 0) res.error << ". It may have gone up anyway: check your songs on the site before sharing it again.";
+        return res;
+    }
+    draft.clear();
     const auto url = str (pub.json(), "url");
     res.url = siteUrl() + (url.startsWith ("/") ? url : "/song.html?id=" + id);
     res.ok = true;

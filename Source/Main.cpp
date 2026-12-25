@@ -532,6 +532,13 @@ public:
                     box.addButton ("I agree, share it", 1); box.addButton ("Read the rules", 2); box.addButton ("Cancel", 0);
                     save (box, "share_cloudforge_riff_agree.png");
                 }
+                {   // MIX DOWN's keys, with the CloudForge logo on its Share key
+                    juce::AlertWindow box ("Mix down", "Render the song to a file.", juce::MessageBoxIconType::NoIcon);
+                    box.addButton ("Export...", 1);
+                    ShareCloudForge::addShareKey (box, 2);
+                    box.addButton ("Cancel", 0);
+                    save (box, "mixdown_share_key.png");
+                }
                 auto feedback = window->main->sendFeedbackForTesting();
                 save (*feedback, "send_feedback.png");
             }
