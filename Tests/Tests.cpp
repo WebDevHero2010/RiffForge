@@ -7408,6 +7408,19 @@ int main (int argc, char** argv)
                        && Export::soundEnds (b, 44100.0, 9.0) == 44100 * 5,
                    "mixdown 2.4.5: an export ends a quarter second after the last sound, not with 2 seconds of silence");
         }
+        {   // uploads: each file's fingerprint, which failures are sent again, and a publish whose answer was lost
+            const auto f = juce::File::createTempFile (".bin");
+            f.replaceWithText ("abc");
+            auto resp = [] (int status, const char* body) { Http::Response r; r.status = status; r.body.append (body, strlen (body)); return r; };
+            CHECK (CloudShare::sha256Hex (f) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+                       && CloudShare::worthRetrying (resp (0, "")) && CloudShare::worthRetrying (resp (503, "{}"))
+                       && CloudShare::worthRetrying (resp (422, R"({"code":"checksum_mismatch"})"))
+                       && ! CloudShare::worthRetrying (resp (415, R"({"code":"wrong_file_type"})")) && ! CloudShare::worthRetrying (resp (413, "{}"))
+                       && ! CloudShare::worthRetrying (resp (401, "{}"))
+                       && CloudShare::alreadyPublished (resp (409, R"({"code":"already_published"})")) && ! CloudShare::alreadyPublished (resp (409, "{}")),
+                   "cloudforge 2.4.5: uploads carry a fingerprint, send a failed file again, and count an already-published song as shared");
+            f.deleteFile();
+        }
         {   // connecting says which computer it is
             const auto r = CloudShare::linkRequest (" STUDIO-PC ");
             CHECK (r["app"].toString() == CloudShare::appName() && CloudShare::appName().startsWith ("RiffForge ") && CloudShare::appName().contains (" on ")

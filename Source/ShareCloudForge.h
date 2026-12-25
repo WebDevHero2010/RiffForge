@@ -53,6 +53,10 @@ private:
     juce::Label tuningsLbl, guitarsLbl;
     // A key that opens a menu: its words, and a small drawn arrow at the right (not a "▾" character: Windows'
     // fonts showed that as "?")
+public:
+    // 2.4.5: adds MIX DOWN's "Share to CloudForge..." key to that box, with the CloudForge logo on it
+    static void addShareKey (juce::AlertWindow&, int result);
+private:
     struct PickButton : juce::TextButton
     {
         void paintButton (juce::Graphics&, bool over, bool down) override;
