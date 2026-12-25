@@ -3,6 +3,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "Project.h"
+#include "KitLibrary.h"
+#include "SampleKit.h"
+#include "Tone3000.h"
 #include "DrumPatterns.h"
 #include "Drums.h"
 
@@ -619,6 +622,12 @@ static juce::var projectToVar (const Project& p, const juce::StringArray* only)
         song.add (bo);
     }
     o->setProperty ("song", song);
+    if (auto* im = p.importedFrom.getDynamicObject())   // (only plain text values: it's shown on a web page)
+    {
+        auto* m = new juce::DynamicObject();
+        for (auto& kv : im->getProperties()) if (kv.value.isString()) m->setProperty (kv.name, kv.value.toString().substring (0, 200));
+        o->setProperty ("importedFrom", juce::var (m));
+    }
     if (! p.versions.empty() || p.versionName != "Main")
     {   // 2.4.5: the other arrangements (older versions just play `song`)
         o->setProperty ("versionName", p.versionName);
@@ -804,6 +813,13 @@ static void projectFromVar (Project& p, const juce::var& v)
     if (auto* a = v["song"].getArray())
         for (auto& bv : *a) p.song.push_back ({ bv.getProperty ("riffId", "").toString(), juce::jmax (1, (int) bv.getProperty ("repeats", 1)) });
     p.versionName = v.getProperty ("versionName", "Main").toString();
+    p.importedFrom = juce::var();
+    if (auto* im = v["importedFrom"].getDynamicObject())
+    {
+        auto* m = new juce::DynamicObject();
+        for (auto& kv : im->getProperties()) if (kv.value.isString()) m->setProperty (kv.name, kv.value.toString().substring (0, 200));
+        p.importedFrom = juce::var (m);
+    }
     p.versions.clear();
     if (auto* a = v["versions"].getArray())
         for (auto& vv : *a)
@@ -833,11 +849,106 @@ static void projectFromVar (Project& p, const juce::var& v)
     p.normalise();
 }
 
+// ---------------------------------------------------------------- 2.4.5: what CloudForge shows about the song
+namespace
+{
+    juce::var creditVar (const juce::String& credit, const juce::String& licence, const juce::String& licenceUrl, const juce::String& homepage)
+    {
+        auto* o = new juce::DynamicObject();
+        o->setProperty ("credit", credit);
+        if (licence.isNotEmpty()) o->setProperty ("licence", licence);
+        if (licenceUrl.startsWith ("https://")) o->setProperty ("licenceUrl", licenceUrl);   // (the site only takes https links)
+        if (homepage.startsWith ("https://")) o->setProperty ("homepage", homepage);
+        return juce::var (o);
+    }
+
+    juce::var drumKitCredit (const juce::String& kit)
+    {
+        if (auto* k = KitLibrary::find (kit); k != nullptr && ! k->isBass && k->credit.isNotEmpty())
+            return creditVar (k->credit, k->licence, k->licenceUrl, k->homepage);
+        if (kit == "Black Pearl" || kit == "Red Zeppelin")   // (built in: AVL Drumkits)
+            return creditVar ("AVL Drumkits by Glen MacArthur", "CC BY-SA 3.0", "https://creativecommons.org/licenses/by-sa/3.0/", {});
+        return {};   // (the synthesized kit, or a drum plugin: nothing to credit)
+    }
+
+    juce::var bassCredit (const juce::String& id)
+    {
+        if (auto* b = Basses::find (id); b != nullptr && b->credit.isNotEmpty())
+            return creditVar (b->credit, b->licence, b->licenceUrl, b->homepage);
+        return {};
+    }
+
+    // Amps, cabs and pedals (anywhere in the song) whose capture came from TONE3000 get where it came from
+    void addToneSources (juce::var& v)
+    {
+        if (auto* a = v.getArray()) { for (auto& x : *a) addToneSources (x); return; }
+        auto* o = v.getDynamicObject();
+        if (o == nullptr) return;
+        for (auto key : { "nam", "ir" })
+            if (auto id = o->getProperty (key); id.isString() && id.toString().isNotEmpty())
+                if (auto info = ToneLibrary::get().find (id.toString()); info && info->source == "tone3000" && info->t3kTone.isNotEmpty())
+                {
+                    auto* t = new juce::DynamicObject();
+                    t->setProperty ("id", info->t3kTone);
+                    if (info->url.startsWith ("https://")) t->setProperty ("url", info->url);
+                    if (info->creator.isNotEmpty()) t->setProperty ("author", info->creator);
+                    if (info->license.isNotEmpty()) t->setProperty ("licence", T3k::licenseLabel (info->license));
+                    o->setProperty ("tone3000", juce::var (t));
+                }
+        for (auto& p : o->getProperties())
+            if (p.value.isObject() || p.value.isArray()) { auto inner = p.value; addToneSources (inner); }   // (shares the same object or array)
+    }
+
+    void removePluginState (juce::var& v)
+    {
+        if (auto* a = v.getArray()) { for (auto& x : *a) removePluginState (x); return; }
+        auto* o = v.getDynamicObject();
+        if (o == nullptr) return;
+        o->removeProperty ("state");
+        for (auto& p : o->getProperties())
+            if (p.value.isObject() || p.value.isArray()) { auto inner = p.value; removePluginState (inner); }   // (shares the same object or array)
+    }
+
+}
+
+juce::String riffForgeVersion()
+{
+    auto* app = juce::JUCEApplicationBase::getInstance();
+    return app != nullptr ? app->getApplicationVersion() : juce::String (ProjectInfo::versionString);
+}
+
+juce::var importMark (const juce::String& app, const juce::String& file)
+{
+    auto* o = new juce::DynamicObject();
+    o->setProperty ("app", app);
+    o->setProperty ("file", file);
+    o->setProperty ("importedAt", juce::Time::getCurrentTime().formatted ("%Y-%m-%d"));
+    o->setProperty ("appVersion", riffForgeVersion());
+    return juce::var (o);
+}
+
+juce::var projectJson (const Project& p, const juce::StringArray* only, bool withoutPluginState)
+{
+    auto v = projectToVar (p, only);
+    if (auto* o = v.getDynamicObject())
+    {
+        o->setProperty ("appVersion", riffForgeVersion());
+        juce::var credits (new juce::DynamicObject());
+        auto* c = credits.getDynamicObject();
+        if (auto k = drumKitCredit (p.drumKit); k.isObject()) c->setProperty ("drumKit", k);
+        if (auto b = bassCredit (p.bassInstrument); b.isObject()) c->setProperty ("bassInstrument", b);
+        if (c->getProperties().size() > 0) o->setProperty ("credits", credits);
+    }
+    addToneSources (v);
+    if (withoutPluginState) removePluginState (v);
+    return v;
+}
+
 // ---------------------------------------------------------------- save / load
 bool saveProjectFile (const Project& p, const juce::File& file, juce::String& error, const juce::StringArray* only)
 {
     juce::ZipFile::Builder zip;
-    const auto json = juce::JSON::toString (projectToVar (p, only));
+    const auto json = juce::JSON::toString (projectJson (p, only));
     zip.addEntry (new juce::MemoryInputStream (json.toRawUTF8(), json.getNumBytesAsUTF8(), true), 6, "project.json", juce::Time::getCurrentTime());
 
     juce::FlacAudioFormat flac;

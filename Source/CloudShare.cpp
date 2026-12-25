@@ -133,6 +133,9 @@ juce::String songJson (const Song& s, juce::int64 oggBytes, juce::int64 peaksByt
     f->setProperty ("peaks", peaksBytes);
     if (projectBytes > 0) f->setProperty ("project", projectBytes);
     o->setProperty ("files", juce::var (f));
+    if (projectBytes <= 0 && s.projectInfo.isObject())
+        if (const auto info = juce::JSON::toString (s.projectInfo, true); info.getNumBytesAsUTF8() < (size_t) maxProjectInfoBytes)
+            o->setProperty ("project_info", s.projectInfo);   // (too big: the site shows the song without its details)
     return juce::JSON::toString (juce::var (o), true);
 }
 

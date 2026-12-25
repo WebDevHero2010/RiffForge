@@ -311,6 +311,7 @@ void ShareCloudForge::share()
             files.project = projectTmp.getFile();
         }
         if (cancel->load()) { res.error = "Cancelled."; finish (res); return; }
+        if (! withProject) song.projectInfo = projectJson (*proj, nullptr, true);   // (2.4.5: the song's details, without the project)
         res = CloudShare::share (acc, song, files, [say] (const juce::String& s, double p) { say (s, 0.55 + 0.45 * p); });
         finish (res);
     });

@@ -27,6 +27,11 @@ Import combine (std::vector<Import> parts, const juce::String& songName)
     }
     out.project.name = songName;
     out.riffFile = true;
+    {   // (riffs from several RiffWorks files: name them all)
+        juce::StringArray files;
+        for (auto& part : parts) files.addArray (part.files);
+        out.project.importedFrom = importMark ("RiffWorks", files.joinIntoString (", "));
+    }
     std::set<juce::String> used;
     for (auto& part : parts)
     {
@@ -901,6 +906,7 @@ std::optional<Import> importSong (juce::InputStream& in, const juce::String& fil
     im.riffFile = riffFile;
     im.files.add (fileName);
     auto& p = im.project;
+    p.importedFrom = importMark ("RiffWorks", fileName);   // 2.4.5: kept with the song (CloudForge shows it as started in RiffWorks)
     auto log = [&] (const juce::String& s) { im.log.add (s); };
     auto note = [&] (const juce::String& s) { if (im.notes.addIfNotAlreadyThere (s)) log ("NOTE: " + s); };
     // 2.4.5: the grade's effects part: each effect that was on counts 1 when it came across exactly, 0.8

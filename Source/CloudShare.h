@@ -60,6 +60,9 @@ namespace CloudShare
     {
         juce::String title, description, genre, key;   // key: musical key, e.g. "E minor"
         double tempoBpm = 0, durationSec = 0;
+        // 2.4.5: when the project file isn't shared, its project.json (no audio, no plugin settings) so the site can
+        // still show the song's details: kit, blocks, layers, FX... Sent as "project_info", only under maxProjectInfoBytes.
+        juce::var projectInfo;
     };
     struct Files { juce::File ogg, peaks, project; };   // project: optional (an empty File leaves it out)
 
@@ -72,4 +75,5 @@ namespace CloudShare
 
     // Size caps the site enforces (bytes)
     constexpr juce::int64 maxOggBytes = 15 * 1024 * 1024, maxProjectBytes = 25 * 1024 * 1024, maxPeaksBytes = 256 * 1024;
+    constexpr juce::int64 maxProjectInfoBytes = 4 * 1024 * 1024 - 64 * 1024;   // (the site takes under 4 MB)
 }
