@@ -393,18 +393,26 @@ MainComponent::MainComponent (AudioEngine& e, juce::ApplicationProperties& props
             .withTitle ("Your audio device is running at the wrong speed")
             .withMessage ("Your audio device says it runs at " + said + " Hz, but it's really running at about " + real + " Hz.\n\n"
                           "Anything you record like this will sound out of tune (higher or lower) when it's played anywhere else.\n\n"
+                          "RiffForge already restarted the device once, and it's still wrong. Press Restart audio device to try again: "
+                          "some drivers start at the wrong speed now and then.\n\n"
                           #if JUCE_WINDOWS
-                          "To fix it: open Windows Sound settings, choose the device (output and input), and set its Format to "
-                          + said + " Hz. Then restart RiffForge.\n"
+                          "If it keeps happening: open Windows Sound settings, choose the device (output and input), and set its Format to "
+                          + said + " Hz. If it already says " + said + " Hz, another app is probably using the device too (Discord, Zoom, a browser): "
+                          "close it, or set its audio devices (or Windows' default device) to another device, then restart RiffForge.\n"
                          #elif JUCE_MAC
-                          "To fix it: open Audio MIDI Setup, choose the device, and set its Format to " + said + " Hz. Then restart RiffForge.\n"
+                          "If it keeps happening: open Audio MIDI Setup, choose the device, and set its Format to " + said + " Hz. Then restart RiffForge.\n"
                          #else
-                          "To fix it: set the device to " + said + " Hz in your system's sound settings, then restart RiffForge.\n"
+                          "If it keeps happening: set the device to " + said + " Hz in your system's sound settings, then restart RiffForge.\n"
                          #endif
                           "Or pick " + real + " Hz in RiffForge's Settings.")
-            .withButton ("Open Settings").withButton ("I understand")
+            .withButton ("Restart audio device").withButton ("Open Settings").withButton ("I understand")
             .withAssociatedComponent (this),
-            [sp = juce::Component::SafePointer<MainComponent> (this)] (int r) { if (sp && r == 1) sp->showTab ("SETTINGS"); });
+            [sp = juce::Component::SafePointer<MainComponent> (this), via = AudioEngine::nearestStandardRate (measured)] (int r)
+            {   // (buttons: 1, 2, then 0 for the last)
+                if (! sp) return;
+                if (r == 1) { Diagnostics::log ("Audio device clock: restarting the device (asked from the warning)"); sp->engine.restartDevice (via); }
+                else if (r == 2) sp->showTab ("SETTINGS");
+            });
     };
     engine.onPluginsChanged = [this] { refresh (R_PLUGINS); };
     engine.onTakeRecorded = [this] (juce::String riffId, int track, juce::String id, juce::String old)
