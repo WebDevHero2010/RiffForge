@@ -537,6 +537,7 @@ void prepareForSharing (Project& p)
     for (auto& r : p.riffs) r.forEachPluginList ([&clean] (std::vector<PluginSlotState>& list) { for (auto& s : list) clean (s); });
     p.referenceFile.clear();
     p.importedFrom = importMarkForSharing (p.importedFrom);
+    p.sharedId.clear();   // (the song it came from is sent as remix_of; a shared project gets an id of its own)
 }
 
 static juce::var projectToVar (const Project& p, const juce::StringArray* only)
@@ -694,6 +695,7 @@ static juce::var projectToVar (const Project& p, const juce::StringArray* only)
         song.add (bo);
     }
     o->setProperty ("song", song);
+    if (p.sharedId.isNotEmpty()) o->setProperty ("cloudForgeId", p.sharedId);
     if (p.importedFrom.isObject()) o->setProperty ("importedFrom", cleanImportMark (p.importedFrom));
     if (! p.versions.empty() || p.versionName != "Main")
     {   // 2.4.5: the other arrangements (older versions just play `song`)
@@ -880,6 +882,8 @@ static void projectFromVar (Project& p, const juce::var& v)
     if (auto* a = v["song"].getArray())
         for (auto& bv : *a) p.song.push_back ({ bv.getProperty ("riffId", "").toString(), juce::jmax (1, (int) bv.getProperty ("repeats", 1)) });
     p.versionName = v.getProperty ("versionName", "Main").toString();
+    p.sharedId = v["cloudForgeId"].toString();
+    if (p.sharedId.length() != 36 || ! p.sharedId.containsOnly ("0123456789abcdef-")) p.sharedId.clear();
     p.importedFrom = v["importedFrom"].isObject() ? cleanImportMark (v["importedFrom"]) : juce::var();
     p.versions.clear();
     if (auto* a = v["versions"].getArray())

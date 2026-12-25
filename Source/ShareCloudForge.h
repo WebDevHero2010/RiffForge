@@ -5,6 +5,7 @@
 #pragma once
 #include <JuceHeader.h>
 #include "CloudShare.h"
+#include "RemixPicker.h"
 
 struct AppState;
 class AudioEngine;
@@ -23,6 +24,7 @@ public:
     void resized() override;
 
     std::function<void()> onClose;
+    void showRemixForTesting (bool picking);   // (screenshots)
     void shareRiffForTesting() { what.setSelectedId (2, juce::sendNotificationSync); }   // (screenshots)
 
 private:
@@ -58,6 +60,16 @@ private:
     juce::TextButton topicsBtn;
     juce::StringArray topics;
     void pickTopics();
+    // 2.4.5: the song on CloudForge this one is a remix of; remembered per song, and filled in when the song was made
+    // from a project downloaded from there
+    juce::ToggleButton remixBox { "This is a remix of a song on CloudForge" };
+    juce::Label remixLbl;
+    juce::TextButton remixBtn;
+    CloudShare::RemixSource original;
+    std::unique_ptr<RemixPicker> picker;
+    void findOriginal();
+    void openPicker();
+    void showRemix();
     void showPicks();
     juce::String pickKey (const char* what) const;   // (the settings key: per song)
     juce::String riffId, riffName;
