@@ -15,11 +15,6 @@ juce::String siteUrl()
     return over.startsWith ("https://") ? over.trimCharactersAtEnd ("/") : juce::String ("https://thecloudforge.io");
 }
 
-bool enabled()
-{
-    return juce::SystemStats::getEnvironmentVariable ("RIFFFORGE_CLOUDFORGE", {}).trim() == "1";
-}
-
 void trimSilentEnd (juce::AudioBuffer<float>& b, double sr)
 {   // (a little room after the last echo; none after the music when nothing rings on)
     const int n = b.getNumSamples(), musicEnds = juce::jmax (0, n - (int) (2.0 * sr));

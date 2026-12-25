@@ -3953,7 +3953,7 @@ void MainComponent::cmdExport()
     if (st.project.song.empty()) aw->getComboBoxComponent ("what")->setSelectedItemIndex (1);
     aw->addCustomComponent (stems);
     aw->addButton ("Export...", 1, juce::KeyPress (juce::KeyPress::returnKey));
-    if (CloudShare::enabled()) ShareCloudForge::addShareKey (*aw, 2);   // (hidden until a later release)
+    ShareCloudForge::addShareKey (*aw, 2);   // (for everyone from final 2.4.5; the test switch is gone)
     aw->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
     aw->enterModalState (true, juce::ModalCallbackFunction::create ([this, aw, stems] (int result)
     {
@@ -4117,7 +4117,7 @@ struct ExportJob : juce::ThreadWithProgressWindow
 };
 }
 
-// 2.4.5: Share to CloudForge (only with RIFFFORGE_CLOUDFORGE=1 for now)
+// 2.4.5: Share to CloudForge
 void MainComponent::showShareCloudForge()
 {
     if (shareWindow != nullptr) { shareWindow->toFront (true); return; }

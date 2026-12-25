@@ -164,6 +164,7 @@
       <a href="#tone">Tone</a>
       <a href="#fx">FX</a>
       <a href="#songs">Songs</a>
+      <a href="#cloudforge">CloudForge</a>
       <a href="#riffworks">RiffWorks</a>
       <a href="#themes">Look</a>
       <a href="#settings">Settings</a>
@@ -184,6 +185,7 @@
     <a class="btn primary" href="https://github.com/WebDevHero2010/RiffForge/releases/latest">&#11015; Download the latest version</a>
     <a class="btn" href="#start">Get started</a>
     <a class="btn" href="https://discord.gg/MGCbetZPn8">Join the Discord</a>
+    <a class="btn" href="https://thecloudforge.io">Share on CloudForge</a>
   </div>
   <p class="meta">Windows &middot; macOS &middot; Linux &nbsp;|&nbsp; Free and open source (AGPL-3.0) &nbsp;|&nbsp; <a href="https://github.com/WebDevHero2010/RiffForge">Source on GitHub</a></p>
 </div>
@@ -207,6 +209,7 @@
     <div class="card"><h3><span class="ic">&#9889;</span>Amp Rack</h3><p>NAM and NAM2 amp captures, cab IRs, four classic amps, pedals, a Metal noise gate and effects. Browse and download tones from TONE3000 without leaving the app.</p></div>
     <div class="card"><h3><span class="ic">&#9881;</span>Mix like RiffWorks</h3><p>Seven effects on every lane, the same seven on the whole riff with RIFF FX, and MASTER FX across the song. Every lane can have plugins of its own. Faders show dB, and the pan knob reads PAN C, PAN L or PAN R.</p></div>
     <div class="card"><h3><span class="ic">&#9776;</span>Song timeline</h3><p>Drag riffs onto the timeline, set repeats, and export to WAV, FLAC, MP3, Opus, OGG or AAC, with full-length stems by layer name if you want them.</p></div>
+    <div class="card"><h3><span class="ic">&#9729;</span>Share on CloudForge</h3><p>New in 2.4.5: put a song or a riff on <a href="https://thecloudforge.io">CloudForge</a>, RiffForge&rsquo;s free website, straight from MIX DOWN. Share the project too and others can remix it, with credit.</p></div>
     <div class="card"><h3><span class="ic">&#10024;</span>Make it yours</h3><p>Eighteen themes (nine animated), glass and frosted panels, corner styles, a bigger or smaller riff bank, Stage scene glow, VST3 and AU plugins, a built-in tuner, and foot switch control.</p></div>
   </div>
 </section>
@@ -530,6 +533,48 @@
     <div class="media">
       <figure><img src="screenshots/start-window.png" alt="The start window" style="max-width:460px" width="620" height="536" decoding="async" loading="lazy"><figcaption>Every launch opens the start window: a new project, Open, Import from RiffWorks, or your 10 most recent songs.</figcaption></figure>
       <figure><img src="screenshots/recents-window.png" alt="The Recent Projects window" style="max-width:460px" width="620" height="380" decoding="async" loading="lazy"><figcaption><strong>RECENTS</strong> opens your recent songs any time. Click one (or use the arrow keys and Enter) to open it, the folder button to show it in its folder, &times; or Delete to take it off the list, and <strong>CLEAR MISSING</strong> to remove songs that were moved or deleted.</figcaption></figure>
+    </div>
+  </div>
+</section>
+
+<section id="cloudforge">
+  <p class="eyebrow">Share your music</p>
+  <h2>CloudForge: your songs and riffs online</h2>
+  <p class="intro">New in 2.4.5. <a href="https://thecloudforge.io">CloudForge</a> is RiffForge&rsquo;s own free, open-source website for songs and riffs made in RiffForge. Share from <strong>MIX DOWN</strong>, and a minute later anyone can listen, like, comment, follow you and, if you let them, remix it.</p>
+  <div class="split">
+    <div>
+      <h4>1. Make an account and connect RiffForge (once)</h4>
+      <ul>
+        <li>Sign up at <a href="https://thecloudforge.io">thecloudforge.io</a>. Accounts are free and for ages 16 and up, and every account uses <strong>two-factor sign-in</strong> (an authenticator app).</li>
+        <li>In RiffForge, open <strong>MIX DOWN</strong> and click <strong>Share to CloudForge&hellip;</strong> (the key with the CloudForge cloud), then <strong>CONNECT TO CLOUDFORGE&hellip;</strong>. Your browser opens CloudForge&rsquo;s Connect page. Check that the code matches the one RiffForge shows, then press <strong>Connect</strong>.</li>
+        <li>Your password never goes into RiffForge. The app gets its own key instead, kept in your system&rsquo;s password store (Windows Credential Manager, the macOS Keychain, or the Linux secret service when it&rsquo;s installed; otherwise RiffForge&rsquo;s own settings). On a Mac, macOS may ask once after an update to let RiffForge read it. The key renews itself, and one left unused for 90 days stops working.</li>
+        <li>The site lists the computers you&rsquo;ve connected by name, up to 5 (<strong>Settings &gt; Connected apps</strong>, where you can rename or remove them). <strong>DISCONNECT</strong> in the Share window removes this computer from the list too.</li>
+      </ul>
+      <h4>2. Fill in the details</h4>
+      <ul>
+        <li><strong>Share:</strong> <em>The whole song</em>, or <em>Just this riff</em> (the selected riff played once, up to 60 seconds), which goes in CloudForge&rsquo;s <strong>Riffs</strong>.</li>
+        <li><strong>Title</strong> and <strong>Genre</strong> are required (not sure of the genre? pick Other). <strong>Tunings</strong> and <strong>Guitars</strong> are optional: click one, pick from the menu, and click again to add another. <strong>About this song</strong> is optional too.</li>
+        <li><strong>This is a remix of a song on CloudForge:</strong> tick it and <strong>PICK THE ORIGINAL&hellip;</strong> to search for the song by name or artist, paste its link, or pick from your favorites. If you started from a project you downloaded from CloudForge, the original is filled in for you. Both songs link to each other, and the original keeps its credit even if it&rsquo;s deleted later.</li>
+        <li><strong>Explicit:</strong> tick it for strong language or a sensitive topic, and say what it&rsquo;s about. The site shows an EXPLICIT badge and asks people before it plays.</li>
+        <li><strong>Allow remixing</strong> (off by default) adds the RiffForge project, up to 25 MB, for anyone to download and remix. Without it, only the mix and a small file with the song&rsquo;s details go up (tempo, riffs, layers, effects, drum kit, bass, gear and credits), never your takes or the settings inside your plugins.</li>
+      </ul>
+      <h4>3. Share</h4>
+      <p>Click <strong>SHARE</strong>. A box sums up exactly what will be uploaded; click <strong>I agree, share it</strong> (or <strong>Read the rules</strong> first). RiffForge then renders the song, turns it to -14 LUFS like streaming sites, saves it as OGG (160 kbps) with its waveform, and uploads it. When it&rsquo;s up, the song&rsquo;s page opens in your browser (<strong>OPEN THE PAGE AGAIN</strong> reopens it). <strong>Cancel</strong> works at any point, and nothing is published until every file has arrived.</p>
+      <h4>Uploads you can trust</h4>
+      <ul>
+        <li>Every file is checked when it arrives: its exact size, its type, and a fingerprint (SHA-256) of its contents. A file that didn&rsquo;t arrive intact is refused.</li>
+        <li>If the connection drops, RiffForge sends that file again, up to 3 more times, and the status line says so (&ldquo;trying again, 2 of 4&rdquo;).</li>
+        <li>A share that fails or is cancelled is taken off the site again straight away, so it doesn&rsquo;t use your storage.</li>
+        <li>Every song shared from RiffForge is announced to you in the bell on the site, and by email (at most one an hour, and you can switch the email off), so you&rsquo;d know if it wasn&rsquo;t you.</li>
+      </ul>
+      <h4>On the site</h4>
+      <p>Your song&rsquo;s page has <strong>Edit this song</strong> (title, genre, tunings and guitars, explicit, vocals, and <strong>lyrics</strong>, which can follow along as it plays if you paste timed LRC lines) and <strong>Delete</strong>. People can open <strong>Song details</strong> to see how it was made. Songs that started in RiffWorks get a <strong>RE-FORGED!!!!</strong> badge. You can also follow artists, earn achievements, enter songwriting <strong>contests</strong>, and switch remixing off for all your songs in Settings. Each artist has 500 MB of storage, and a song&rsquo;s mix can be up to about 12 minutes.</p>
+    </div>
+    <div class="media">
+      <figure><img src="screenshots/share-cloudforge.png" alt="The Share to CloudForge window" style="max-width:460px" width="580" height="706" decoding="async" loading="lazy"><figcaption><strong>MIX DOWN &gt; Share to CloudForge&hellip;</strong>: connect once, then fill in the title, genre, tunings and guitars, and share.</figcaption></figure>
+      <figure><img src="screenshots/share-riff.png" alt="Sharing one riff as a remix" style="max-width:460px" width="580" height="706" decoding="async" loading="lazy"><figcaption>Share just one riff (up to 60 seconds), here as a remix of another artist&rsquo;s song.</figcaption></figure>
+      <figure><img src="screenshots/share-remix.png" alt="Picking the original song for a remix" style="max-width:460px" width="580" height="706" decoding="async" loading="lazy"><figcaption><strong>PICK THE ORIGINAL&hellip;</strong> lists only songs whose artist allows remixing.</figcaption></figure>
+      <figure><img src="screenshots/share-agree.png" alt="The box shown before every upload" style="max-width:460px" width="605" height="376" decoding="async" loading="lazy"><figcaption>Before every upload, a box says exactly what goes up and who can see it.</figcaption></figure>
     </div>
   </div>
 </section>

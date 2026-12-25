@@ -21,9 +21,6 @@
 namespace CloudShare
 {
     juce::String siteUrl();   // https://thecloudforge.io (RIFFFORGE_CLOUDFORGE_URL overrides it, for testing)
-    // Not in releases yet (Marcus, 2026-12-23): Share to CloudForge only shows when RiffForge is started with
-    // RIFFFORGE_CLOUDFORGE=1 in its environment, so it can be tested against the live site first.
-    bool enabled();
     // 2.4.5: CloudForge's genres, in its order (the site's src/genres.ts and GET /api/genres): the Share window offers
     // only these, so songs sort cleanly. Matched without regard to case (e.g. a genre saved by an older version).
     const juce::StringArray& genres();

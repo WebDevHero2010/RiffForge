@@ -104,6 +104,8 @@ Click **RECENTS** (between NEW and OPEN) any time for the **Recent Projects** wi
 ## Community
 Come hang out on the **[RiffForge Discord](https://discord.gg/MGCbetZPn8)**. Share your riffs and songs, get help with setup, report bugs and suggest features. You can also get there from inside the app: the **?** key at the end of the file keys, or **DISCORD** on the **APP & HELP** card in SETTINGS. To send a bug report or an idea straight to the team without an account, use **Send feedback...** in the same **?** menu (2.4.5).
 
+Share your finished songs and riffs on **[CloudForge](https://thecloudforge.io)**, RiffForge's own free website (2.4.5): see [Share to CloudForge](#share-to-cloudforge).
+
 ## System requirements
 | | Windows | macOS | Linux |
 |---|---|---|---|
@@ -142,6 +144,7 @@ RiffForge has to be able to write to the folder it's installed in. On macOS, kee
 - **Virtual Bassist:** a bass player who listens to your riff and plays along. It hears the riff's notes and chords (single notes, power chords and open chords, clean or distorted) and writes a bass line in a style: **Follow the riff**, **Root eighths**, **Lock to the kick**, **Long notes** or **Groove**. It has its own lane under the drums, a note roll you can edit, and MIDI export. It plays a real sampled bass: Growlybass Lite is built in, and two bigger basses are free downloads, including a 5-string for drop-tuned metal (see [Virtual Bassist](#virtual-bassist)).
 - **Low latency:** ASIO (built into the Windows download), WASAPI exclusive mode, CoreAudio and ALSA. Takes are automatically shifted to make up for driver, amp and plugin latency.
 - **Export:** WAV (16 or 24-bit, or 32-bit float), FLAC, MP3, Opus, OGG Vorbis and AAC/M4A (AAC on Windows and macOS), for full songs or single riffs. WAV and FLAC keep the sample rate the song was recorded at. **Stems** are one full-length file per layer name, lined up with the song (see [Stems](#stems)), and can include the **dry** clean guitar for re-amping elsewhere. **Loudness** (2.4.5) normalises the mix to -14 LUFS (Spotify, YouTube, CloudForge), -16 (Apple Music), -11 (loud) or -23 (broadcast), or leaves it as mixed; peaks stay under -1 dB, stems stay as mixed, and the export tells you the mix's loudness. Exports end a quarter second after the last sound (echo and reverb tails included), not with seconds of silence.
+- **Share to CloudForge** (2.4.5): put a song or a riff on [CloudForge](https://thecloudforge.io) straight from MIX DOWN, optionally with the project so others can remix it (see [Share to CloudForge](#share-to-cloudforge)).
 - **Crash recovery:** while a song has unsaved changes, RiffForge keeps a copy every minute and right after each take. If it doesn't close properly, it offers to bring the work back the next time it starts.
 - **Sharing:** export a single riff file for a bandmate to add a part to, then import it back.
 - **Coming from RiffWorks:** open your old RiffWorks songs (`.rws`) and they become RiffForge songs: riffs, layers, mix and song timeline, with the drums worked out for the Virtual Drummer. See [Coming from RiffWorks](#coming-from-riffworks).
@@ -290,6 +293,15 @@ The two arrows at the bottom right (or **Ctrl/Cmd+Z** and **Shift+Ctrl/Cmd+Z**) 
 *Drums as MIDI too* adds the drums as a MIDI file. You can also export it on its own: **VIRTUAL DRUMMER > SESSION > Export the song's drums as MIDI...**. It holds the whole arrangement, repeats included, as the Virtual Drummer plays it (swing, intensity, accents and ghost notes, fills, the crash where a new riff starts), with each riff's tempo and time signature and a marker at each riff. General MIDI notes work with BFD, Superior Drummer, EZdrummer, Addictive Drums and most others; or choose your drum plugin's notes (as set under **NOTES...**). For an imported RiffWorks song, that's its transcribed InstantDrummer performance, ready for your own drum sounds.
 
 WAV and FLAC keep the sample rate the song was recorded at, and **WAV 32-bit float** keeps every sample exactly as it was mixed.
+
+### Share to CloudForge
+New in 2.4.5. **[CloudForge](https://thecloudforge.io)** is RiffForge's free, open-source website for songs and riffs made in RiffForge.
+
+1. **Connect once.** Make an account at thecloudforge.io (free, 16+, two-factor sign-in required). In RiffForge, **MIX DOWN** > **Share to CloudForge...** > **CONNECT TO CLOUDFORGE...** opens the site's Connect page; check the code and press Connect. Your password never goes into the app: it gets its own key, kept in the system password store (Windows Credential Manager, macOS Keychain, Linux secret service when installed), renewed automatically and expired after 90 days unused. Up to 5 computers, listed by name in the site's **Settings > Connected apps**; **DISCONNECT** removes this one.
+2. **Fill in the details.** The whole song, or just the selected riff (played once, up to 60 s, in CloudForge Riffs). Title and genre are required; tunings, guitars and a description are optional. Tick **This is a remix** and pick the original (search, paste its link or pick from favorites; filled in automatically for projects downloaded from CloudForge). **Explicit** adds a badge and says what it's about. **Allow remixing** (off by default) adds the RiffForge project (up to 25 MB) for anyone to download; without it, only the mix and a small details file go up (tempo, riffs, layers, effects, kit, bass, gear, credits), never takes or plugin settings.
+3. **Share.** After the agreement box, RiffForge renders the mix at -14 LUFS as OGG (160 kbps) with its waveform and uploads it; the song's page opens when it's up. Nothing is public until every file has arrived, and Cancel works at any point.
+
+Uploads are checked file by file (exact size, file type and a SHA-256 fingerprint). A file that fails is sent again up to 3 more times; a failed or cancelled share is removed from the site at once so it doesn't use your 500 MB; and every share from RiffForge is announced in the site's bell and by email (at most hourly, can be switched off). Edit, add lyrics (timed LRC lines follow along) or delete a song from its page.
 
 ### Re-amping
 Every take you record keeps your **dry guitar**: the signal as it came in, before the AMP RACK and PLUGINS. So a take's tone isn't final; you can change it any time, like re-amping in a studio.

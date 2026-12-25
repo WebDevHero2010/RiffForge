@@ -511,7 +511,7 @@ public:
                 save (*window->main, "layer_editor_fx.png");
                 window->main->editLanesForTesting().toggleDrawer (LayerDrawer::Kind::fx, 0);
                 window->main->layerEditorForTesting (-1, 0, 0, 0, false);
-                // 2.4.5: the Share to CloudForge window (hidden in releases for now)
+                // 2.4.5: the Share to CloudForge window
                 auto share = window->main->shareCloudForgeForTesting();
                 save (*share, "share_cloudforge.png");
                 {   // ...and the box agreed to before every upload
