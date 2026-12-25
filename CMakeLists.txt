@@ -125,6 +125,7 @@ target_sources(RiffForge PRIVATE
     Source/MidiLearn.cpp
     Source/LayerEdit.cpp
     Source/CloudShare.cpp
+    Source/SecretStore.cpp
     Source/ShareCloudForge.cpp
     Source/Feedback.cpp
     Source/SendFeedback.cpp
@@ -196,7 +197,7 @@ riffforge_add_codecs(RiffForge)
 # Microphone permission: native request on macOS, no-op elsewhere.
 if(APPLE)
     target_sources(RiffForge PRIVATE Source/MicAccess.mm)
-    target_link_libraries(RiffForge PRIVATE "-framework AVFoundation")
+    target_link_libraries(RiffForge PRIVATE "-framework AVFoundation" "-framework Security")
     # Sign the whole .app (JUCE only ad-hoc signs the executable). macOS ties the microphone
     # permission to the bundle's signature; an unsigned bundle makes it ask again and again.
     add_custom_command(TARGET RiffForge POST_BUILD
@@ -303,8 +304,11 @@ option(RIFFFORGE_TESTS "Build the headless engine test program" OFF)
 if(RIFFFORGE_TESTS)
     juce_add_console_app(RiffForgeTests PRODUCT_NAME "RiffForgeTests")
     juce_generate_juce_header(RiffForgeTests)
-    target_sources(RiffForgeTests PRIVATE Tests/Tests.cpp Source/Project.cpp Source/Drums.cpp Source/AmpRack.cpp Source/Pedals.cpp Source/Engine.cpp Source/Updater.cpp Source/Ambient.cpp Source/AmbientSky.cpp Source/PluginScanner.cpp Source/SampleKit.cpp Source/SfzKit.cpp Source/KitLibrary.cpp Source/NamAmp.cpp Source/ToneLibrary.cpp Source/Tone3000.cpp Source/Http.cpp Source/DrumPatterns.cpp Source/DrumRoom.cpp Source/RackEffects.cpp Source/AiDrummer.cpp Source/VirtualBassist.cpp Source/Bass.cpp Source/Diagnostics.cpp Source/Comp.cpp Source/MidiLearn.cpp Source/LayerEdit.cpp Source/CloudShare.cpp Source/Feedback.cpp Source/TakeStretch.cpp Source/FootSwitch.cpp Source/RiffWorks.cpp Source/DrumTranscriber.cpp Source/RecentList.cpp Source/CompEditor.cpp Source/History.cpp Source/Recovery.cpp Source/SongMidi.cpp Source/DrumsFromAudio.cpp Source/AudioImport.cpp Source/FxStrip.cpp Source/AutoParts.cpp Source/ImportSummary.cpp Source/GroovePacks.cpp)
+    target_sources(RiffForgeTests PRIVATE Tests/Tests.cpp Source/Project.cpp Source/Drums.cpp Source/AmpRack.cpp Source/Pedals.cpp Source/Engine.cpp Source/Updater.cpp Source/Ambient.cpp Source/AmbientSky.cpp Source/PluginScanner.cpp Source/SampleKit.cpp Source/SfzKit.cpp Source/KitLibrary.cpp Source/NamAmp.cpp Source/ToneLibrary.cpp Source/Tone3000.cpp Source/Http.cpp Source/DrumPatterns.cpp Source/DrumRoom.cpp Source/RackEffects.cpp Source/AiDrummer.cpp Source/VirtualBassist.cpp Source/Bass.cpp Source/Diagnostics.cpp Source/Comp.cpp Source/MidiLearn.cpp Source/LayerEdit.cpp Source/CloudShare.cpp Source/SecretStore.cpp Source/Feedback.cpp Source/TakeStretch.cpp Source/FootSwitch.cpp Source/RiffWorks.cpp Source/DrumTranscriber.cpp Source/RecentList.cpp Source/CompEditor.cpp Source/History.cpp Source/Recovery.cpp Source/SongMidi.cpp Source/DrumsFromAudio.cpp Source/AudioImport.cpp Source/FxStrip.cpp Source/AutoParts.cpp Source/ImportSummary.cpp Source/GroovePacks.cpp)
     riffforge_add_codecs(RiffForgeTests)
+    if(APPLE)
+        target_link_libraries(RiffForgeTests PRIVATE "-framework Security")
+    endif()
     target_sources(RiffForgeTests PRIVATE Source/LayerIcons.cpp)
     target_include_directories(RiffForgeTests PRIVATE Source)
     target_sources(RiffForgeTests PRIVATE Source/VstFormat.cpp)

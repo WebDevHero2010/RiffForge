@@ -25,7 +25,7 @@ namespace Http
 
     // 2.4.5: sends a file as the body (CloudForge uploads, with PUT). Content-Length is set from the file.
     Response sendFile (const juce::String& method, const juce::String& url, const juce::StringArray& headers,
-                       const juce::File& body, int timeoutSec = 600);
+                       const juce::File& body, int timeoutSec = 600, const std::function<bool()>& stop = {});   // stop: asked while it sends; true gives up
 
     juce::String formEncode (const juce::StringPairArray&);
     juce::String withQuery (const juce::String& url, const juce::StringPairArray&);

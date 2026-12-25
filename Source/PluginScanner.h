@@ -43,6 +43,10 @@ namespace PluginScan
     // for the menu and for getIndexChosenByMenu alike.
     juce::Array<juce::PluginDescription> forMenus (const juce::Array<juce::PluginDescription>&, Is32Bit is32Bit = {});
 
+    // 2.4.5: the plugin a song asks for, as this computer's own plugin list has it (the same plugin can be in another
+    // folder on another computer). False if it isn't in the list: songs only load plugins that were scanned here.
+    bool findInList (const juce::KnownPluginList& list, juce::PluginDescription& wanted);
+
     // Test hook: a format name that makes the scanner process crash, to check recovery.
     inline const char* crashForTesting = "__riffforge_crash__";
 }

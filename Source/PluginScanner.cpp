@@ -195,6 +195,28 @@ namespace
     };
 }
 
+bool findInList (const juce::KnownPluginList& list, juce::PluginDescription& wanted)
+{
+    const auto fileName = [] (const juce::PluginDescription& d)
+    { return d.fileOrIdentifier.replaceCharacter ('\\', '/').fromLastOccurrenceOf ("/", false, false); };
+    const juce::PluginDescription* best = nullptr;
+    int bestScore = -1;
+    const auto types = list.getTypes();
+    for (auto& d : types)
+    {
+        if (d.pluginFormatName != wanted.pluginFormatName) continue;
+        const bool sameId = (d.uniqueId != 0 && d.uniqueId == wanted.uniqueId) || (d.deprecatedUid != 0 && d.deprecatedUid == wanted.deprecatedUid);
+        const bool noId = wanted.uniqueId == 0 && wanted.deprecatedUid == 0;
+        if (! sameId && ! (noId && d.name == wanted.name && d.manufacturerName == wanted.manufacturerName)) continue;
+        // (a plugin can be installed twice, say in 32 and 64 bits: the one the song was made with first)
+        const int score = (d.fileOrIdentifier == wanted.fileOrIdentifier ? 4 : 0) + (fileName (d).equalsIgnoreCase (fileName (wanted)) ? 2 : 0) + (d.name == wanted.name ? 1 : 0);
+        if (score > bestScore) { best = &d; bestScore = score; }
+    }
+    if (best == nullptr) return false;
+    wanted = *best;
+    return true;
+}
+
 std::unique_ptr<juce::KnownPluginList::CustomScanner> makeOutOfProcessScanner (const juce::File& executable)
 {
     return std::make_unique<OutOfProcess> (executable);

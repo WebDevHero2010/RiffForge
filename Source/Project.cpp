@@ -490,6 +490,24 @@ juce::var importMarkForSharing (const juce::var& v)
     return c;
 }
 
+void prepareForSharing (Project& p)
+{
+    auto clean = [] (PluginSlotState& s)
+    {
+        auto xml = juce::parseXML (s.descriptionXml);
+        if (xml == nullptr) { s.descriptionXml.clear(); return; }
+        // (only VST2 and VST3 plugins are files; the other formats' ids, such as AudioUnit:..., stay)
+        if (xml->getStringAttribute ("format").startsWith ("VST"))
+            xml->setAttribute ("file", xml->getStringAttribute ("file").replaceCharacter ('\\', '/').fromLastOccurrenceOf ("/", false, false));
+        s.descriptionXml = xml->toString (juce::XmlElement::TextFormat().singleLine());
+    };
+    for (auto& s : p.plugins) clean (s);
+    if (p.drumPlugin.descriptionXml.isNotEmpty()) clean (p.drumPlugin);
+    for (auto& r : p.riffs) r.forEachPluginList ([&clean] (std::vector<PluginSlotState>& list) { for (auto& s : list) clean (s); });
+    p.referenceFile.clear();
+    p.importedFrom = importMarkForSharing (p.importedFrom);
+}
+
 static juce::var projectToVar (const Project& p, const juce::StringArray* only)
 {
     auto* o = new juce::DynamicObject();

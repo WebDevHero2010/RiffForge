@@ -28,6 +28,7 @@ public:
 private:
     void timerCallback() override;
     void refreshAccount();
+    void renewKey();   // (when it's due: see CloudShare::renewKey)
     void connect();
     void disconnect();
     void share();    // checks, then the box saying what's uploaded (agreed to every time), then upload()
@@ -57,7 +58,7 @@ private:
     juce::String riffId, riffName;
     juce::TextEditor title, desc;
     juce::ComboBox genre;   // 2.4.5: CloudForge's genres only (CloudShare::genres)
-    juce::ToggleButton includeProject { "Include the RiffForge project, so others can download it and remix (25 MB at most)" };
+    juce::ToggleButton includeProject { "Allow remixing: adds the RiffForge project, for anyone to download (25 MB at most)" };
     double progress = 0;
     juce::ProgressBar bar { progress };
 

@@ -40,7 +40,7 @@ static juce::String quoted (const juce::String& s)
 }
 
 static Response run (const juce::String& method, const juce::String& url, const juce::StringArray& headers,
-                     const juce::String& body, const juce::File& bodyFile, int timeoutSec, juce::int64 maxBytes)
+                     const juce::String& body, const juce::File& bodyFile, int timeoutSec, juce::int64 maxBytes, const std::function<bool()>& stop)
 {
     Response r;
     const auto curl = findCurl();
@@ -66,6 +66,12 @@ static Response run (const juce::String& method, const juce::String& url, const 
                                    "--max-time", juce::String (timeoutSec), "-K", cfg.getFile().getFullPathName(),
                                    "-w", "%{http_code}" };
     if (! p.start (args, juce::ChildProcess::wantStdOut | juce::ChildProcess::wantStdErr)) { r.error = "Couldn't start curl."; return r; }
+    if (stop)   // (curl says nothing until it's done, so it can't be waiting for its few words to be read)
+        while (p.isRunning())
+        {
+            if (stop()) { p.kill(); r.error = "Cancelled."; return r; }
+            juce::Thread::sleep (50);
+        }
     const auto said = p.readAllProcessOutput();
     p.waitForProcessToFinish ((timeoutSec + 10) * 1000);
     r.status = said.trim().getLastCharacters (3).getIntValue();
@@ -75,7 +81,7 @@ static Response run (const juce::String& method, const juce::String& url, const 
 }
 #else
 static Response run (const juce::String& method, const juce::String& url, const juce::StringArray& headers,
-                     const juce::String& body, const juce::File& bodyFile, int timeoutSec, juce::int64 maxBytes)
+                     const juce::String& body, const juce::File& bodyFile, int timeoutSec, juce::int64 maxBytes, const std::function<bool()>& stop)
 {
     Response r;
     juce::URL u (url);
@@ -93,7 +99,9 @@ static Response run (const juce::String& method, const juce::String& url, const 
                     .withNumRedirectsToFollow (8)
                     .withHttpRequestCmd (method)
                     .withStatusCode (&r.status);
+    if (stop) opts = opts.withProgressCallback ([&stop] (int, int) { return ! stop(); });
     auto in = u.createInputStream (opts);
+    if (stop && stop()) { r.status = 0; r.error = "Cancelled."; return r; }
     if (in == nullptr)
     {
         if (r.status == 0) r.error = "Couldn't reach " + u.getDomain() + ". Are you online?";
@@ -108,12 +116,12 @@ static Response run (const juce::String& method, const juce::String& url, const 
 Response send (const juce::String& method, const juce::String& url, const juce::StringArray& headers,
                const juce::String& body, int timeoutSec, juce::int64 maxBytes)
 {
-    return run (method, url, headers, body, {}, timeoutSec, maxBytes);
+    return run (method, url, headers, body, {}, timeoutSec, maxBytes, {});
 }
 
 Response sendFile (const juce::String& method, const juce::String& url, const juce::StringArray& headers,
-                   const juce::File& body, int timeoutSec)
+                   const juce::File& body, int timeoutSec, const std::function<bool()>& stop)
 {
-    return run (method, url, headers, {}, body, timeoutSec, 1024 * 1024);
+    return run (method, url, headers, {}, body, timeoutSec, 1024 * 1024, stop);
 }
 }
