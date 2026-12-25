@@ -10,6 +10,7 @@
 #include "MainComponent.h"
 #include "FxEditor.h"
 #include "CloudShare.h"
+#include "ShareCloudForge.h"
 #include "LookPanels.h"
 #include "PluginScanner.h"
 #include "SampleKit.h"
@@ -517,6 +518,13 @@ public:
                     juce::AlertWindow box ("Share \"HighwayDemo\" to CloudForge?", CloudShare::uploadSummary (true, "Marcus (@marcus)"), juce::MessageBoxIconType::QuestionIcon);
                     box.addButton ("I agree, share it", 1); box.addButton ("Read the rules", 2); box.addButton ("Cancel", 0);
                     save (box, "share_cloudforge_agree.png");
+                }
+                if (auto* sc = dynamic_cast<ShareCloudForge*> (share.get())) sc->shareRiffForTesting();
+                save (*share, "share_cloudforge_riff.png");
+                {
+                    juce::AlertWindow box ("Share \"Verse\" to CloudForge Riffs?", CloudShare::uploadSummary (true, "Marcus (@marcus)", false, true), juce::MessageBoxIconType::QuestionIcon);
+                    box.addButton ("I agree, share it", 1); box.addButton ("Read the rules", 2); box.addButton ("Cancel", 0);
+                    save (box, "share_cloudforge_riff_agree.png");
                 }
                 auto feedback = window->main->sendFeedbackForTesting();
                 save (*feedback, "send_feedback.png");

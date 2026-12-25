@@ -63,6 +63,38 @@ const juce::StringArray& genres()
     return g;
 }
 
+Instruments builtInInstruments()
+{
+    Instruments i;
+    i.tunings = { "E Standard", "Eb Standard", "D Standard", "C# Standard", "C Standard", "B Standard", "A Standard", "Drop D", "Drop C#",
+                  "Drop C", "Drop B", "Drop A#", "Drop A", "Drop G", "Double Drop D", "DADGAD", "Open D", "Open E", "Open G", "Open C",
+                  "7-string Standard (B)", "7-string Drop A", "8-string Standard (F#)", "8-string Drop E", "Bass Standard (EADG)", "Bass Drop D",
+                  "5-string Bass Standard (BEADG)", "Other" };
+    i.guitars = { "Acoustic", "Electric 6 String", "Electric 7 String", "Electric 8 String", "Bass 4 String", "Bass 5 String" };
+    return i;
+}
+
+Instruments parseInstruments (const juce::var& v)
+{
+    auto i = builtInInstruments();
+    auto list = [] (const juce::var& a, juce::StringArray& out)
+    {
+        juce::StringArray got;
+        if (auto* arr = a.getArray()) for (auto& x : *arr) if (x.isString() && x.toString().trim().isNotEmpty()) got.add (x.toString().trim().substring (0, 60));
+        if (! got.isEmpty()) out = got;
+    };
+    list (v["tunings"], i.tunings);
+    list (v["guitars"], i.guitars);
+    if (const int m = (int) v.getProperty ("max_tunings", 0); m > 0) i.maxTunings = juce::jlimit (1, 20, m);
+    return i;
+}
+
+Instruments fetchInstruments()
+{
+    const auto r = Http::send ("GET", siteUrl() + "/api/instruments", { "Accept: application/json" }, {}, 10, 256 * 1024);
+    return r.status == 200 ? parseInstruments (r.json()) : builtInInstruments();
+}
+
 juce::String matchGenre (const juce::String& s)
 {
     for (auto& g : genres()) if (g.equalsIgnoreCase (s.trim())) return g;
@@ -135,19 +167,22 @@ Storage storage (const Account& a)
 }
 
 // ---------------------------------------------------------------- uploading
-juce::String uploadSummary (bool withProject, const juce::String& who, bool fromRiffWorks)
+juce::String uploadSummary (bool withProject, const juce::String& who, bool fromRiffWorks, bool riff)
 {
     juce::String t;
     t << "This goes on thecloudforge.io, public to everyone, under " << (who.isNotEmpty() ? who : juce::String ("your account")) << ":\n\n"
-      << "  - The whole song, mixed down (OGG at -14 LUFS), and its waveform\n"
-      << "  - The title, genre and what you wrote about it\n"
-      << "  - The song's details: tempo, length, riffs, blocks, layers, effects, drum kit and bass, "
-         "which plugins and amp/pedal tones it uses (with TONE3000 credits), and the RiffForge version\n";
+      << (riff ? "  - This riff, played once and mixed down (OGG at -14 LUFS), and its waveform, in CloudForge's Riffs\n"
+               : "  - The whole song, mixed down (OGG at -14 LUFS), and its waveform\n")
+      << "  - The title, genre, tunings and guitars you picked, and what you wrote about it\n"
+      << (riff ? "  - The riff's details: tempo, time signature, length, layers, effects, drum kit and bass, "
+               : "  - The song's details: tempo, length, riffs, blocks, layers, effects, drum kit and bass, ")
+      << "which plugins and amp/pedal tones it uses (with TONE3000 credits), and the RiffForge version\n";
     if (fromRiffWorks)
         t << "  - That it was imported from RiffWorks, with its import report card: the grade, each riff's tempo, time signature, "
              "layers, drums and effects, and the import notes (not the RiffWorks file's name)\n";
     if (withProject)
-        t << "  - The RiffForge project: every recording in the song, with plugin settings, so anyone can download it and remix it\n";
+        t << (riff ? "  - The riff as a RiffForge project: its recordings, with plugin settings, so anyone can download it and remix it (not the rest of the song)\n"
+                   : "  - The RiffForge project: every recording in the song, with plugin settings, so anyone can download it and remix it\n");
     else
         t << "\nYour recordings and plugin settings are not uploaded (the project isn't included).\n";
     t << "\nBy sharing, you confirm you have the right to share everything in this song (your playing, any samples, loops "
@@ -169,6 +204,20 @@ juce::String songJson (const Song& s, juce::int64 oggBytes, juce::int64 peaksByt
     f->setProperty ("peaks", peaksBytes);
     if (projectBytes > 0) f->setProperty ("project", projectBytes);
     o->setProperty ("files", juce::var (f));
+    auto names = [] (const juce::StringArray& a, int most)
+    {
+        juce::Array<juce::var> out;
+        for (auto& x : a) if (x.trim().isNotEmpty() && out.size() < most) out.add (x.trim().substring (0, 60));
+        return out;
+    };
+    if (! s.tunings.isEmpty()) o->setProperty ("tunings", names (s.tunings, 20));
+    if (! s.guitars.isEmpty()) o->setProperty ("guitars", names (s.guitars, 20));
+    if (s.riff)
+    {
+        o->setProperty ("kind", "riff");
+        if (s.riffBars > 0) o->setProperty ("riff_bars", juce::jlimit (1, 999, s.riffBars));
+        if (s.riffMeter.isNotEmpty()) o->setProperty ("riff_meter", s.riffMeter.substring (0, 8));
+    }
     if (projectBytes <= 0 && s.projectInfo.isObject())
         if (const auto info = juce::JSON::toString (s.projectInfo, true); info.getNumBytesAsUTF8() < (size_t) maxProjectInfoBytes)
             o->setProperty ("project_info", s.projectInfo);   // (too big: the site shows the song without its details)

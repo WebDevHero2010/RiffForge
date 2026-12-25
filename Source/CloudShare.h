@@ -25,6 +25,12 @@ namespace CloudShare
     // only these, so songs sort cleanly. Matched without regard to case (e.g. a genre saved by an older version).
     const juce::StringArray& genres();
     juce::String matchGenre (const juce::String&);   // the list's spelling, or {} if it isn't one
+    // 2.4.5: the tunings and guitars a song or riff can list (GET /api/instruments). builtIn: the copy in the app
+    // (as the site had it), used until the site answers or when offline.
+    struct Instruments { juce::StringArray tunings, guitars; int maxTunings = 6; };
+    Instruments builtInInstruments();
+    Instruments parseInstruments (const juce::var&);    // falls back to the built-in lists for anything missing
+    Instruments fetchInstruments();                     // (network: call off the message thread)
 
     constexpr double loudnessTarget = -14.0;   // LUFS: what streaming sites, and CloudForge, play at
     constexpr int oggKbps = 160;               // about 1.2 MB a minute: a 12-minute song fits the site's 15 MB
@@ -67,11 +73,17 @@ namespace CloudShare
         // 2.4.5: when the project file isn't shared, its project.json (no audio, no plugin settings) so the site can
         // still show the song's details: kit, blocks, layers, FX... Sent as "project_info", only under maxProjectInfoBytes.
         juce::var projectInfo;
+        bool riff = false;   // 2.4.5: one riff (CloudForge's Riffs), not a whole song: sent as "kind": "riff"
+        int riffBars = 0;    // ...its bars and time signature ("7/8"), for the riff's page
+        juce::String riffMeter;
+        juce::StringArray tunings, guitars;   // 2.4.5: picked from instruments() (optional)
     };
     struct Files { juce::File ogg, peaks, project; };   // project: optional (an empty File leaves it out)
 
     // 2.4.5: what an upload sends, in plain words, for the box that has to be agreed to before every upload
-    juce::String uploadSummary (bool withProject, const juce::String& who, bool fromRiffWorks = false);
+    juce::String uploadSummary (bool withProject, const juce::String& who, bool fromRiffWorks = false, bool riff = false);
+    // CloudForge's longest riff (the site checks it too, and its message is shown if it changes)
+    constexpr double riffMaxSeconds = 60.0;
 
     // Body of POST /api/songs (exposed for tests)
     juce::String songJson (const Song&, juce::int64 oggBytes, juce::int64 peaksBytes, juce::int64 projectBytes);

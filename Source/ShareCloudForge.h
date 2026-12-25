@@ -23,6 +23,7 @@ public:
     void resized() override;
 
     std::function<void()> onClose;
+    void shareRiffForTesting() { what.setSelectedId (2, juce::sendNotificationSync); }   // (screenshots)
 
 private:
     void timerCallback() override;
@@ -31,6 +32,9 @@ private:
     void disconnect();
     void share();    // checks, then the box saying what's uploaded (agreed to every time), then upload()
     void upload();
+    bool riffMode() const { return what.getSelectedId() == 2; }
+    std::vector<juce::String> segments() const;   // what's rendered: the song's blocks, or the riff once
+    void whatChanged();
     void setBusy (bool, const juce::String& status = {});
     void setStatus (const juce::String&, bool error = false);
 
@@ -40,7 +44,17 @@ private:
 
     juce::Label heading, accountLabel, codeLabel, note, status;
     juce::TextButton connectBtn, disconnectBtn, openPageBtn, shareBtn, closeBtn;
-    juce::Label titleLbl, genreLbl, descLbl;
+    juce::Label titleLbl, genreLbl, descLbl, whatLbl;
+    juce::ComboBox what;     // 2.4.5: the whole song, or just the selected riff (CloudForge's Riffs)
+    // 2.4.5: the tunings and guitars used (several of each), from CloudForge's lists; remembered per song
+    juce::Label tuningsLbl, guitarsLbl;
+    juce::TextButton tuningsBtn, guitarsBtn;
+    CloudShare::Instruments instruments = CloudShare::builtInInstruments();
+    juce::StringArray tunings, guitars;
+    void pickFrom (bool tuningList);
+    void showPicks();
+    juce::String pickKey (const char* what) const;   // (the settings key: per song)
+    juce::String riffId, riffName;
     juce::TextEditor title, desc;
     juce::ComboBox genre;   // 2.4.5: CloudForge's genres only (CloudShare::genres)
     juce::ToggleButton includeProject { "Include the RiffForge project, so others can download it and remix (25 MB at most)" };

@@ -7244,6 +7244,23 @@ int main (int argc, char** argv)
             CHECK (with.contains ("@marcus") && with.contains ("every recording") && with.contains ("rules") && with.contains ("public")
                        && without.contains ("not uploaded") && ! without.contains ("every recording") && without.contains ("your account"),
                    "cloudforge 2.4.5: the box before every upload says what's sent (the recordings only when the project is included) and links the rules");
+            const auto riffBox = CloudShare::uploadSummary (true, {}, false, true);
+            CloudShare::Song riffSong = song; riffSong.riff = true; riffSong.durationSec = 24.0; riffSong.riffBars = 8; riffSong.riffMeter = "7/8";
+            const auto riffJson = juce::JSON::parse (CloudShare::songJson (riffSong, 4000, 200, 0));
+            CHECK (riffBox.contains ("This riff") && riffBox.contains ("not the rest of the song") && ! riffBox.contains ("The whole song")
+                       && riffJson["kind"].toString() == "riff" && ! juce::JSON::parse (CloudShare::songJson (song, 4000, 200, 0)).hasProperty ("kind") && (double) riffJson["duration_seconds"] == 24.0 && (int) riffJson["riff_bars"] == 8 && riffJson["riff_meter"].toString() == "7/8",
+                   "cloudforge 2.4.5: sharing one riff says so in the box and sends kind riff (songs send no kind, as before)");
+            {   // tunings and guitars: CloudForge's lists (built-in copy until the site answers), sent only when picked
+                const auto site = CloudShare::parseInstruments (juce::JSON::parse (R"({"tunings":["E Standard","Drop D","New One"],"max_tunings":4})"));
+                const auto none = CloudShare::parseInstruments ({});
+                CloudShare::Song picked = song; picked.tunings = { "Drop D", "E Standard" }; picked.guitars = { "Electric 7 String" };
+                const auto pj = juce::JSON::parse (CloudShare::songJson (picked, 4000, 200, 0));
+                CHECK (site.tunings.size() == 3 && site.tunings.contains ("New One") && site.maxTunings == 4 && site.guitars.contains ("Bass 5 String")
+                           && none.tunings.contains ("DADGAD") && none.maxTunings == 6
+                           && pj["tunings"].size() == 2 && pj["guitars"][0].toString() == "Electric 7 String"
+                           && ! juce::JSON::parse (CloudShare::songJson (song, 4000, 200, 0)).hasProperty ("tunings"),
+                       "cloudforge 2.4.5: tunings and guitars come from the site's lists (the app's copy until then) and are sent only when picked");
+            }
             const auto imported = CloudShare::uploadSummary (false, {}, true);
             const auto mark = importMarkForSharing (importMark ("RiffWorks", "Secret Song.rws"));
             CHECK (imported.contains ("report card") && ! with.contains ("report card") && mark["app"].toString() == "RiffWorks" && ! mark.hasProperty ("file"),
