@@ -7216,6 +7216,10 @@ int main (int argc, char** argv)
             tmp.deleteRecursively();
         }
 
+        CHECK (CloudShare::genres().size() == 51 && CloudShare::genres()[0] == "Rock" && CloudShare::genres()[50] == "Other"
+                   && CloudShare::matchGenre ("  hip hop ") == "Hip Hop" && CloudShare::matchGenre ("r&b") == "R&B" && CloudShare::matchGenre ("Rock, metal").isEmpty(),
+               "cloudforge 2.4.5: the Share window offers CloudForge's 51 genres; an old typed-in genre is kept only if it's one of them");
+
         juce::PropertySet settings;
         CHECK (! CloudShare::loadAccount (settings).connected(), "cloudforge: not connected to start with");
         CloudShare::saveAccount (settings, { "rfk_abc", "marcus", "Marcus" });

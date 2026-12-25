@@ -37,13 +37,14 @@ ShareCloudForge::ShareCloudForge (AppState& s, AudioEngine& e) : st (s), engine 
     descLbl.setText ("About this song (optional)", juce::dontSendNotification);
     title.setText (st.project.name, false);
     title.setInputRestrictions (120);
-    genre.setText (st.props.getUserSettings()->getValue ("cloudForgeGenre"), false);
-    genre.setInputRestrictions (40);
-    genre.setTextToShowWhenEmpty ("Rock, metal, blues...", Theme::muted);
+    genre.addItemList (CloudShare::genres(), 1);
+    genre.setTextWhenNothingSelected ("Pick a genre");
+    genre.setTooltip ("CloudForge sorts songs by these genres. Not sure? Pick Other.");
+    genre.setText (CloudShare::matchGenre (st.props.getUserSettings()->getValue ("cloudForgeGenre")), juce::dontSendNotification);
     desc.setMultiLine (true, true);
     desc.setReturnKeyStartsNewLine (true);
     desc.setInputRestrictions (2000);
-    for (auto* ed : { &title, &genre, &desc })
+    for (auto* ed : { &title, &desc })
     {
         ed->setColour (juce::TextEditor::backgroundColourId, Theme::panel2);
         ed->setColour (juce::TextEditor::outlineColourId, Theme::line2);
@@ -224,6 +225,7 @@ void ShareCloudForge::disconnect()
 void ShareCloudForge::share()
 {
     if (title.getText().trim().isEmpty()) { setStatus ("Give the song a title first.", true); title.grabKeyboardFocus(); return; }
+    if (genre.getSelectedId() == 0) { setStatus ("Pick a genre first (or Other).", true); genre.showPopup(); return; }
     const auto segs = st.project.songSegments();
     if (segs.empty()) { setStatus ("The song is empty. Add riffs to the song first.", true); return; }
     st.props.getUserSettings()->setValue ("cloudForgeGenre", genre.getText().trim());

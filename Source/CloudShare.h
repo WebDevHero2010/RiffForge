@@ -21,6 +21,10 @@ namespace CloudShare
     // Not in releases yet (Marcus, 2026-12-23): Share to CloudForge only shows when RiffForge is started with
     // RIFFFORGE_CLOUDFORGE=1 in its environment, so it can be tested against the live site first.
     bool enabled();
+    // 2.4.5: CloudForge's genres, in its order (the site's src/genres.ts and GET /api/genres): the Share window offers
+    // only these, so songs sort cleanly. Matched without regard to case (e.g. a genre saved by an older version).
+    const juce::StringArray& genres();
+    juce::String matchGenre (const juce::String&);   // the list's spelling, or {} if it isn't one
 
     constexpr double loudnessTarget = -14.0;   // LUFS: what streaming sites, and CloudForge, play at
     constexpr int oggKbps = 160;               // about 1.2 MB a minute: a 12-minute song fits the site's 15 MB

@@ -53,6 +53,22 @@ void saveAccount (juce::PropertySet& s, const Account& a)
 static juce::String str (const juce::var& v, const char* k) { return v.getProperty (k, {}).toString(); }
 
 // The site's own words when it refused, or a plain one.
+const juce::StringArray& genres()
+{
+    static const juce::StringArray g { "Rock", "Hard Rock", "Classic Rock", "Alternative", "Indie", "Grunge", "Punk", "Pop Punk", "Post-Rock",
+        "Metal", "Heavy Metal", "Thrash Metal", "Death Metal", "Black Metal", "Doom Metal", "Power Metal", "Progressive Metal", "Metalcore",
+        "Deathcore", "Djent", "Nu Metal", "Stoner Rock", "Progressive Rock", "Pop", "Funk", "Disco", "Blues", "Jazz", "Fusion", "Country",
+        "Folk", "Acoustic", "Classical", "Ambient", "Electronic", "Industrial", "Synthwave", "Hip Hop", "R&B", "Soul", "Reggae", "Ska",
+        "Gospel", "Latin", "Surf", "Rockabilly", "Shoegaze", "Emo", "Instrumental", "Experimental", "Other" };
+    return g;
+}
+
+juce::String matchGenre (const juce::String& s)
+{
+    for (auto& g : genres()) if (g.equalsIgnoreCase (s.trim())) return g;
+    return {};
+}
+
 static juce::String errorOf (const Http::Response& r, const juce::String& fallback)
 {
     if (r.status == 0) return r.error.isNotEmpty() ? r.error : "Couldn't reach CloudForge. Are you online?";
