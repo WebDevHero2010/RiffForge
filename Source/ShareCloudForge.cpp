@@ -86,7 +86,7 @@ ShareCloudForge::ShareCloudForge (AppState& s, AudioEngine& e) : st (s), engine 
     connectBtn.setButtonText ("CONNECT TO CLOUDFORGE...");
     connectBtn.onClick = [this] { connect(); };
     disconnectBtn.setButtonText ("DISCONNECT");
-    disconnectBtn.setTooltip ("Forget this computer's CloudForge key. (Remove it on the site too: Settings > Connected apps.)");
+    disconnectBtn.setTooltip ("Disconnect this computer from CloudForge. It also leaves the list on the site (Settings > Connected apps).");
     disconnectBtn.onClick = [this] { disconnect(); };
     openPageBtn.setButtonText ("OPEN THE PAGE AGAIN");
     openPageBtn.onClick = [this] { if (link) juce::URL (link->url).launchInDefaultBrowser(); };
@@ -99,10 +99,13 @@ ShareCloudForge::ShareCloudForge (AppState& s, AudioEngine& e) : st (s), engine 
                                                              &shareBtn, &closeBtn, &titleLbl, &genreLbl, &descLbl, &title, &genre, &desc, &includeProject, &bar,
                                                              &whatLbl, &what, &tuningsLbl, &guitarsLbl, &tuningsBtn, &guitarsBtn })
         addAndMakeVisible (c);
+    includeProject.setTooltip ("Off: only the mix and a small file with the song's details (gear, effects, riffs, credits) are sent. "
+                               "On: the whole project goes too, and others may share remixes of it.");
     bar.setVisible (false);
     status.setFont (juce::FontOptions (13.0f));
     setSize (580, 628);
     refreshAccount();
+    renewKey();
 }
 
 ShareCloudForge::~ShareCloudForge()
@@ -192,6 +195,29 @@ void ShareCloudForge::refreshAccount()
     resized();
 }
 
+void ShareCloudForge::renewKey()
+{
+    if (! CloudShare::renewalDue (account, juce::Time::currentTimeMillis())) return;
+    juce::Thread::launch ([alive = alive, sp = juce::Component::SafePointer<ShareCloudForge> (this), acc = account]
+    {
+        const auto n = CloudShare::renewKey (acc);
+        juce::MessageManager::callAsync ([alive, sp, n, acc]
+        {   // (if the window has gone the new key is dropped unused, and the old one carries on)
+            if (! alive->load() || sp == nullptr || sp->account.key != acc.key) return;
+            auto& settings = *sp->st.props.getUserSettings();
+            if (n.changed) CloudShare::saveAccount (settings, n.account);
+            else if (n.signedOut)
+            {
+                CloudShare::forgetAccount (settings, acc.key);
+                sp->setStatus ("This computer isn't connected to CloudForge any more. Press Connect to connect it again.", true);
+            }
+            else return;
+            sp->st.props.saveIfNeeded();
+            sp->refreshAccount();
+        });
+    });
+}
+
 // ---------------------------------------------------------------- connecting
 void ShareCloudForge::connect()
 {
@@ -256,10 +282,21 @@ void ShareCloudForge::timerCallback()
 
 void ShareCloudForge::disconnect()
 {
+    const auto was = account;
     CloudShare::saveAccount (*st.props.getUserSettings(), {});
     st.props.saveIfNeeded();
-    setStatus ("Disconnected. To remove the key on CloudForge too, go to Settings > Connected apps on the site.");
+    setStatus ("Disconnecting...");
     refreshAccount();
+    juce::Thread::launch ([alive = alive, sp = juce::Component::SafePointer<ShareCloudForge> (this), was]
+    {
+        const bool done = CloudShare::cancelKey (was);
+        juce::MessageManager::callAsync ([alive, sp, done]
+        {
+            if (! alive->load() || sp == nullptr) return;
+            if (done) sp->setStatus ("Disconnected.");
+            else sp->setStatus ("Disconnected here, but CloudForge didn't answer: remove it on the site too (Settings > Connected apps).", true);
+        });
+    });
 }
 
 // ---------------------------------------------------------------- sharing
@@ -322,8 +359,8 @@ void ShareCloudForge::whatChanged()
     note.setText (juce::String (r ? "Shares this riff, played once," : "Shares the whole song,") + " turned to -14 LUFS like streaming sites, as OGG ("
                   + juce::String (CloudShare::oggKbps) + " kbps), with its waveform. It goes public on "
                   + CloudShare::siteUrl().fromFirstOccurrenceOf ("//", false, false) + " straight away.", juce::dontSendNotification);
-    includeProject.setButtonText (r ? "Include the riff as a RiffForge project, so others can download it and remix (25 MB at most)"
-                                    : "Include the RiffForge project, so others can download it and remix (25 MB at most)");
+    includeProject.setButtonText (r ? "Allow remixing: adds the riff as a RiffForge project, for anyone to download (25 MB at most)"
+                                    : "Allow remixing: adds the RiffForge project, for anyone to download (25 MB at most)");
     setStatus ({});
 }
 
@@ -385,7 +422,6 @@ void ShareCloudForge::upload()
     progress = 0;
     setBusy (true);
     auto proj = std::make_shared<Project> (st.project);
-    proj->importedFrom = importMarkForSharing (proj->importedFrom);   // (2.4.5: not the RiffWorks file's name)
     const bool withProject = includeProject.getToggleState();
     const auto acc = account;
     auto* eng = &engine;
@@ -401,12 +437,12 @@ void ShareCloudForge::upload()
                 sp->bar.setTextToDisplay (s);
             });
         };
-        auto finish = [alive, sp] (CloudShare::Result r)
+        auto finish = [alive, sp, key = acc.key] (CloudShare::Result r)
         {
-            juce::MessageManager::callAsync ([alive, sp, r]
+            juce::MessageManager::callAsync ([alive, sp, r, key]
             {
                 if (! alive->load() || sp == nullptr) return;
-                if (r.signedOut) CloudShare::saveAccount (*sp->st.props.getUserSettings(), {});
+                if (r.signedOut) CloudShare::forgetAccount (*sp->st.props.getUserSettings(), key);
                 sp->setBusy (false);
                 if (r.ok)
                 {
@@ -417,6 +453,14 @@ void ShareCloudForge::upload()
             });
         };
 
+        if (withProject)   // (the artist can turn remixing off for all their songs on the site: that wins, so don't send the project for nothing)
+            if (const auto s = CloudShare::storage (acc); s.error.isEmpty() && ! s.allowRemixes)
+            {
+                CloudShare::Result off;
+                off.error = "Remixing is off for all your songs on CloudForge. Untick Allow remixing, or turn it on in Settings on the site.";
+                finish (off);
+                return;
+            }
         juce::TemporaryFile oggTmp (".ogg"), peaksTmp (".json"), projectTmp (".riffforge");
         CloudShare::Files files { oggTmp.getFile(), peaksTmp.getFile(), {} };
         CloudShare::Result res;
@@ -445,6 +489,7 @@ void ShareCloudForge::upload()
             finish (res);
             return;
         }
+        prepareForSharing (*proj);   // (2.4.5: no folders or file names from this computer)
         if (withProject && ! cancel->load())
         {
             say ("Packing the project", 0.5);
@@ -453,15 +498,17 @@ void ShareCloudForge::upload()
             if (projectTmp.getFile().getSize() > CloudShare::maxProjectBytes)
             {
                 res.error = "The project is " + megabytes (projectTmp.getFile().getSize()) + "; CloudForge takes projects up to "
-                          + megabytes (CloudShare::maxProjectBytes) + ". Untick it to share just the song.";
+                          + megabytes (CloudShare::maxProjectBytes) + ". Untick Allow remixing to share just the song.";
                 finish (res);
                 return;
             }
             files.project = projectTmp.getFile();
         }
         if (cancel->load()) { res.error = "Cancelled."; finish (res); return; }
+        song.allowRemix = withProject;
         if (! withProject) song.projectInfo = projectJson (*proj, only.isEmpty() ? nullptr : &only, true);   // (2.4.5: the song's details, without the project)
-        res = CloudShare::share (acc, song, files, [say] (const juce::String& s, double p) { say (s, 0.55 + 0.45 * p); });
+        res = CloudShare::share (acc, song, files, [say] (const juce::String& s, double p) { say (s, 0.55 + 0.45 * p); },
+                                 [cancel] { return cancel->load(); });
         finish (res);
     });
 }

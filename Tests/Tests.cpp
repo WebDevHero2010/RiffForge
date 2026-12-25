@@ -37,6 +37,7 @@
 #include "MidiLearn.h"
 #include "LayerEdit.h"
 #include "CloudShare.h"
+#include "SecretStore.h"
 #include "Feedback.h"
 #include "TimeStretch.h"
 #include "TakeStretch.h"
@@ -356,6 +357,7 @@ static void testVst2()
             Project back; loadProjectFile (back, pf, err);
             pf.deleteFile();
             AudioEngine eng2; eng2.setProject (&back);
+            eng2.knownPlugins.addType (desc);
             bool restored = false; juce::StringArray miss;
             eng2.restorePlugins ([&] (juce::StringArray m) { restored = true; miss = m; });
             for (int i = 0; i < 250 && ! restored; ++i) juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
@@ -1206,6 +1208,7 @@ int main (int argc, char** argv)
         d.name = "Nowhere"; d.pluginFormatName = "VST3"; d.fileOrIdentifier = "C:\\nowhere\\Nowhere.vst3";
         const auto xml = d.createXml()->toString();
         for (int i = 0; i < 3; ++i) p.riffs[0].mix[(size_t) i].plugins = { { xml, "Nowhere " + juce::String (i + 1), {}, false, "load" + juce::String (i) } };
+        eng.knownPlugins.addType (d);
         juce::StringArray said;
         eng.onLayerPluginLoad = [&] { const auto l = eng.layerPluginLoad(); said.add (juce::String (l.done) + "/" + juce::String (l.total) + " " + l.name); };
         FakeDevice dev;
@@ -3130,7 +3133,31 @@ int main (int argc, char** argv)
                 auto pf = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("rf_plug.riffforge");
                 saveProjectFile (proj, pf, err);
                 Project back; loadProjectFile (back, pf, err);
+                {   // 2.4.5: a song's plugins come from this computer's plugin list: not in it, it's missing; in another folder here, it's found
+                    AudioEngine eng4; eng4.setProject (&back);
+                    auto open4 = [&]
+                    {
+                        bool finished = false; juce::StringArray gone;
+                        eng4.restorePlugins ([&] (juce::StringArray m) { finished = true; gone = m; });
+                        for (int i = 0; i < 50 && ! finished; ++i) juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+                        return finished ? gone.joinIntoString (",") : juce::String ("not finished");
+                    };
+                    const auto unlisted = open4();
+                    const int none = eng4.numPlugins();
+                    juce::String drumErr;
+                    eng4.setDrumPlugin (*found[0], {}, [&] (juce::String e) { drumErr = e; });
+                    const auto was = back.plugins[0].descriptionXml;
+                    auto elsewhere = *found[0]; elsewhere.fileOrIdentifier = "Z:\\Elsewhere\\RF Test Gain.vst3";
+                    back.plugins[0].descriptionXml = elsewhere.createXml()->toString();
+                    eng4.knownPlugins.addType (*found[0]);
+                    const auto listed = open4();
+                    CHECK (unlisted == "RF Test Gain" && none == 0 && drumErr.contains ("plugin list") && listed.isEmpty() && eng4.numPlugins() == 1,
+                           "plugins 2.4.5: a song loads the plugins in this computer's list, wherever they're installed, and says which aren't in it");
+                    back.plugins[0].descriptionXml = was;
+                    eng4.shutdown();
+                }
                 AudioEngine eng2; eng2.setProject (&back);
+                eng2.knownPlugins.addType (*found[0]);
                 bool restored = false; juce::StringArray miss;
                 eng2.restorePlugins ([&] (juce::StringArray m) { restored = true; miss = m; });
                 for (int i = 0; i < 50 && ! restored; ++i) juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
@@ -3153,6 +3180,7 @@ int main (int argc, char** argv)
             // undo: a plugin taken out comes back where it was, with its settings and its id
             {
                 AudioEngine eng3;
+                eng3.knownPlugins.addType (*found[0]);
                 Project p3 = Project::createDemo();
                 eng3.setProject (&p3);
                 auto pump = [] (std::function<bool()> ready) { for (int i = 0; i < 100 && ! ready(); ++i) juce::MessageManager::getInstance()->runDispatchLoopUntil (20); };
@@ -3225,6 +3253,7 @@ int main (int argc, char** argv)
             if (auto xml = found[0]->createXml()) proj.drumPlugin = { xml->toString(), found[0]->name, {}, false };
             AudioEngine eng;
             eng.setProject (&proj);
+            eng.knownPlugins.addType (*found[0]);
             bool loaded = false; juce::String loadErr;
             eng.setDrumPlugin (*found[0], {}, [&] (juce::String e) { loadErr = e; loaded = true; });
             pump ([&] { return loaded; });
@@ -3310,6 +3339,7 @@ int main (int argc, char** argv)
             saveProjectFile (proj, pf, err);
             Project back; loadProjectFile (back, pf, err);
             AudioEngine eng2; eng2.setProject (&back);
+            eng2.knownPlugins.addType (*found[0]);
             bool restored = false; juce::StringArray miss;
             eng2.restorePlugins ([&] (juce::StringArray m) { restored = true; miss = m; });
             pump ([&] { return restored; });
@@ -7241,6 +7271,30 @@ int main (int argc, char** argv)
             const auto shared = juce::JSON::parse (CloudShare::songJson (withInfo, 4000, 200, 9000));
             CHECK (noProject["project_info"]["riffs"].size() == 1 && ! shared.hasProperty ("project_info") && ! without.hasProperty ("project_info"),
                    "cloudforge 2.4.5: the song's details go with the upload when the project file isn't shared");
+            {   // sharing: nothing about this computer's folders goes along, and the song itself isn't changed
+                juce::PluginDescription d;
+                d.name = "Big Plugin"; d.pluginFormatName = "VST3"; d.uniqueId = 77; d.manufacturerName = "Maker";
+                d.fileOrIdentifier = "C:\\Users\\Someone\\Plugins\\Big Plugin.vst3";
+                Project mine = pr;
+                mine.plugins[0].descriptionXml = d.createXml()->toString();
+                mine.drumPlugin = mine.plugins[0];
+                mine.riffs[0].fxPlugins.push_back (mine.plugins[0]);
+                d.pluginFormatName = "AudioUnit"; d.fileOrIdentifier = "AudioUnit:Effects/aufx,abcd,Mfgr";
+                mine.riffs[0].drumPlugins.push_back ({ d.createXml()->toString(), d.name, {}, false });
+                mine.referenceFile = "/home/someone/Music/ref.wav";
+                mine.importedFrom = importMark ("RiffWorks", "Secret Song.rws");
+                Project sent = mine;
+                prepareForSharing (sent);
+                const auto text = juce::JSON::toString (projectJson (sent)), infoText = juce::JSON::toString (projectJson (sent, nullptr, true));
+                juce::PluginDescription back;
+                const auto xml = juce::parseXML (sent.riffs[0].fxPlugins[0].descriptionXml);
+                CHECK (! text.containsIgnoreCase ("someone") && ! infoText.containsIgnoreCase ("someone") && ! text.contains ("Secret Song") && ! text.contains ("ref.wav")
+                           && text.contains ("SECRETSTATE") && text.contains ("AudioUnit:Effects/aufx,abcd,Mfgr"),
+                       "cloudforge 2.4.5: a shared project and its details leave out this computer's folders, the reference track and the RiffWorks file's name");
+                CHECK (xml != nullptr && back.loadFromXml (*xml) && back.fileOrIdentifier == "Big Plugin.vst3" && back.uniqueId == 77 && back.name == "Big Plugin"
+                           && mine.plugins[0].descriptionXml.contains ("Someone") && mine.referenceFile.isNotEmpty(),
+                       "cloudforge 2.4.5: the plugins keep their names and ids, and the song on this computer stays as it was");
+            }
             // songs imported from RiffWorks keep that mark through saves
             pr.importedFrom = importMark ("RiffWorks", "Nov - Ants Bass.rws");
             const auto saved = tmp.getChildFile ("imported.riffforge");
@@ -7259,7 +7313,7 @@ int main (int argc, char** argv)
         {
             const auto with = CloudShare::uploadSummary (true, "@marcus"), without = CloudShare::uploadSummary (false, {});
             CHECK (with.contains ("@marcus") && with.contains ("every recording") && with.contains ("rules") && with.contains ("public")
-                       && without.contains ("not uploaded") && ! without.contains ("every recording") && without.contains ("your account"),
+                       && without.contains ("not uploaded") && without.contains ("Remixing is off") && with.contains ("allow remixing") && ! without.contains ("every recording") && without.contains ("your account"),
                    "cloudforge 2.4.5: the box before every upload says what's sent (the recordings only when the project is included) and links the rules");
             const auto riffBox = CloudShare::uploadSummary (true, {}, false, true);
             CloudShare::Song riffSong = song; riffSong.riff = true; riffSong.durationSec = 24.0; riffSong.riffBars = 8; riffSong.riffMeter = "7/8";
@@ -7287,6 +7341,34 @@ int main (int argc, char** argv)
                    && CloudShare::matchGenre ("  hip hop ") == "Hip Hop" && CloudShare::matchGenre ("r&b") == "R&B" && CloudShare::matchGenre ("Rock, metal").isEmpty(),
                "cloudforge 2.4.5: the Share window offers CloudForge's 51 genres; an old typed-in genre is kept only if it's one of them");
 
+        {   // Allow remixing goes with the project; Cancel stops before anything is sent
+            CloudShare::Song s; s.title = "T"; s.allowRemix = true;
+            const auto on = juce::JSON::parse (CloudShare::songJson (s, 10, 10, 10)), noFile = juce::JSON::parse (CloudShare::songJson (s, 10, 10, 0));
+            s.allowRemix = false;
+            const auto off = juce::JSON::parse (CloudShare::songJson (s, 10, 10, 0));
+            CHECK ((bool) on["allow_remix"] && off.hasProperty ("allow_remix") && ! (bool) off["allow_remix"] && ! (bool) noFile["allow_remix"],
+                   "cloudforge 2.4.5: Allow remixing is sent with the song, on only when the project goes too");
+            int steps = 0;
+            const auto r = CloudShare::share ({ "rfk_x", "me", {} }, s, {}, [&] (const juce::String&, double) { ++steps; }, [] { return true; });
+            CHECK (! r.ok && ! r.signedOut && steps == 0 && r.error.startsWith ("Cancelled"), "cloudforge 2.4.5: Cancel stops an upload, and nothing is published");
+        }
+
+       #if JUCE_WINDOWS
+        {   // the real one, under a name of its own (Windows only: macOS and Linux may ask to unlock theirs)
+            auto& real = SecretStore::store();
+            const std::string name = "RiffForgeTest", value = "rfk_" + std::string (64, 'a');
+            real.remove (name);
+            const bool wrote = real.write (name, "first") && real.write (name, value) && real.read (name) == value;
+            real.remove (name);
+            CHECK (wrote && real.read (name).empty(), "cloudforge 2.4.5: Windows Credential Manager keeps the key, and forgets it");
+        }
+       #endif
+        // (from here on, never the computer's real password store: a pretend one, which can be missing)
+        std::map<std::string, std::string> secrets;
+        bool haveStore = false;
+        SecretStore::store() = { [&] (const std::string& n, const std::string& v) { if (haveStore) secrets[n] = v; return haveStore; },
+                                 [&] (const std::string& n) { return secrets.count (n) ? secrets[n] : std::string(); },
+                                 [&] (const std::string& n) { secrets.erase (n); } };
         juce::PropertySet settings;
         CHECK (! CloudShare::loadAccount (settings).connected(), "cloudforge: not connected to start with");
         CloudShare::saveAccount (settings, { "rfk_abc", "marcus", "Marcus" });
@@ -7294,6 +7376,28 @@ int main (int argc, char** argv)
         CHECK (acc.connected() && acc.username == "marcus" && acc.shownName() == "Marcus (@marcus)", "cloudforge: the connection is remembered");
         CloudShare::saveAccount (settings, {});
         CHECK (! CloudShare::loadAccount (settings).connected() && ! settings.containsKey ("cloudForgeUser"), "cloudforge: disconnecting forgets the key");
+        {   // 2.4.5: the key in the system's password store
+            CloudShare::saveAccount (settings, { "rfk_old", "marcus", "Marcus" });
+            CHECK (settings.getValue ("cloudForgeKey") == "rfk_old" && secrets.empty(), "cloudforge 2.4.5: with no password store the key stays in the settings");
+            haveStore = true;
+            const auto moved = CloudShare::loadAccount (settings);
+            CHECK (moved.key == "rfk_old" && moved.username == "marcus" && ! settings.containsKey ("cloudForgeKey") && secrets["cloudForgeKey"] == "rfk_old"
+                       && CloudShare::loadAccount (settings).key == "rfk_old", "cloudforge 2.4.5: a key in the settings moves to the password store");
+            const juce::int64 now = juce::Time::currentTimeMillis(), day = 24 * 60 * 60 * 1000;
+            auto aged = moved;
+            aged.keyTimeMs = now - 29 * day;
+            const bool fresh = ! CloudShare::renewalDue (aged, now) && ! CloudShare::renewalDue ({}, now);
+            aged.keyTimeMs = now - 31 * day;
+            CHECK (fresh && CloudShare::renewalDue (aged, now) && CloudShare::renewalDue (moved, now), "cloudforge 2.4.5: a key is renewed after 30 days, or when its age isn't known");
+            CloudShare::saveAccount (settings, { "rfk_mine", "marcus", "Marcus", now });
+            CHECK (CloudShare::loadAccount (settings).keyTimeMs == now, "cloudforge 2.4.5: the key's age is remembered");
+            secrets["cloudForgeKey"] = "rfk_newer";   // (another copy of RiffForge renewed it)
+            CloudShare::forgetAccount (settings, "rfk_mine");
+            const bool kept = CloudShare::loadAccount (settings).key == "rfk_newer";
+            CloudShare::forgetAccount (settings, "rfk_newer");
+            CHECK (kept && ! CloudShare::loadAccount (settings).connected() && secrets.empty() && ! settings.containsKey ("cloudForgeKeyStored"),
+                   "cloudforge 2.4.5: a refused key is forgotten, but not a newer one saved by another copy of RiffForge");
+        }
         CHECK (! CloudShare::enabled() && CloudShare::siteUrl() == "https://thecloudforge.io", "cloudforge: hidden unless switched on, and points at the live site");
     }
 

@@ -3097,7 +3097,7 @@ void MainComponent::loadProjectNow (Project&& p, const juce::File& f, bool recov
     {
         st.history.notePlugins (st);
         hold->reset();
-        if (! missing.isEmpty()) toast.show ("Missing plugins on this computer: " + missing.joinIntoString (", "));
+        if (! missing.isEmpty()) toast.show ("Missing plugins on this computer: " + missing.joinIntoString (", ") + ". If they're installed, scan for plugins (PLUGINS), then open the song again");
         refresh (R_PLUGINS);
     });
     st.dirty = false;
@@ -4288,6 +4288,11 @@ void MainComponent::loadReference (const juce::String& path, bool turnOn)
     bRef.setToggleState (false, juce::dontSendNotification);
     if (path != st.project.referenceFile) { st.project.referenceFile = path; st.changed (0, false); }
     if (path.isEmpty()) return;
+    if (! turnOn && path.replaceCharacter ('\\', '/').startsWith ("//"))
+    {   // (a song being opened doesn't go looking on the network by itself)
+        st.say ("This song's reference track is on a network folder. Right-click REF to load it");
+        return;
+    }
     const juce::File f (path);
     if (! f.existsAsFile())
     {

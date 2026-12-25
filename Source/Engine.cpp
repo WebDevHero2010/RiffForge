@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "Engine.h"
+#include "PluginScanner.h"
 #include "Diagnostics.h"
 #include "VstFormat.h"
 #include <optional>
@@ -1878,6 +1879,12 @@ void AudioEngine::rewire()
     graph->rebuild();
 }
 
+// 2.4.5: a song's plugins are looked up in this computer's plugin list (PluginScan::findInList)
+static juce::String notInList (const juce::String& name)
+{
+    return "Couldn't load " + name + ": it isn't in your plugin list. If it's installed, scan for plugins, then open the song again";
+}
+
 void AudioEngine::addPlugin (const juce::PluginDescription& desc, std::function<void (juce::String)> done)
 {
     formatManager.createPluginInstanceAsync (desc, sampleRate.load(), maxBlock,
@@ -1939,6 +1946,7 @@ void AudioEngine::insertPlugin (const PluginSlotState& st, int index, std::funct
     juce::PluginDescription d;
     auto xml = juce::parseXML (st.descriptionXml);
     if (! xml || ! d.loadFromXml (*xml)) { if (done) done ("Couldn't load " + st.name); return; }
+    if (! PluginScan::findInList (knownPlugins, d)) { if (done) done (notInList (st.name)); return; }
     std::weak_ptr<bool> alive = aliveToken;
     formatManager.createPluginInstanceAsync (d, sampleRate.load(), maxBlock,
         [this, alive, st, d, index, done, generation = chainGeneration] (std::unique_ptr<juce::AudioPluginInstance> inst, const juce::String& err)
@@ -2068,6 +2076,7 @@ void AudioEngine::syncLayerPlugins()
                 juce::PluginDescription d;
                 auto xml = juce::parseXML (ps.descriptionXml);
                 if (! xml || ! d.loadFromXml (*xml)) { layerPlugProblems[ps.uid] = "Couldn't read which plugin " + ps.name + " is"; continue; }
+                if (! PluginScan::findInList (knownPlugins, d)) { layerPlugProblems[ps.uid] = notInList (ps.name); continue; }
                 auto state = ps.stateBase64;
                 if (parkedPlugin)   // (back from undo: with its settings as they were when it left)
                     if (auto* parked = parkedPlugin (ps.uid); parked != nullptr && parked->stateBase64.isNotEmpty()) state = parked->stateBase64;
@@ -2261,7 +2270,7 @@ void AudioEngine::restoreNext (std::shared_ptr<std::vector<PluginSlotState>> lis
     const auto st = (*list)[idx];
     juce::PluginDescription d;
     auto xml = juce::parseXML (st.descriptionXml);
-    if (! xml || ! d.loadFromXml (*xml)) { missing->add (st.name); restoreNext (list, idx + 1, missing, done); return; }
+    if (! xml || ! d.loadFromXml (*xml) || ! PluginScan::findInList (knownPlugins, d)) { missing->add (st.name); restoreNext (list, idx + 1, missing, done); return; }
     formatManager.createPluginInstanceAsync (d, sampleRate.load(), maxBlock,
         [this, st, d, list, idx, missing, done, generation = chainGeneration] (std::unique_ptr<juce::AudioPluginInstance> inst, const juce::String&)
         {
@@ -2281,8 +2290,10 @@ void AudioEngine::restoreNext (std::shared_ptr<std::vector<PluginSlotState>> lis
 }
 
 // ---------------------------------------------------------------- drum instrument plugin
-void AudioEngine::setDrumPlugin (const juce::PluginDescription& desc, const juce::String& stateBase64, std::function<void (juce::String)> done, const juce::String& uid)
+void AudioEngine::setDrumPlugin (const juce::PluginDescription& wanted, const juce::String& stateBase64, std::function<void (juce::String)> done, const juce::String& uid)
 {
+    auto desc = wanted;
+    if (! PluginScan::findInList (knownPlugins, desc)) { ++drumGeneration; if (done) done (notInList (wanted.name)); return; }
     std::weak_ptr<bool> alive = aliveToken;
     formatManager.createPluginInstanceAsync (desc, sampleRate.load(), maxBlock,
         [this, alive, desc, stateBase64, done, uid, generation = ++drumGeneration] (std::unique_ptr<juce::AudioPluginInstance> inst, const juce::String& err)

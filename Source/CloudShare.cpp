@@ -4,6 +4,7 @@
 
 #include "CloudShare.h"
 #include "Http.h"
+#include "SecretStore.h"
 
 namespace CloudShare
 {
@@ -37,17 +38,50 @@ juce::String peaksJson (const juce::AudioBuffer<float>& b, double sr, int count)
 }
 
 // ---------------------------------------------------------------- signing in
+static const char* const secretName = "cloudForgeKey";
+static juce::String keyInMemory;   // (so the system's store is asked once, not every time the window redraws)
+
+static void saveKey (juce::PropertySet& s, const juce::String& key)
+{
+    const bool stored = SecretStore::store().write (secretName, key.toStdString());
+    if (stored) { s.setValue ("cloudForgeKeyStored", true); s.removeValue ("cloudForgeKey"); keyInMemory = key; return; }
+    s.setValue ("cloudForgeKey", key);   // (no password store on this computer)
+    s.removeValue ("cloudForgeKeyStored");
+}
+
 Account loadAccount (juce::PropertySet& s)
 {
-    return { s.getValue ("cloudForgeKey"), s.getValue ("cloudForgeUser"), s.getValue ("cloudForgeName") };
+    Account a { s.getValue ("cloudForgeKey"), s.getValue ("cloudForgeUser"), s.getValue ("cloudForgeName"),
+                s.getValue ("cloudForgeKeyTime", "0").getLargeIntValue() };
+    if (a.key.isNotEmpty()) saveKey (s, a.key);   // (from before 2.4.5 Beta 4, or there was no store then: move it if there is one now)
+    else if (s.getBoolValue ("cloudForgeKeyStored"))
+    {
+        if (keyInMemory.isEmpty()) keyInMemory = SecretStore::store().read (secretName);
+        a.key = keyInMemory;
+    }
+    return a;
 }
 
 void saveAccount (juce::PropertySet& s, const Account& a)
 {
-    if (! a.connected()) { s.removeValue ("cloudForgeKey"); s.removeValue ("cloudForgeUser"); s.removeValue ("cloudForgeName"); return; }
-    s.setValue ("cloudForgeKey", a.key);
+    if (! a.connected())
+    {
+        if (s.getBoolValue ("cloudForgeKeyStored")) SecretStore::store().remove (secretName);
+        keyInMemory.clear();
+        for (auto* k : { "cloudForgeKey", "cloudForgeKeyStored", "cloudForgeKeyTime", "cloudForgeUser", "cloudForgeName" }) s.removeValue (k);
+        return;
+    }
+    saveKey (s, a.key);
     s.setValue ("cloudForgeUser", a.username);
     s.setValue ("cloudForgeName", a.displayName);
+    s.setValue ("cloudForgeKeyTime", juce::String (a.keyTimeMs));
+}
+
+void forgetAccount (juce::PropertySet& s, const juce::String& badKey)
+{
+    if (s.getBoolValue ("cloudForgeKeyStored"))
+        if (const juce::String now = SecretStore::store().read (secretName); now.isNotEmpty() && now != badKey) { keyInMemory = now; return; }
+    saveAccount (s, {});
 }
 
 static juce::String str (const juce::var& v, const char* k) { return v.getProperty (k, {}).toString(); }
@@ -136,7 +170,7 @@ Poll pollLink (const Link& l, Account& account, juce::String& error)
     if (r.status == 200 && str (j, "access_token").startsWith ("rfk_"))
     {
         const auto user = j.getProperty ("user", {});
-        account = { str (j, "access_token"), str (user, "username"), str (user, "display_name") };
+        account = { str (j, "access_token"), str (user, "username"), str (user, "display_name"), juce::Time::currentTimeMillis() };
         return Poll::approved;
     }
     const auto code = str (j, "error");
@@ -154,6 +188,32 @@ static juce::StringArray authHeaders (const Account& a, bool json = true)
     return h;
 }
 
+bool renewalDue (const Account& a, juce::int64 now)
+{
+    constexpr juce::int64 day = 24 * 60 * 60 * 1000;
+    return a.connected() && (now - a.keyTimeMs > 30 * day || a.keyTimeMs - now > day);   // (or the clock was wrong when it was made)
+}
+
+Renewal renewKey (const Account& a)
+{
+    Renewal n;
+    n.account = a;
+    if (! renewalDue (a, juce::Time::currentTimeMillis())) return n;
+    const auto r = Http::send ("POST", siteUrl() + "/api/app/key/renew", authHeaders (a), "{}", 20, 64 * 1024);
+    if (r.status == 401) { n.signedOut = true; return n; }
+    const auto key = str (r.json(), "access_token");
+    if (r.status != 200 || ! key.startsWith ("rfk_")) return n;
+    n.account.key = key;
+    n.account.keyTimeMs = juce::Time::currentTimeMillis();
+    n.changed = true;
+    return n;
+}
+
+bool cancelKey (const Account& a)
+{
+    return Http::send ("DELETE", siteUrl() + "/api/app/key", authHeaders (a, false), {}, 15, 64 * 1024).status == 200;
+}
+
 Storage storage (const Account& a)
 {
     Storage s;
@@ -162,6 +222,7 @@ Storage storage (const Account& a)
     if (r.status != 200) { s.error = errorOf (r, "Couldn't read your CloudForge account"); return s; }
     const auto j = r.json();
     s.used = (juce::int64) j.getProperty ("profile", {}).getProperty ("storage_used", 0);
+    s.allowRemixes = (bool) j.getProperty ("profile", {}).getProperty ("allow_remixes", true);
     s.limit = (juce::int64) j.getProperty ("limits", {}).getProperty ("max_user_bytes", 0);
     return s;
 }
@@ -181,10 +242,10 @@ juce::String uploadSummary (bool withProject, const juce::String& who, bool from
         t << "  - That it was imported from RiffWorks, with its import report card: the grade, each riff's tempo, time signature, "
              "layers, drums and effects, and the import notes (not the RiffWorks file's name)\n";
     if (withProject)
-        t << (riff ? "  - The riff as a RiffForge project: its recordings, with plugin settings, so anyone can download it and remix it (not the rest of the song)\n"
-                   : "  - The RiffForge project: every recording in the song, with plugin settings, so anyone can download it and remix it\n");
+        t << (riff ? "  - Because you allow remixing: the riff as a RiffForge project, with its recordings and plugin settings, so anyone can download it and remix it (not the rest of the song)\n"
+                   : "  - Because you allow remixing: the RiffForge project, with every recording in the song and its plugin settings, so anyone can download it and remix it\n");
     else
-        t << "\nYour recordings and plugin settings are not uploaded (the project isn't included).\n";
+        t << "\nRemixing is off: your separate recordings and plugin settings are not uploaded, and there's no project to download.\n";
     t << "\nBy sharing, you confirm you have the right to share everything in this song (your playing, any samples, loops "
          "or covers), and that it follows the CloudForge rules (thecloudforge.io/rules). You can delete it on the site at any time.";
     return t;
@@ -203,6 +264,7 @@ juce::String songJson (const Song& s, juce::int64 oggBytes, juce::int64 peaksByt
     f->setProperty ("ogg", oggBytes);
     f->setProperty ("peaks", peaksBytes);
     if (projectBytes > 0) f->setProperty ("project", projectBytes);
+    o->setProperty ("allow_remix", s.allowRemix && projectBytes > 0);
     o->setProperty ("files", juce::var (f));
     auto names = [] (const juce::StringArray& a, int most)
     {
@@ -224,13 +286,17 @@ juce::String songJson (const Song& s, juce::int64 oggBytes, juce::int64 peaksByt
     return juce::JSON::toString (juce::var (o), true);
 }
 
-Result share (const Account& a, const Song& song, const Files& files, const std::function<void (const juce::String&, double)>& step)
+Result share (const Account& a, const Song& song, const Files& files, const std::function<void (const juce::String&, double)>& step,
+              const std::function<bool()>& stop)
 {
     Result res;
     auto say = [&] (const juce::String& s, double p) { if (step) step (s, p); };
     const bool withProject = files.project.existsAsFile();
     const auto projectBytes = withProject ? files.project.getSize() : (juce::int64) 0;
 
+    auto stopped = [&] { if (! stop || ! stop()) return false; res.error = "Cancelled. Nothing was published."; return true; };
+
+    if (stopped()) return res;
     say ("Starting the upload", 0.0);
     const auto start = Http::send ("POST", siteUrl() + "/api/songs", authHeaders (a),
                                    songJson (song, files.ogg.getSize(), files.peaks.getSize(), projectBytes), 30, 1024 * 1024);
@@ -245,13 +311,16 @@ Result share (const Account& a, const Song& song, const Files& files, const std:
     const auto uploads = j.getProperty ("uploads", {});
     for (size_t i = 0; i < parts.size(); ++i)
     {
+        if (stopped()) return res;
         say (parts[i].label, 0.05 + 0.85 * (double) i / (double) parts.size());
         auto path = str (uploads, parts[i].kind);
         if (! path.startsWith ("/api/")) path = "/api/songs/" + id + "/files/" + parts[i].kind;
-        const auto r = Http::sendFile ("PUT", siteUrl() + path, authHeaders (a, false), parts[i].file, 900);
+        const auto r = Http::sendFile ("PUT", siteUrl() + path, authHeaders (a, false), parts[i].file, 900, stop);
+        if (stopped()) return res;
         if (r.status != 200) { res.error = errorOf (r, juce::String ("Couldn't upload the ") + parts[i].kind + " file"); return res; }
     }
 
+    if (stopped()) return res;
     say ("Publishing", 0.92);
     const auto pub = Http::send ("POST", siteUrl() + "/api/songs/" + id + "/publish", authHeaders (a), "{}", 60, 1024 * 1024);
     if (pub.status != 200) { res.error = errorOf (pub, "CloudForge couldn't publish the song"); return res; }

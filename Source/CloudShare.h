@@ -12,7 +12,9 @@
 // Signing in goes through the website ("Connect RiffForge"), the way a TV signs in to a streaming service,
 // so the website's two-factor and CAPTCHA work and RiffForge never sees a password: RiffForge gets a code,
 // the artist approves it on thecloudforge.io, and RiffForge collects its own key. The key can only upload
-// songs and read the account's storage; it's kept in RiffForge's settings and can be disconnected on the site.
+// songs and read the account's storage. It's kept in the system's password store (SecretStore; RiffForge's settings if
+// there is none), swapped for a new one every month or so, and cancelled on the site by Disconnect. A key that isn't
+// used for 90 days stops working.
 //
 // The network calls block: call them from a background thread.
 namespace CloudShare
@@ -43,11 +45,21 @@ namespace CloudShare
     struct Account
     {
         juce::String key, username, displayName;
+        juce::int64 keyTimeMs = 0;   // when this key was made (0: not known, so it's due for renewal)
         bool connected() const { return key.isNotEmpty(); }
         juce::String shownName() const { return displayName.isNotEmpty() ? displayName + " (@" + username + ")" : "@" + username; }
     };
     Account loadAccount (juce::PropertySet&);
     void saveAccount (juce::PropertySet&, const Account&);   // an empty account forgets it
+    // Forgets a key the site said is no longer good, unless another copy of RiffForge has saved a newer one since.
+    void forgetAccount (juce::PropertySet&, const juce::String& badKey);
+
+    // 2.4.5: swaps a key older than 30 days for a new one. The old one keeps working until the new one is first used,
+    // so save it before using it. No change if it isn't due, or the site can't be reached.
+    bool renewalDue (const Account&, juce::int64 nowMs);
+    struct Renewal { bool changed = false, signedOut = false; Account account; };
+    Renewal renewKey (const Account&);
+    bool cancelKey (const Account&);   // Disconnect: the key stops working on the site. false: the site couldn't be reached
 
     struct Link
     {
@@ -62,7 +74,8 @@ namespace CloudShare
     Poll pollLink (const Link&, Account& account, juce::String& error);
 
     // ---------------------------------------------------------------- the account
-    struct Storage { juce::int64 used = 0, limit = 0; juce::String error; bool signedOut = false; };
+    struct Storage { juce::int64 used = 0, limit = 0; bool allowRemixes = true;   // allowRemixes: the artist's own switch on the site, for all their songs
+                     juce::String error; bool signedOut = false; };
     Storage storage (const Account&);
 
     // ---------------------------------------------------------------- uploading
@@ -76,6 +89,7 @@ namespace CloudShare
         bool riff = false;   // 2.4.5: one riff (CloudForge's Riffs), not a whole song: sent as "kind": "riff"
         int riffBars = 0;    // ...its bars and time signature ("7/8"), for the riff's page
         juce::String riffMeter;
+        bool allowRemix = false;   // 2.4.5: "Allow remixing": the project is shared too, and others may share remixes
         juce::StringArray tunings, guitars;   // 2.4.5: picked from instruments() (optional)
     };
     struct Files { juce::File ogg, peaks, project; };   // project: optional (an empty File leaves it out)
@@ -90,7 +104,10 @@ namespace CloudShare
 
     struct Result { bool ok = false; juce::String url, error; bool signedOut = false; };
     // Starts the song, uploads each file and publishes it. `step` hears "Uploading the mix" etc.
-    Result share (const Account&, const Song&, const Files&, const std::function<void (const juce::String& step, double progress)>& step);
+    // `stop` is asked before each step and while files are sent: true gives up, and nothing is published
+    // (the site clears away an unfinished upload within a day or two).
+    Result share (const Account&, const Song&, const Files&, const std::function<void (const juce::String& step, double progress)>& step,
+                  const std::function<bool()>& stop = {});
 
     // Size caps the site enforces (bytes)
     constexpr juce::int64 maxOggBytes = 15 * 1024 * 1024, maxProjectBytes = 25 * 1024 * 1024, maxPeaksBytes = 256 * 1024;
