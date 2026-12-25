@@ -51,6 +51,16 @@ ShareCloudForge::ShareCloudForge (AppState& s, AudioEngine& e) : st (s), engine 
     guitarsBtn.onClick = [this] { pickFrom (false); };
     tuningsBtn.setTooltip ("The tunings used in it. Pick as many as apply.");
     guitarsBtn.setTooltip ("The guitars and basses played on it. Pick as many as apply.");
+    {   // (the original as "id|artist|title"; "-" when it was unticked)
+        const auto saved = juce::StringArray::fromTokens (st.props.getUserSettings()->getValue (pickKey ("Remix")), "|", {});
+        if (saved.size() >= 3) original = { saved[0], saved.joinIntoString ("|", 2), saved[1], {}, {}, false };
+        remixBox.setToggleState (original.id.isNotEmpty(), juce::dontSendNotification);
+    }
+    remixBox.setTooltip ("CloudForge links the two songs to each other, and the original's artist can be told about yours.");
+    remixBox.onClick = [this] { showRemix(); };
+    remixBtn.onClick = [this] { openPicker(); };
+    remixLbl.setFont (juce::FontOptions (13.0f));
+    remixLbl.setMinimumHorizontalScale (0.8f);
     topics.addTokens (st.props.getUserSettings()->getValue (pickKey ("Topics")), "|", {});
     explicitBox.setToggleState (st.props.getUserSettings()->getBoolValue (pickKey ("Explicit")), juce::dontSendNotification);
     explicitBox.setTooltip ("CloudForge shows an EXPLICIT badge and asks people before it plays. You can change it later on the song's page.");
@@ -103,14 +113,16 @@ ShareCloudForge::ShareCloudForge (AppState& s, AudioEngine& e) : st (s), engine 
 
     for (auto* c : std::initializer_list<juce::Component*> { &heading, &accountLabel, &codeLabel, &note, &status, &connectBtn, &disconnectBtn, &openPageBtn,
                                                              &shareBtn, &closeBtn, &titleLbl, &genreLbl, &descLbl, &title, &genre, &desc, &includeProject, &bar,
-                                                             &whatLbl, &what, &tuningsLbl, &guitarsLbl, &tuningsBtn, &guitarsBtn, &explicitBox, &topicsBtn })
+                                                             &whatLbl, &what, &tuningsLbl, &guitarsLbl, &tuningsBtn, &guitarsBtn, &explicitBox, &topicsBtn, &remixBox, &remixLbl, &remixBtn })
         addAndMakeVisible (c);
     includeProject.setTooltip ("Off: only the mix and a small file with the song's details (gear, effects, riffs, credits) are sent. "
                                "On: the whole project goes too, and others may share remixes of it.");
     bar.setVisible (false);
     status.setFont (juce::FontOptions (13.0f));
-    setSize (580, 662);
+    setSize (580, 706);
+    showRemix();
     refreshAccount();
+    findOriginal();
     renewKey();
 }
 
@@ -170,6 +182,13 @@ void ShareCloudForge::resized()
     explicitRow.removeFromRight (8);
     explicitBox.setBounds (explicitRow);
     r.removeFromBottom (6);
+    auto remixRow = r.removeFromBottom (32);
+    remixBtn.setBounds (remixRow.removeFromRight (200).withSizeKeepingCentre (200, 28));
+    remixRow.removeFromRight (8);
+    remixLbl.setBounds (remixRow.withTrimmedLeft (18));
+    remixBox.setBounds (r.removeFromBottom (26));
+    r.removeFromBottom (6);
+    if (picker) picker->setBounds (getLocalBounds());
     desc.setBounds (r);
 }
 
@@ -182,9 +201,10 @@ void ShareCloudForge::setStatus (const juce::String& s, bool error)
 void ShareCloudForge::setBusy (bool b, const juce::String& s)
 {
     busy = b;
-    for (auto* c : std::initializer_list<juce::Component*> { &title, &genre, &desc, &includeProject, &shareBtn, &disconnectBtn, &connectBtn, &what, &tuningsBtn, &guitarsBtn, &explicitBox })
+    for (auto* c : std::initializer_list<juce::Component*> { &title, &genre, &desc, &includeProject, &shareBtn, &disconnectBtn, &connectBtn, &what, &tuningsBtn, &guitarsBtn, &explicitBox, &remixBox })
         c->setEnabled (! b);
     topicsBtn.setEnabled (! b && explicitBox.getToggleState());
+    showRemix();
     closeBtn.setButtonText (b ? "CANCEL" : "CLOSE");
     bar.setVisible (b);
     status.setVisible (! b);
@@ -285,6 +305,9 @@ void ShareCloudForge::timerCallback()
                 CloudShare::saveAccount (*sp->st.props.getUserSettings(), a);
                 sp->st.props.saveIfNeeded();
                 sp->setStatus ("Connected. You can share now.");
+                sp->account = a;
+                sp->showRemix();
+                sp->findOriginal();
             }
             else sp->setStatus (result == CloudShare::Poll::expired ? juce::String ("The code ran out. Press Connect to get a new one.") : err, true);
             sp->refreshAccount();
@@ -374,6 +397,66 @@ void ShareCloudForge::pickFrom (bool tuningList)
                      });
 }
 
+void ShareCloudForge::showRemix()
+{
+    const bool on = remixBox.getToggleState(), picked = original.id.isNotEmpty();
+    remixBtn.setButtonText (picked ? "CHANGE THE ORIGINAL..." : "PICK THE ORIGINAL...");
+    remixBtn.setEnabled (on && ! busy && account.connected());
+    remixBtn.setTooltip (account.connected() ? "Search CloudForge for the song, or pick it from your favorites." : "Connect to CloudForge first.");
+    remixLbl.setText (! on ? juce::String() : picked ? original.shownName() : "Which song?", juce::dontSendNotification);
+    remixLbl.setTooltip (on && picked ? original.shownName() : juce::String());
+    remixLbl.setColour (juce::Label::textColourId, picked ? Theme::text : Theme::muted);
+}
+
+void ShareCloudForge::findOriginal()
+{   // (only for a downloaded project, and not over a choice made before)
+    if (st.project.sharedId.isEmpty() || ! account.connected() || st.props.getUserSettings()->getValue (pickKey ("Remix")).isNotEmpty()) return;
+    juce::Thread::launch ([alive = alive, sp = juce::Component::SafePointer<ShareCloudForge> (this), acc = account, id = st.project.sharedId]
+    {
+        const auto found = CloudShare::findRemixSource (acc, id);
+        if (! found || found->username == acc.username) return;   // (your own song, downloaded again, isn't a remix)
+        juce::MessageManager::callAsync ([alive, sp, found]
+        {
+            if (! alive->load() || sp == nullptr || sp->busy || sp->remixBox.getToggleState() || sp->original.id.isNotEmpty()) return;
+            sp->original = *found;
+            sp->remixBox.setToggleState (true, juce::dontSendNotification);
+            sp->showRemix();
+            sp->setStatus ("The original is filled in: this song's project was downloaded from CloudForge.");
+        });
+    });
+}
+
+void ShareCloudForge::openPicker()
+{
+    picker = std::make_unique<RemixPicker> (account);
+    auto close = [sp = juce::Component::SafePointer<ShareCloudForge> (this)]
+    {   // (after the click that asked for it has finished)
+        juce::MessageManager::callAsync ([sp] { if (sp != nullptr) { sp->picker.reset(); if (sp->remixBtn.isShowing()) sp->remixBtn.grabKeyboardFocus(); } });
+    };
+    picker->onClose = close;
+    picker->onPick = [this, close] (const CloudShare::RemixSource& s) { original = s; showRemix(); setStatus ({}); close(); };
+    addAndMakeVisible (*picker);
+    picker->setBounds (getLocalBounds());
+    picker->search();
+}
+
+void ShareCloudForge::showRemixForTesting (bool picking)
+{
+    const auto found = CloudShare::parseRemixSources (juce::JSON::parse (R"({"songs":[
+        {"id":"1","title":"Copper Sky","artist":"Ben R","genre":"Blues","play_count":96},
+        {"id":"2","title":"Burn It Down","artist":"Cass Lowe","genre":"Metal","play_count":128,"explicit":true},
+        {"id":"3","title":"Low Tide","artist":"Mara V","genre":"Rock","play_count":1,"kind":"riff"}]})"));
+    original = found.songs.front();
+    remixBox.setToggleState (true, juce::dontSendNotification);
+    showRemix();
+    picker.reset();
+    if (! picking) return;
+    picker = std::make_unique<RemixPicker> (account);
+    addAndMakeVisible (*picker);
+    picker->setBounds (getLocalBounds());
+    picker->show (found);
+}
+
 std::vector<juce::String> ShareCloudForge::segments() const
 {
     if (! riffMode()) return st.project.songSegments();
@@ -400,6 +483,7 @@ void ShareCloudForge::share()
     const bool riff = riffMode();
     if (title.getText().trim().isEmpty()) { setStatus (riff ? "Give the riff a title first." : "Give the song a title first.", true); title.grabKeyboardFocus(); return; }
     if (genre.getSelectedId() == 0) { setStatus ("Pick a genre first (or Other).", true); genre.showPopup(); return; }
+    if (remixBox.getToggleState() && original.id.isEmpty()) { setStatus ("Pick the song it's a remix of, or untick the remix box.", true); return; }
     const auto segs = segments();
     if (segs.empty()) { setStatus (riff ? "That riff isn't in the song any more. Pick the whole song, or reopen this window." : "The song is empty. Add riffs to the song first.", true); return; }
     if (riff)
@@ -415,7 +499,7 @@ void ShareCloudForge::share()
         .withTitle ("Share \"" + title.getText().trim() + "\" to CloudForge" + (riff ? " Riffs?" : "?"))
         .withMessage (CloudShare::uploadSummary (includeProject.getToggleState(), account.connected() ? account.shownName() : juce::String(),
                                                  st.project.importedFrom.isObject(), riff,
-                                                 explicitBox.getToggleState(), topics))
+                                                 explicitBox.getToggleState(), topics, remixBox.getToggleState() ? original : CloudShare::RemixSource()))
         .withButton ("I agree, share it").withButton ("Read the rules").withButton ("Cancel")
         .withAssociatedComponent (this),
         [sp = juce::Component::SafePointer<ShareCloudForge> (this)] (int r)
@@ -447,6 +531,9 @@ void ShareCloudForge::upload()
     st.props.getUserSettings()->setValue (pickKey ("Topics"), topics.joinIntoString ("|"));
     st.props.getUserSettings()->setValue (pickKey ("Tunings"), tunings.joinIntoString ("|"));
     st.props.getUserSettings()->setValue (pickKey ("Guitars"), guitars.joinIntoString ("|"));
+    if (remixBox.getToggleState()) song.remixOf = original.id;
+    if (remixBox.getToggleState() || original.id.isNotEmpty())
+        st.props.getUserSettings()->setValue (pickKey ("Remix"), remixBox.getToggleState() ? original.id + "|" + original.artist.replaceCharacter ('|', '/') + "|" + original.title : juce::String ("-"));
     if (auto* r = riff ? st.project.findRiff (riffId) : nullptr)
     {
         song.riffBars = r->bars;
@@ -530,6 +617,7 @@ void ShareCloudForge::upload()
         if (withProject && ! cancel->load())
         {
             say ("Packing the project", 0.5);
+            proj->sharedId = song.sharedId = juce::Uuid().toDashedString();   // (so a remix made from the download finds this song)
             juce::String err;
             if (! saveProjectFile (*proj, projectTmp.getFile(), err, only.isEmpty() ? nullptr : &only)) { res.error = "Couldn't pack the project: " + err; finish (res); return; }
             if (projectTmp.getFile().getSize() > CloudShare::maxProjectBytes)

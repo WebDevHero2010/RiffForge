@@ -227,6 +227,45 @@ Storage storage (const Account& a)
     return s;
 }
 
+// ---------------------------------------------------------------- remixes
+RemixSearch parseRemixSources (const juce::var& v)
+{
+    RemixSearch out;
+    if (auto* a = v.getProperty ("songs", {}).getArray())
+        for (auto& s : *a)
+        {
+            RemixSource r { str (s, "id"), str (s, "title"), str (s, "artist"), str (s, "username"), {}, (bool) s.getProperty ("explicit", false) };
+            if (r.id.isEmpty() || r.title.isEmpty()) continue;
+            const int plays = (int) s.getProperty ("play_count", 0);
+            juce::StringArray info { str (s, "kind") == "riff" ? "Riff" : "", str (s, "genre"), juce::String (plays) + (plays == 1 ? " listen" : " listens") };
+            info.removeEmptyStrings();
+            r.info = info.joinIntoString (juce::String::fromUTF8 (" \u00b7 "));
+            out.songs.push_back (r);
+        }
+    return out;
+}
+
+static RemixSearch askRemixSources (const Account& a, const juce::String& query)
+{
+    const auto r = Http::send ("GET", siteUrl() + "/api/remix-sources?" + query, authHeaders (a, false), {}, 15, 256 * 1024);
+    if (r.status == 200) return parseRemixSources (r.json());
+    RemixSearch out;
+    out.error = errorOf (r, "CloudForge couldn't search");
+    return out;
+}
+
+RemixSearch findRemixSources (const Account& a, const juce::String& text, bool onlyFavorites)
+{
+    return askRemixSources (a, "q=" + juce::URL::addEscapeChars (text.trim(), true) + (onlyFavorites ? "&favorites=1" : ""));
+}
+
+std::optional<RemixSource> findRemixSource (const Account& a, const juce::String& sharedId)
+{
+    if (sharedId.isEmpty()) return {};
+    const auto found = askRemixSources (a, "share=" + juce::URL::addEscapeChars (sharedId, true));
+    return found.songs.empty() ? std::nullopt : std::optional<RemixSource> (found.songs.front());
+}
+
 // ---------------------------------------------------------------- uploading
 const juce::StringArray& explicitTopicNames()
 {
@@ -241,7 +280,8 @@ static const juce::StringArray& explicitTopicIds()
     return ids;
 }
 
-juce::String uploadSummary (bool withProject, const juce::String& who, bool fromRiffWorks, bool riff, bool explicitSong, const juce::StringArray& explicitTopics)
+juce::String uploadSummary (bool withProject, const juce::String& who, bool fromRiffWorks, bool riff, bool explicitSong, const juce::StringArray& explicitTopics,
+                            const RemixSource& remixOf)
 {
     const juce::String it = riff ? "riff" : "song";
     juce::String t;
@@ -250,6 +290,8 @@ juce::String uploadSummary (bool withProject, const juce::String& who, bool from
       << (riff ? "  - This riff, played once and mixed down (OGG at -14 LUFS), and its waveform, in CloudForge's Riffs\n"
                : "  - The whole song, mixed down (OGG at -14 LUFS), and its waveform\n")
       << "  - The title, genre, tunings and guitars you picked, and what you wrote about it\n"
+      << (remixOf.id.isNotEmpty() ? "  - That it's a remix of " + remixOf.shownName() + ": both pages link to each other, and " + remixOf.artist + " can be told about it\n"
+                                  : juce::String())
       << (explicitSong ? "  - That it's explicit" + (explicitTopics.isEmpty() ? juce::String() : " (" + explicitTopics.joinIntoString (", ") + ")")
                              + ": it gets a badge, and people are asked before it plays\n"
                        : juce::String())
@@ -296,6 +338,8 @@ juce::String songJson (const Song& s, juce::int64 oggBytes, juce::int64 peaksByt
     };
     if (! s.tunings.isEmpty()) o->setProperty ("tunings", names (s.tunings, 20));
     if (! s.guitars.isEmpty()) o->setProperty ("guitars", names (s.guitars, 20));
+    if (s.remixOf.isNotEmpty()) o->setProperty ("remix_of", s.remixOf);
+    if (s.sharedId.isNotEmpty() && projectBytes > 0) o->setProperty ("share_id", s.sharedId);
     if (s.explicitSong)
     {
         o->setProperty ("explicit", true);

@@ -127,6 +127,7 @@ target_sources(RiffForge PRIVATE
     Source/CloudShare.cpp
     Source/SecretStore.cpp
     Source/ShareCloudForge.cpp
+    Source/RemixPicker.cpp
     Source/Feedback.cpp
     Source/SendFeedback.cpp
     Source/LayerEditor.cpp

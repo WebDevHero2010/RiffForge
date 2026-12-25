@@ -7386,6 +7386,31 @@ int main (int argc, char** argv)
                        && marked.contains ("explicit (Violence)") && marked.contains ("everything in this riff") && marked.contains ("already downloaded"),
                    "cloudforge 2.4.5: the box before an upload covers explicit songs, and says downloaded projects stay with people");
         }
+        {   // remixes: the original is sent with the song, and a shared project carries an id that finds it again
+            const auto found = CloudShare::parseRemixSources (juce::JSON::parse (R"({"songs":[{"id":"abc","title":"Copper Sky","artist":"Ben R","username":"benr","genre":"Blues","play_count":1,"explicit":true},{"title":"no id"}]})"));
+            CHECK (found.songs.size() == 1 && found.songs[0].isExplicit && found.songs[0].info.contains ("Blues") && found.songs[0].info.endsWith ("1 listen")
+                       && CloudShare::parseRemixSources ({}).songs.empty(),
+                   "cloudforge 2.4.5: the songs a remix can be of are read from the site's answer");
+            CloudShare::Song s; s.title = "T"; s.sharedId = "11111111-2222-3333-4444-555555555555";
+            const auto plain = juce::JSON::parse (CloudShare::songJson (s, 10, 10, 0));
+            s.remixOf = found.songs[0].id;
+            const auto remix = juce::JSON::parse (CloudShare::songJson (s, 10, 10, 10));
+            const auto box = CloudShare::uploadSummary (true, {}, false, false, false, {}, found.songs[0]);
+            CHECK (! plain.hasProperty ("remix_of") && ! plain.hasProperty ("share_id") && remix["remix_of"].toString() == "abc" && remix["share_id"].toString() == s.sharedId
+                       && box.contains ("remix of \"Copper Sky\" by Ben R") && ! CloudShare::uploadSummary (true, {}).contains ("a remix of"),
+                   "cloudforge 2.4.5: a remix names its original, in the upload and in the box before it");
+            Project p = Project::createDefault(), back;
+            const auto file = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("rf-shared-id.riffforge");
+            juce::String err;
+            p.sharedId = s.sharedId;
+            const bool kept = saveProjectFile (p, file, err) && loadProjectFile (back, file, err) && back.sharedId == s.sharedId;
+            p.sharedId = "not an id";
+            const bool dropped = saveProjectFile (p, file, err) && loadProjectFile (back, file, err) && back.sharedId.isEmpty();
+            file.deleteFile();
+            p.sharedId = s.sharedId;
+            prepareForSharing (p);
+            CHECK (kept && dropped && p.sharedId.isEmpty(), "cloudforge 2.4.5: a downloaded project keeps its CloudForge id through saves, and sharing starts a new one");
+        }
         {   // Allow remixing goes with the project; Cancel stops before anything is sent
             CloudShare::Song s; s.title = "T"; s.allowRemix = true;
             const auto on = juce::JSON::parse (CloudShare::songJson (s, 10, 10, 10)), noFile = juce::JSON::parse (CloudShare::songJson (s, 10, 10, 0));

@@ -78,6 +78,16 @@ namespace CloudShare
                      juce::String error; bool signedOut = false; };
     Storage storage (const Account&);
 
+    // ---------------------------------------------------------------- remixes
+    // 2.4.5: a song on CloudForge that this artist's song can be a remix of. The site leaves out songs and artists with
+    // remixing off.
+    struct RemixSource { juce::String id, title, artist, username, info; bool isExplicit = false;
+                         juce::String shownName() const { return title.quoted() + " by " + artist; } };
+    struct RemixSearch { std::vector<RemixSource> songs; juce::String error; };
+    RemixSearch parseRemixSources (const juce::var&);
+    RemixSearch findRemixSources (const Account&, const juce::String& text, bool onlyFavorites);   // words, or a song's link
+    std::optional<RemixSource> findRemixSource (const Account&, const juce::String& sharedId);     // the song a downloaded project is from
+
     // ---------------------------------------------------------------- uploading
     struct Song
     {
@@ -93,12 +103,14 @@ namespace CloudShare
         juce::StringArray tunings, guitars;   // 2.4.5: picked from instruments() (optional)
         bool explicitSong = false;            // 2.4.5: strong language or a sensitive topic: people are asked before it plays
         juce::StringArray explicitTopics;     // ...which (names from explicitTopicNames(), optional)
+        juce::String remixOf;                 // 2.4.5: the CloudForge song it's a remix of (RemixSource::id)
+        juce::String sharedId;                // 2.4.5: the id in the shared project (Project::sharedId)
     };
     struct Files { juce::File ogg, peaks, project; };   // project: optional (an empty File leaves it out)
 
     // 2.4.5: what an upload sends, in plain words, for the box that has to be agreed to before every upload
     juce::String uploadSummary (bool withProject, const juce::String& who, bool fromRiffWorks = false, bool riff = false,
-                                bool explicitSong = false, const juce::StringArray& explicitTopics = {});
+                                bool explicitSong = false, const juce::StringArray& explicitTopics = {}, const RemixSource& remixOf = {});
     // What can make a song explicit, as shown on CloudForge
     const juce::StringArray& explicitTopicNames();
     // CloudForge's longest riff (the site checks it too, and its message is shown if it changes)

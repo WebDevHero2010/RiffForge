@@ -240,10 +240,13 @@ struct Project
     juce::String referenceFile;         // 2.4.5: REFERENCE TRACK: a mix to compare the song with (the file's full path; not undone)
     std::vector<Riff> riffs;
     std::vector<SongBlock> song;
-    juce::String versionName = "Main";
+    juce::String versionName = "Main";     // 2.4.5: the name of the arrangement in `song`
     // 2.4.5: when the song began as a RiffWorks import: {"app": "RiffWorks", "file": "Song.rws", "importedAt": "2026-12-24",
     // "appVersion": "2.4.5"}. Kept through every save (CloudForge shows these songs as started in RiffWorks).
-    juce::var importedFrom;     // 2.4.5: the name of the arrangement in `song`
+    juce::var importedFrom;
+    // 2.4.5: the id a project shared on CloudForge carries, so a song made from the download finds its original
+    // (CloudShare::findRemixSource). Empty for songs that weren't downloaded.
+    juce::String sharedId;
     std::vector<SongVersion> versions;     // and the song's other arrangements (SongVersion)
     // Switches to versions[i] (the one playing now takes its place in the list). False if there's no such version.
     bool switchVersion (int i);
