@@ -19,6 +19,18 @@ bool enabled()
     return juce::SystemStats::getEnvironmentVariable ("RIFFFORGE_CLOUDFORGE", {}).trim() == "1";
 }
 
+void trimSilentEnd (juce::AudioBuffer<float>& b, double sr)
+{
+    const int n = b.getNumSamples(), musicEnds = juce::jmax (0, n - (int) (2.0 * sr));
+    const float silent = juce::Decibels::decibelsToGain (-60.0f);
+    int last = musicEnds;
+    for (int ch = 0; ch < b.getNumChannels(); ++ch)
+        for (int i = n; --i >= last;)
+            if (std::abs (b.getSample (ch, i)) > silent) { last = i + 1; break; }
+    if (last > musicEnds) last = juce::jmin (n, last + (int) (0.05 * sr));   // (a little room after the last echo)
+    if (last < n && last > 0) b.setSize (b.getNumChannels(), last, true);
+}
+
 juce::String peaksJson (const juce::AudioBuffer<float>& b, double sr, int count)
 {
     const int n = b.getNumSamples();
@@ -144,12 +156,28 @@ static juce::String errorOf (const Http::Response& r, const juce::String& fallba
 
 static const juce::StringArray jsonHeaders { "Content-Type: application/json", "Accept: application/json" };
 
-Link startLink (const juce::String& appName)
+juce::String appName()
+{
+    const auto type = juce::SystemStats::getOperatingSystemType();
+    const juce::String os = (type & juce::SystemStats::Windows) != 0 ? "Windows" : (type & juce::SystemStats::MacOSX) != 0 ? "macOS" : "Linux";
+    // "Windows 11", "Mac OSX 15.7.1" (a version that isn't just numbers is left out)
+    const auto version = juce::SystemStats::getOperatingSystemName().fromLastOccurrenceOf (" ", false, false);
+    const bool numbers = version.containsOnly ("0123456789.") && version.isNotEmpty() && os != "Linux";
+    return "RiffForge " + juce::String (ProjectInfo::versionString) + " on " + os + (numbers ? " " + version : juce::String());
+}
+
+juce::var linkRequest (const juce::String& computerName)
+{
+    auto* o = new juce::DynamicObject();
+    o->setProperty ("app", appName());
+    if (computerName.trim().isNotEmpty()) o->setProperty ("device", computerName.trim().substring (0, 63));
+    return juce::var (o);
+}
+
+Link startLink()
 {
     Link l;
-    auto* o = new juce::DynamicObject();
-    o->setProperty ("app", appName);
-    const auto r = Http::send ("POST", siteUrl() + "/api/app/link", jsonHeaders, juce::JSON::toString (juce::var (o), true), 20, 64 * 1024);
+    const auto r = Http::send ("POST", siteUrl() + "/api/app/link", jsonHeaders, juce::JSON::toString (linkRequest (juce::SystemStats::getComputerName()), true), 20, 64 * 1024);
     const auto j = r.json();
     if (r.status != 200 || str (j, "device_code").isEmpty()) { l.error = errorOf (r, "CloudForge couldn't start signing in"); return l; }
     l.deviceCode = str (j, "device_code");

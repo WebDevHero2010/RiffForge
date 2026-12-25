@@ -38,6 +38,9 @@ namespace CloudShare
     constexpr int oggKbps = 160;               // about 1.2 MB a minute: a 12-minute song fits the site's 15 MB
     constexpr int peakCount = 1000;
 
+    // 2.4.5: a render ends with 2 seconds for echoes and reverb to fade out: cuts what's silent of them (under -60 dB),
+    // so the site's player doesn't run on after the music
+    void trimSilentEnd (juce::AudioBuffer<float>&, double sampleRate);
     // The site's waveform: {"version":1,"duration":184.2,"peaks":[...]}, the loudest sample of each slice, 0..1.
     juce::String peaksJson (const juce::AudioBuffer<float>&, double sampleRate, int count = peakCount);
 
@@ -67,7 +70,10 @@ namespace CloudShare
         int intervalSec = 5, expiresSec = 600;
         juce::String error;
     };
-    Link startLink (const juce::String& appName);
+    // 2.4.5: what the site calls this RiffForge in Settings and in its emails: "RiffForge 2.4.5 on Windows 11"
+    juce::String appName();
+    juce::var linkRequest (const juce::String& computerName);   // (with this computer's name, which can be changed on the site)
+    Link startLink();
 
     enum class Poll { pending, approved, expired, failed };
     // Asks once whether the code was approved; when it was, fills `account`.

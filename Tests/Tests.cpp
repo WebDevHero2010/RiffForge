@@ -7386,6 +7386,24 @@ int main (int argc, char** argv)
                        && marked.contains ("explicit (Violence)") && marked.contains ("everything in this riff") && marked.contains ("already downloaded"),
                    "cloudforge 2.4.5: the box before an upload covers explicit songs, and says downloaded projects stay with people");
         }
+        {   // the silent end of a render is cut, but not the music or an echo that's still fading
+            auto ends = [] (double music, double echo)
+            {
+                juce::AudioBuffer<float> b (2, (int) (44100 * (music + 2.0)));
+                b.clear();
+                for (int i = 0; i < (int) (44100 * echo); ++i) b.setSample (1, (int) (44100 * music) + i, 0.01f);
+                CloudShare::trimSilentEnd (b, 44100.0);
+                return b.getNumSamples() / 44100.0;
+            };
+            CHECK (std::abs (ends (3.0, 0.0) - 3.0) < 0.001 && std::abs (ends (3.0, 1.0) - 4.05) < 0.001 && std::abs (ends (3.0, 2.0) - 5.0) < 0.001,
+                   "cloudforge 2.4.5: a shared song ends with the music, not with silence");
+        }
+        {   // connecting says which computer it is
+            const auto r = CloudShare::linkRequest (" STUDIO-PC ");
+            CHECK (r["app"].toString() == CloudShare::appName() && CloudShare::appName().startsWith ("RiffForge ") && CloudShare::appName().contains (" on ")
+                       && r["device"].toString() == "STUDIO-PC" && ! CloudShare::linkRequest ({}).hasProperty ("device"),
+                   "cloudforge 2.4.5: connecting sends the computer's name and system");
+        }
         {   // remixes: the original is sent with the song, and a shared project carries an id that finds it again
             const auto found = CloudShare::parseRemixSources (juce::JSON::parse (R"({"songs":[{"id":"abc","title":"Copper Sky","artist":"Ben R","username":"benr","genre":"Blues","play_count":1,"explicit":true},{"title":"no id"}]})"));
             CHECK (found.songs.size() == 1 && found.songs[0].isExplicit && found.songs[0].info.contains ("Blues") && found.songs[0].info.endsWith ("1 listen")
