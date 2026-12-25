@@ -145,7 +145,8 @@ public:
 private:
     std::shared_ptr<const RiffWorks::Import> lastImportForTesting;
     bool importing = false;
-    void loadProject (Project&& p, const juce::File& f, bool recovering = false);
+    void loadProject (Project&& p, const juce::File& f, bool recovering = false, std::function<void()> after = {});   // (after: once it's in; the song before's plugins close first)
+    void loadProjectNow (Project&& p, const juce::File& f, bool recovering);
     void createRiff();
     void deleteRiff();
     void duplicateRiff();

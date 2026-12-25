@@ -419,6 +419,15 @@ public:
     LayerPluginLoad layerPluginLoad() const { return { layerPlugsDone, layerPlugsTotal, layerPlugNow }; }
     std::function<void()> onLayerPluginLoad;
     std::function<void (juce::AudioPluginInstance*)> onLayerPluginGone;   // about to be let go: close its editor
+    // 2.4.5 (issue #23): closing a song's plugins (another song, a new one, quitting). They're taken out of the
+    // sound at once, then closed one at a time with a moment between, as they load, so the window can say how far
+    // it is: onPluginClose is called before each one closes, and once more when the last has (total is 0 then).
+    // then() runs once they're all gone; at once when the song has none.
+    void closePlugins (std::function<void()> then);
+    bool isClosingPlugins() const { return ! closing.empty() || closingBusy; }
+    struct PluginClose { int done = 0, total = 0; juce::String name; };   // name: the one about to close
+    PluginClose pluginClose() const { return { closingDone, closingTotal, closing.empty() ? juce::String() : closing.front().name }; }
+    std::function<void()> onPluginClose;
     // Undo's copy of a plugin that left a layer (History::parked), so it comes back as it was
     std::function<const PluginSlotState* (const juce::String& uid)> parkedPlugin;
 
@@ -536,6 +545,19 @@ private:
     juce::String loadingBass, missingBassReported;
     juce::String loadingKit, missingKitReported;
     std::shared_ptr<bool> aliveToken = std::make_shared<bool> (true);
+    struct Closing   // one plugin on its way out (already out of the sound)
+    {
+        juce::String name;
+        juce::AudioProcessorGraph::Node::Ptr node;
+        std::unique_ptr<juce::AudioPluginInstance> own;
+        std::shared_ptr<juce::AudioPluginInstance> shared;   // (a lane's: a snapshot may hold it a moment longer)
+        int waited = 0;
+    };
+    std::deque<Closing> closing;
+    std::vector<std::function<void()>> closingThen;
+    int closingDone = 0, closingTotal = 0;
+    bool closingBusy = false;
+    void closeNextPlugin();
     ResampleCache resampleCache;
 
     // transport (guarded by transportLock)

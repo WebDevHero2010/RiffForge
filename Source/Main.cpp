@@ -540,8 +540,8 @@ public:
                 redraw (*window->main);
                 save (*window->main, "punch.png");
                 {   // the messages: a note, a note with a key, an error, the busy note with and without a bar, and a question
-                    const char* names[] { "msg_note.png", "msg_undo.png", "msg_error.png", "msg_loading.png", "msg_busy.png" };
-                    for (int i = 0; i < 5; ++i) { window->main->showMessageForTesting (i); save (*window->main, names[i]); }
+                    const char* names[] { "msg_note.png", "msg_undo.png", "msg_error.png", "msg_loading.png", "msg_busy.png", "msg_closing.png" };
+                    for (int i = 0; i < 6; ++i) { window->main->showMessageForTesting (i); save (*window->main, names[i]); }
                     window->main->showMessageForTesting (-1);
                     std::unique_ptr<juce::AlertWindow> ask (window->main->getLookAndFeel().createAlertWindow ("Delete layer", "Delete the layer \"Lead\" and its recording in Verse?",
                                                                                                              "Delete", "Cancel", {}, juce::MessageBoxIconType::WarningIcon, 2, nullptr));
