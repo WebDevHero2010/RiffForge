@@ -118,6 +118,10 @@ namespace RiffWorks
     FxStrip effectsFrom (const std::map<juce::String, juce::String>& fx, juce::StringArray& notes);
     // 2.4.5: the effects that are on, with their main settings, in words: "Compressor (-15 dB, 4:1), Reverb (shiny, 95% size, 9% mix)"
     juce::String describeFx (const FxStrip&);
+    // 2.4.5: the import report card, kept with the song as project.importedFrom.report (CloudForge shows it):
+    // grade, counts, drums, a row per riff and the notes. No file names or paths (notes that look like one are left out).
+    juce::var reportVar (const Import&);
+    void attachReport (Import&);   // (done at the end of every import)
     // "key":value lines (values unquoted).
     std::map<juce::String, juce::String> readKeys (const juce::String& text);
     // The RiffForge pattern closest to an InstantDrummer drummer and part ("rf:metal"), in a

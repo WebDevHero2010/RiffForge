@@ -331,6 +331,7 @@ bool saveProjectFile (const Project&, const juce::File&, juce::String& error, co
 // (CloudForge's project_info, sent when the project file itself isn't shared).
 juce::String riffForgeVersion();   // e.g. "2.4.5-beta"
 juce::var importMark (const juce::String& app, const juce::String& file);   // a new importedFrom (today, this version)
+juce::var importMarkForSharing (const juce::var& importedFrom);   // a copy without the RiffWorks file's name (for CloudForge)
 juce::var projectJson (const Project&, const juce::StringArray* onlyRiffs = nullptr, bool withoutPluginState = false);
 bool loadProjectFile (Project&, const juce::File&, juce::String& error);   // also reads files from the Electron version
 

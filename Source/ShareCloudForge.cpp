@@ -231,7 +231,8 @@ void ShareCloudForge::share()
     // 2.4.5: before every upload, say what's sent and have it agreed to (Marcus)
     juce::AlertWindow::showAsync (juce::MessageBoxOptions().withIconType (juce::MessageBoxIconType::QuestionIcon)
         .withTitle ("Share \"" + title.getText().trim() + "\" to CloudForge?")
-        .withMessage (CloudShare::uploadSummary (includeProject.getToggleState(), account.connected() ? account.shownName() : juce::String()))
+        .withMessage (CloudShare::uploadSummary (includeProject.getToggleState(), account.connected() ? account.shownName() : juce::String(),
+                                                 st.project.importedFrom.isObject()))
         .withButton ("I agree, share it").withButton ("Read the rules").withButton ("Cancel")
         .withAssociatedComponent (this),
         [sp = juce::Component::SafePointer<ShareCloudForge> (this)] (int r)
@@ -259,6 +260,7 @@ void ShareCloudForge::upload()
     progress = 0;
     setBusy (true);
     auto proj = std::make_shared<Project> (st.project);
+    proj->importedFrom = importMarkForSharing (proj->importedFrom);   // (2.4.5: not the RiffWorks file's name)
     const bool withProject = includeProject.getToggleState();
     const auto acc = account;
     auto* eng = &engine;

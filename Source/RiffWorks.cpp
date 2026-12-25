@@ -67,6 +67,7 @@ Import combine (std::vector<Import> parts, const juce::String& songName)
     }
     out.blocks = (int) out.project.song.size();
     out.log.insert (0, "RiffWorks riffs put together in one song: " + out.files.joinIntoString (", "));
+    attachReport (out);
     return out;
 }
 
@@ -1744,7 +1745,63 @@ std::optional<Import> importSong (juce::InputStream& in, const juce::String& fil
     }
     for (auto& id : p.songSegments())
         if (auto* r = p.findRiff (id)) im.songMap.push_back ({ id, p.riffSeconds (*r) });
+    attachReport (im);
     say (1.0f, "Done");
     return im;
+}
+
+juce::var reportVar (const Import& im)
+{
+    auto obj = [] { return new juce::DynamicObject(); };
+    auto* r = obj();
+    const auto g = im.grade();
+    auto* gr = obj();
+    gr->setProperty ("letter", g.letter); gr->setProperty ("percent", g.percent); gr->setProperty ("takes", g.takes);
+    gr->setProperty ("drums", g.drums); gr->setProperty ("timing", g.timing); gr->setProperty ("fx", g.fx);
+    r->setProperty ("grade", juce::var (gr));
+    r->setProperty ("riffs", im.riffs); r->setProperty ("layers", im.layers); r->setProperty ("blocks", im.blocks);
+    r->setProperty ("takesTotal", im.takesTotal); r->setProperty ("takesMissing", im.takesMissing);
+    r->setProperty ("tempoRounded", im.tempoRounded); r->setProperty ("fxEffects", im.fxEffects);
+    auto* d = obj();
+    d->setProperty ("fromBounce", im.drumsFromBounce); d->setProperty ("fromStems", im.drumsFromStems);
+    d->setProperty ("matched", im.drumsMatched); d->setProperty ("usedExport", im.usedExport);
+    r->setProperty ("drums", juce::var (d));
+    juce::Array<juce::var> rows;
+    for (auto& ri : im.riffInfo)
+    {
+        auto* o = obj();
+        o->setProperty ("name", ri.name);
+        o->setProperty ("bpm", std::round (ri.bpm * 100.0) / 100.0);
+        o->setProperty ("rwBpm", std::round (ri.rwBpm * 100.0) / 100.0);
+        o->setProperty ("meter", juce::String (ri.beats) + "/" + juce::String (ri.unit));
+        o->setProperty ("rwMeter", ri.rwMeter);
+        o->setProperty ("bars", ri.bars); o->setProperty ("layers", ri.layers);
+        using D = Import::Drums;
+        o->setProperty ("drums", ri.drums == D::countIn ? "countIn" : ri.drums == D::stems ? "stems" : ri.drums == D::bounce ? "bounce"
+                                 : ri.drums == D::songExport ? "songExport" : ri.drums == D::pattern ? "pattern" : "off");
+        if (ri.drummer.isNotEmpty()) o->setProperty ("drummer", ri.drummer);
+        if (ri.pattern.isNotEmpty()) o->setProperty ("pattern", ri.pattern);
+        if (ri.riffFx.isNotEmpty()) o->setProperty ("riffFx", ri.riffFx);
+        o->setProperty ("layersWithFx", ri.layersWithFx);
+        rows.add (juce::var (o));
+    }
+    r->setProperty ("riffRows", rows);
+    // the notes, without any that name a file or a folder (the song's export, a missing take...)
+    static const juce::StringArray fileWords { ".rws", ".rwr", ".wav", ".mp3", ".aif", ".flac", ".ogg", ".m4a", ".txt", ".riffforge" };
+    juce::Array<juce::var> notes;
+    for (auto& n : im.notes)
+    {
+        const bool path = n.containsChar ('/') || n.containsChar ('\\') || n.contains (":\\");
+        bool file = false;
+        for (auto& w : fileWords) file = file || n.containsIgnoreCase (w);
+        if (! path && ! file) notes.add (n);
+    }
+    r->setProperty ("notes", notes);
+    return juce::var (r);
+}
+
+void attachReport (Import& im)
+{
+    if (auto* o = im.project.importedFrom.getDynamicObject()) o->setProperty ("report", reportVar (im));
 }
 }

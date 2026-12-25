@@ -71,7 +71,7 @@ namespace CloudShare
     struct Files { juce::File ogg, peaks, project; };   // project: optional (an empty File leaves it out)
 
     // 2.4.5: what an upload sends, in plain words, for the box that has to be agreed to before every upload
-    juce::String uploadSummary (bool withProject, const juce::String& who);
+    juce::String uploadSummary (bool withProject, const juce::String& who, bool fromRiffWorks = false);
 
     // Body of POST /api/songs (exposed for tests)
     juce::String songJson (const Song&, juce::int64 oggBytes, juce::int64 peaksBytes, juce::int64 projectBytes);
