@@ -91,11 +91,16 @@ namespace CloudShare
         juce::String riffMeter;
         bool allowRemix = false;   // 2.4.5: "Allow remixing": the project is shared too, and others may share remixes
         juce::StringArray tunings, guitars;   // 2.4.5: picked from instruments() (optional)
+        bool explicitSong = false;            // 2.4.5: strong language or a sensitive topic: people are asked before it plays
+        juce::StringArray explicitTopics;     // ...which (names from explicitTopicNames(), optional)
     };
     struct Files { juce::File ogg, peaks, project; };   // project: optional (an empty File leaves it out)
 
     // 2.4.5: what an upload sends, in plain words, for the box that has to be agreed to before every upload
-    juce::String uploadSummary (bool withProject, const juce::String& who, bool fromRiffWorks = false, bool riff = false);
+    juce::String uploadSummary (bool withProject, const juce::String& who, bool fromRiffWorks = false, bool riff = false,
+                                bool explicitSong = false, const juce::StringArray& explicitTopics = {});
+    // What can make a song explicit, as shown on CloudForge
+    const juce::StringArray& explicitTopicNames();
     // CloudForge's longest riff (the site checks it too, and its message is shown if it changes)
     constexpr double riffMaxSeconds = 60.0;
 

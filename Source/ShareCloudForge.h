@@ -53,6 +53,11 @@ private:
     CloudShare::Instruments instruments = CloudShare::builtInInstruments();
     juce::StringArray tunings, guitars;
     void pickFrom (bool tuningList);
+    // 2.4.5: strong language or a sensitive topic, and which; remembered per song
+    juce::ToggleButton explicitBox { "Explicit: strong language or a sensitive topic" };
+    juce::TextButton topicsBtn;
+    juce::StringArray topics;
+    void pickTopics();
     void showPicks();
     juce::String pickKey (const char* what) const;   // (the settings key: per song)
     juce::String riffId, riffName;

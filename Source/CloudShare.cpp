@@ -228,13 +228,31 @@ Storage storage (const Account& a)
 }
 
 // ---------------------------------------------------------------- uploading
-juce::String uploadSummary (bool withProject, const juce::String& who, bool fromRiffWorks, bool riff)
+const juce::StringArray& explicitTopicNames()
 {
+    static const juce::StringArray names { "Strong language", "Alcohol or drugs", "Violence", "Sexual references", "Suicide or self-harm", "Other sensitive topic" };
+    return names;
+}
+
+// ...and what the site calls them, in the same order
+static const juce::StringArray& explicitTopicIds()
+{
+    static const juce::StringArray ids { "language", "drugs", "violence", "sexual", "self_harm", "other" };
+    return ids;
+}
+
+juce::String uploadSummary (bool withProject, const juce::String& who, bool fromRiffWorks, bool riff, bool explicitSong, const juce::StringArray& explicitTopics)
+{
+    const juce::String it = riff ? "riff" : "song";
     juce::String t;
-    t << "This goes on thecloudforge.io, public to everyone, under " << (who.isNotEmpty() ? who : juce::String ("your account")) << ":\n\n"
+    t << "This goes on thecloudforge.io, public to everyone, under " << (who.isNotEmpty() ? who : juce::String ("your account"))
+      << ". People who follow you can be told about it.\n\nWhat's sent:\n"
       << (riff ? "  - This riff, played once and mixed down (OGG at -14 LUFS), and its waveform, in CloudForge's Riffs\n"
                : "  - The whole song, mixed down (OGG at -14 LUFS), and its waveform\n")
       << "  - The title, genre, tunings and guitars you picked, and what you wrote about it\n"
+      << (explicitSong ? "  - That it's explicit" + (explicitTopics.isEmpty() ? juce::String() : " (" + explicitTopics.joinIntoString (", ") + ")")
+                             + ": it gets a badge, and people are asked before it plays\n"
+                       : juce::String())
       << (riff ? "  - The riff's details: tempo, time signature, length, layers, effects, drum kit and bass, "
                : "  - The song's details: tempo, length, riffs, blocks, layers, effects, drum kit and bass, ")
       << "which plugins and amp/pedal tones it uses (with TONE3000 credits), and the RiffForge version\n";
@@ -246,8 +264,12 @@ juce::String uploadSummary (bool withProject, const juce::String& who, bool from
                    : "  - Because you allow remixing: the RiffForge project, with every recording in the song and its plugin settings, so anyone can download it and remix it\n");
     else
         t << "\nRemixing is off: your separate recordings and plugin settings are not uploaded, and there's no project to download.\n";
-    t << "\nBy sharing, you confirm you have the right to share everything in this song (your playing, any samples, loops "
-         "or covers), and that it follows the CloudForge rules (thecloudforge.io/rules). You can delete it on the site at any time.";
+    t << "\nBy sharing, you confirm that:\n"
+         "  - you have the right to share everything in this " << it << " (your playing, any samples, loops or covers)\n";
+    if (! explicitSong)
+        t << "  - it has no strong language or sensitive topics. If it does, press Cancel and tick Explicit\n";
+    t << "  - it follows the CloudForge rules (thecloudforge.io/rules)\n\n"
+         "You can delete it on the site at any time." << (withProject ? " Copies people have already downloaded stay with them." : "");
     return t;
 }
 
@@ -274,6 +296,14 @@ juce::String songJson (const Song& s, juce::int64 oggBytes, juce::int64 peaksByt
     };
     if (! s.tunings.isEmpty()) o->setProperty ("tunings", names (s.tunings, 20));
     if (! s.guitars.isEmpty()) o->setProperty ("guitars", names (s.guitars, 20));
+    if (s.explicitSong)
+    {
+        o->setProperty ("explicit", true);
+        juce::Array<juce::var> topics;
+        for (int i = 0; i < explicitTopicNames().size(); ++i)
+            if (s.explicitTopics.contains (explicitTopicNames()[i])) topics.add (explicitTopicIds()[i]);
+        if (! topics.isEmpty()) o->setProperty ("explicit_topics", topics);
+    }
     if (s.riff)
     {
         o->setProperty ("kind", "riff");
