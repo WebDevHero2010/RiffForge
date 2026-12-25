@@ -3136,6 +3136,17 @@ int main (int argc, char** argv)
                 for (int i = 0; i < 50 && ! restored; ++i) juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
                 CHECK (restored && miss.isEmpty() && eng2.numPlugins() == 1 && eng2.isPluginBypassed (0), "plugin restored from saved project");
                 if (auto* p = eng2.plugin (0)) CHECK (std::abs (p->getParameters()[0]->getValue() - 0.25f) < 1e-3f, "plugin parameter state restored");
+                {   // 2.4.5 (issue #23): closing a song's plugins says so, one at a time, then goes on; none: goes on at once
+                    juce::StringArray said; bool closed = false, quick = false;
+                    eng2.onPluginClose = [&] { const auto c = eng2.pluginClose(); said.add (c.total == 0 ? juce::String ("done") : c.name + " " + juce::String (c.done + 1) + "/" + juce::String (c.total)); };
+                    eng2.closePlugins ([&] { closed = true; });
+                    const bool waited = ! closed && eng2.isClosingPlugins() && eng2.numPlugins() == 0;
+                    for (int i = 0; i < 100 && ! closed; ++i) juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+                    eng2.closePlugins ([&] { quick = true; });
+                    CHECK (waited && closed && quick && ! eng2.isClosingPlugins() && said.joinIntoString (",") == "RF Test Gain 1/1,done",
+                           "plugins 2.4.5: closing a song's plugins says which and how far, then goes on (" + said.joinIntoString (",") + ")");
+                    eng2.onPluginClose = nullptr;
+                }
                 eng2.shutdown();
             }
             eng.shutdown();

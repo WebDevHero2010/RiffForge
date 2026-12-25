@@ -890,6 +890,7 @@ void AudioEngine::shutdown()
     }
     deviceManager.closeAudioDevice();
     slots.clear();
+    closing.clear();   // (any still on their way out)
     { const juce::CriticalSection::ScopedLockType dl (drumInstLock); drumInstReady.store (false); drumInst = nullptr; }
     ++layerPlugGeneration;
     { const juce::SpinLock::ScopedLockType sl (snapLock); snap = nullptr; }   // (the layers' plugins go before the formats that made them)
@@ -2144,6 +2145,98 @@ PluginSlotState AudioEngine::drumPluginState()
         st.stateBase64 = mb.toBase64Encoding();
     }
     return st;
+}
+
+void AudioEngine::closePlugins (std::function<void()> then)
+{
+    if (then) closingThen.push_back (std::move (then));
+    if (isClosingPlugins()) return;   // (already closing: then() runs with the rest)
+    stop();
+    ++chainGeneration; ++drumGeneration; ++layerPlugGeneration;   // (anything still loading was for this song)
+    layerPlugsLoading.clear();
+    layerPlugQueue.clear();
+    if (std::exchange (layerPlugBusy, false))
+    {
+        layerPlugsDone = layerPlugsTotal = 0; layerPlugNow = {};
+        if (onLayerPluginLoad) onLayerPluginLoad();
+    }
+    // out of the sound, all at once (quick): the amp rack's chain, the drum plugin, the lanes' plugins
+    for (auto& s : slots)
+    {
+        Closing c;
+        c.name = s.desc.name;
+        c.node = s.node;
+        if (graph != nullptr) graph->removeNode (s.node.get());
+        closing.push_back (std::move (c));
+    }
+    if (! slots.empty()) { slots.clear(); rewire(); if (onPluginsChanged) onPluginsChanged(); }
+    {
+        Closing c;
+        {
+            const juce::CriticalSection::ScopedLockType dl (drumInstLock);
+            drumInstReady.store (false);
+            c.own = std::move (drumInst);
+            drumInstUid = {};
+        }
+        if (c.own != nullptr) { c.name = c.own->getName(); closing.push_back (std::move (c)); }
+    }
+    {
+        LayerPluginMap gone;
+        {
+            const juce::CriticalSection::ScopedLockType ml (layerPlugMapLock);
+            gone.swap (layerPlugs);
+        }
+        for (auto& [uid, inst] : gone)
+        {
+            if (onLayerPluginGone) onLayerPluginGone (inst.get());
+            Closing c;
+            c.name = inst->getName();
+            c.shared = inst;
+            closing.push_back (std::move (c));
+        }
+        if (! gone.empty() && onLayerPluginsChanged) onLayerPluginsChanged();
+    }
+    projectChanged();   // (the next snapshot plays none of them)
+    closingDone = 0;
+    closingTotal = (int) closing.size();
+    closeNextPlugin();
+}
+
+void AudioEngine::closeNextPlugin()
+{
+    if (closing.empty())
+    {
+        closingBusy = false;
+        const bool said = closingTotal > 0;
+        closingDone = closingTotal = 0;
+        if (said && onPluginClose) onPluginClose();
+        auto then = std::move (closingThen);
+        closingThen.clear();
+        for (auto& f : then) if (f) f();
+        return;
+    }
+    closingBusy = true;
+    if (onPluginClose) onPluginClose();
+    std::weak_ptr<bool> alive = aliveToken;
+    juce::Timer::callAfterDelay (closingDone == 0 ? 120 : 30, [this, alive]
+    {
+        if (alive.expired() || closing.empty()) return;
+        auto& c = closing.front();
+        // a lane's plugin: older snapshots let go first (the audio thread drops them within a block or two)
+        graveyard.erase (std::remove_if (graveyard.begin(), graveyard.end(), [] (auto& p) { return p.use_count() == 1; }), graveyard.end());
+        if (c.shared != nullptr && c.shared.use_count() > 1 && ++c.waited < 50)
+        {
+            juce::Timer::callAfterDelay (10, [this, alive] { if (! alive.expired()) closeNextPlugin(); });
+            return;
+        }
+        {
+            auto gone = std::move (closing.front());
+            closing.pop_front();
+            if (gone.own != nullptr) gone.own->releaseResources();
+        }   // (closed here: the window waits for this one)
+        ++closingDone;
+        closeNextPlugin();
+    });
 }
 
 void AudioEngine::restorePlugins (std::function<void (juce::StringArray)> done)

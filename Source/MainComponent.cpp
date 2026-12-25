@@ -601,6 +601,15 @@ MainComponent::MainComponent (AudioEngine& e, juce::ApplicationProperties& props
         else busyNote.show (*this, "Loading plugins", load.name, (float) load.done / (float) load.total, juce::String (load.done + 1) + " of " + juce::String (load.total));
     };
     engine.onLayerPluginGone = [this] (juce::AudioPluginInstance* p) { pluginPanel->closeEditorFor (p); };
+    // 2.4.5 (issue #23): closing a song's plugins holds the window up too: the same card, saying so
+    engine.onPluginClose = [this]
+    {
+        const auto c = engine.pluginClose();
+        if (c.total == 0) { if (std::exchange (pluginNote, false)) busyNote.setVisible (false); return; }
+        pluginNote = true;
+        if (c.total == 1) busyNote.show (*this, "Closing " + c.name + "...", "Plugins take a moment to close. RiffForge isn't frozen.");
+        else busyNote.show (*this, "Closing plugins", c.name, (float) c.done / (float) c.total, juce::String (c.done + 1) + " of " + juce::String (c.total));
+    };
     engine.parkedPlugin = [this] (const juce::String& uid) { return st.history.parked (uid); };
     lanes.onHeightChanged = [this] { sizeLanes(); };
     lanes.onShowArea = [this] (juce::Rectangle<int> a)
@@ -880,7 +889,7 @@ MainComponent::~MainComponent()
     engine.onKitMessage = nullptr;
     engine.onTransportChanged = nullptr; engine.onClockMismatch = nullptr; engine.onPluginsChanged = nullptr; engine.onTakeRecorded = nullptr;
     engine.onLoopTake = nullptr; engine.onLoopFinished = nullptr;
-    engine.onLayerPluginsChanged = nullptr; engine.onLayerPluginGone = nullptr; engine.parkedPlugin = nullptr; engine.onLayerPluginLoad = nullptr;
+    engine.onLayerPluginsChanged = nullptr; engine.onLayerPluginGone = nullptr; engine.parkedPlugin = nullptr; engine.onLayerPluginLoad = nullptr; engine.onPluginClose = nullptr;
     engine.stop();
     pluginPanel->closeAllEditors();
     for (auto* p : tabPanels) removeChildComponent (p);
@@ -1737,12 +1746,14 @@ void MainComponent::offerRecovery (std::function<void (bool recovered)> then)
                                       if (! loadProjectFile (p, info.copy, err)) { st.say ("Couldn't recover it: " + err); if (then) then (false); return; }
                                       if (auto* w = startWindow.getComponent()) w->exitModalState (0);
                                       p.name = info.name;
-                                      loadProject (std::move (p), info.original.existsAsFile() ? info.original : juce::File(), true);
-                                      st.dirty = true;   // still unsaved: SAVE puts it back where it was
-                                      st.history.neverSaved();
-                                      updateTitle();
-                                      toast.show ("Recovered " + info.name + ". Save it to keep it.", "Save", [this] { cmdSave (false); }, {}, {}, 12000);
-                                      if (then) then (true);
+                                      loadProject (std::move (p), info.original.existsAsFile() ? info.original : juce::File(), true, [this, info, then]
+                                      {
+                                          st.dirty = true;   // still unsaved: SAVE puts it back where it was
+                                          st.history.neverSaved();
+                                          updateTitle();
+                                          toast.show ("Recovered " + info.name + ". Save it to keep it.", "Save", [this] { cmdSave (false); }, {}, {}, 12000);
+                                          if (then) then (true);
+                                      });
                                   });
 }
 
@@ -2028,6 +2039,7 @@ void MainComponent::showMessageForTesting (int which)
     else if (which == 2) toast.show ("Couldn't save: the disk is full");
     else if (which == 3) busyNote.show (*this, "Loading plugins", "Guitar Rig 5", 3.0f / 23.0f, "3 of 23");
     else if (which == 4) busyNote.show (*this, "Opening My Song (240 MB)...", "Big songs take a little longer to open. RiffForge isn't frozen.");
+    else if (which == 5) busyNote.show (*this, "Closing plugins", "Kontakt 7", 3.0f / 23.0f, "4 of 23");
 }
 
 void MainComponent::showLoopToastForTesting (int layer, int takes)
@@ -3039,6 +3051,8 @@ void MainComponent::requestQuit (std::function<void()> quit)
                                       });
         return;
     }
+    // 2.4.5 (issue #23): the song's plugins close first, saying so, then RiffForge quits
+    quit = [this, quit] { pluginPanel->closeAllEditors(); engine.closePlugins (quit); };
     if (! st.dirty) { quit(); return; }
     juce::AlertWindow::showAsync (juce::MessageBoxOptions::makeOptionsYesNoCancel (juce::MessageBoxIconType::WarningIcon, "Quit RiffForge",
                                   "Save changes to \"" + st.project.name + "\" before quitting?", "Save", "Don't save", "Cancel", this),
@@ -3053,7 +3067,21 @@ void MainComponent::requestQuit (std::function<void()> quit)
                                   });
 }
 
-void MainComponent::loadProject (Project&& p, const juce::File& f, bool recovering)
+void MainComponent::loadProject (Project&& p, const juce::File& f, bool recovering, std::function<void()> after)
+{
+    // 2.4.5 (issue #23): the song before's plugins close first (one at a time, saying so), then this one opens
+    engine.stop();
+    pluginPanel->closeAllEditors();
+    auto song = std::make_shared<Project> (std::move (p));
+    engine.closePlugins ([sp = juce::Component::SafePointer<MainComponent> (this), song, f, recovering, after]
+    {
+        if (sp == nullptr) return;
+        sp->loadProjectNow (std::move (*song), f, recovering);
+        if (after) after();
+    });
+}
+
+void MainComponent::loadProjectNow (Project&& p, const juce::File& f, bool recovering)
 {
     if (! recovering && recoveryAsked) Recovery::clear();   // the work before is saved, or was let go
     engine.stop();
@@ -3210,7 +3238,7 @@ void MainComponent::openFile (const juce::File& f)
         {
             if (sp == nullptr) return;
             sp->openFileNow (f);
-            sp->busyNote.setVisible (false);
+            if (! sp->engine.isClosingPlugins()) sp->busyNote.setVisible (false);   // (else the plugins' card is showing)
         });
         return;
     }
@@ -3226,11 +3254,14 @@ void MainComponent::openFileNow (const juce::File& f)
         // songs took their file's name)
         if (f.hasFileExtension ("riffforge")) p.name = f.getFileNameWithoutExtension();
         const bool converted = p.loadedVersion < 3;
-        loadProject (std::move (p), f.hasFileExtension ("riffforge") ? f : juce::File()); addRecent (f);
-        if (converted)   // its layers were the song's: each riff now has its own
-            toast.show ("Opened " + st.project.name + ". New in 2.4: each riff has its own layers, so each riff only shows the layers "
-                        "it has recordings on.", "Got it", [] {}, {}, {}, 12000);
-        else st.say ("Opened " + st.project.name);
+        loadProject (std::move (p), f.hasFileExtension ("riffforge") ? f : juce::File(), false, [this, f, converted]
+        {
+            addRecent (f);
+            if (converted)   // its layers were the song's: each riff now has its own
+                toast.show ("Opened " + st.project.name + ". New in 2.4: each riff has its own layers, so each riff only shows the layers "
+                            "it has recordings on.", "Got it", [] {}, {}, {}, 12000);
+            else st.say ("Opened " + st.project.name);
+        });
     }
     else st.say ("Couldn't open " + f.getFileName() + ": " + err);
 }
@@ -3554,13 +3585,16 @@ void MainComponent::importRiffWorks (const juce::File& file, bool asRiffs, const
             if (asRiffs) { sp->showImport (std::make_shared<Project> (im->project)); return; }
             auto shown = std::make_shared<RiffWorks::Import> (*im);
             shown->project = {};
-            sp->loadProject (std::move (im->project), {});
-            sp->st.dirty = true;      // not saved as a RiffForge song yet
-            sp->st.history.neverSaved();
-            sp->updateTitle();
-            sp->addRecent (f);
-            sp->st.say ("Imported " + sp->st.project.name + " from RiffWorks");
-            sp->showImportNotes (shown, f);
+            sp->loadProject (std::move (im->project), {}, false, [sp, shown, f]
+            {
+                if (sp == nullptr) return;
+                sp->st.dirty = true;      // not saved as a RiffForge song yet
+                sp->st.history.neverSaved();
+                sp->updateTitle();
+                sp->addRecent (f);
+                sp->st.say ("Imported " + sp->st.project.name + " from RiffWorks");
+                sp->showImportNotes (shown, f);
+            });
         }
     });
     if (together.size() > 1) job->addGroup (together, togetherName);
@@ -3583,10 +3617,12 @@ bool MainComponent::importRiffWorksForTesting (const juce::File& f, const juce::
     if (! im) return false;
     auto keep = std::make_shared<RiffWorks::Import> (*im);
     keep->project = {};
-    loadProject (std::move (im->project), {});
-    st.dirty = true;
-    st.history.neverSaved();
-    updateTitle();
+    loadProject (std::move (im->project), {}, false, [this]
+    {
+        st.dirty = true;
+        st.history.neverSaved();
+        updateTitle();
+    });
     lastImportForTesting = keep;
     return true;
 }
@@ -3671,12 +3707,14 @@ void MainComponent::writeAiParts (bool drums, bool bass, std::function<void()> t
 void MainComponent::cancelImport()
 {
     engine.stop();
-    loadProject (Project::createDefault(), {});
-    st.dirty = false;
-    updateTitle();
-    Recovery::clear();   // (no copy of the import to offer next time)
-    st.say ("Import cancelled");
-    showStartWindow (true);   // (a fresh song is open, as at launch)
+    loadProject (Project::createDefault(), {}, false, [this]
+    {
+        st.dirty = false;
+        updateTitle();
+        Recovery::clear();   // (no copy of the import to offer next time)
+        st.say ("Import cancelled");
+        showStartWindow (true);   // (a fresh song is open, as at launch)
+    });
 }
 
 void MainComponent::chooseSongExport (const juce::File& songFile)
