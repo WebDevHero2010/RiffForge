@@ -36,7 +36,7 @@ namespace CloudShare
     constexpr int oggKbps = 160;               // about 1.2 MB a minute: a 12-minute song fits the site's 15 MB
     constexpr int peakCount = 1000;
 
-    // 2.4.5: a render ends with 2 seconds for echoes and reverb to fade out: cuts what's silent of them (under -60 dB),
+    // 2.4.5: a render ends with 2 seconds for echoes and reverb to fade out: cuts what's silent of them (Export::soundEnds),
     // so the site's player doesn't run on after the music
     void trimSilentEnd (juce::AudioBuffer<float>&, double sampleRate);
     // The site's waveform: {"version":1,"duration":184.2,"peaks":[...]}, the loudest sample of each slice, 0..1.

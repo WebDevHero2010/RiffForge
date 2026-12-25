@@ -4014,7 +4014,7 @@ struct ExportJob : juce::ThreadWithProgressWindow
         struct Step { juce::String label; std::function<bool (const RenderProgress&)> run; };
         std::vector<Step> steps;
         juce::AudioBuffer<float> buf;
-        // 2.4.5: the silent part of the 2-second tail is cut (a quarter second of quiet kept); every stem is cut where
+        // 2.4.5: the silent part of the 2-second tail is cut (a second of quiet kept); every stem is cut where
         // the mix is, so they all stay the same length and line up in a DAW
         int cutAt = -1;
         auto writeFile = [&] (const juce::File& f)
@@ -4028,7 +4028,7 @@ struct ExportJob : juce::ThreadWithProgressWindow
         steps.push_back ({ "Rendering the mix", [&] (const RenderProgress& pr)
         {
             if (! render (proj, -1, pr)) return false;
-            cutAt = Export::soundEnds (buf, sr, 0.25);
+            cutAt = Export::soundEnds (buf, sr);
             setStatusMessage (plan.targetLufs != 0 ? "Normalising to " + Loudness::text (plan.targetLufs) : juce::String ("Measuring the loudness"));
             if (plan.targetLufs != 0) loudness = Loudness::normalise (buf, sr, plan.targetLufs);
             else loudness.before = loudness.after = Loudness::integrated (buf, sr);

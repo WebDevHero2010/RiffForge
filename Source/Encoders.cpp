@@ -181,7 +181,7 @@ bool writeOgg (const juce::AudioBuffer<float>& b, double sr, const juce::File& f
 int soundEnds (const juce::AudioBuffer<float>& b, double sr, double room)
 {
     const int n = b.getNumSamples(), musicEnds = juce::jmax (0, n - (int) (2.0 * sr));
-    const float silent = juce::Decibels::decibelsToGain (-60.0f);
+    const float silent = juce::Decibels::decibelsToGain (tailSilenceDb);
     int last = musicEnds;
     for (int ch = 0; ch < b.getNumChannels(); ++ch)
         for (int i = n; --i >= last;)

@@ -28,9 +28,12 @@ namespace Export
     bool writeOgg (const juce::AudioBuffer<float>& audio, double sampleRate, const juce::File& file, int kbps, juce::String& error);
 
     // 2.4.5: a render ends with 2 seconds for echoes and reverb to fade out. Where the sound in those really ends:
-    // after the last sample over -60 dB (never before the music's end), plus `room` seconds of quiet, at most the
-    // whole buffer. Share to CloudForge and MIX DOWN cut there; stems are all cut where the mix is, so they line up.
-    int soundEnds (const juce::AudioBuffer<float>&, double sampleRate, double room);
+    // after the last sample over tailSilenceDb (never before the music's end), plus `room` seconds of quiet, at most
+    // the whole buffer. Share to CloudForge and MIX DOWN cut there; stems are all cut where the mix is, so they line up.
+    // (Marcus found -60 dB and a quarter second too keen: the end of a riff's last ring was lost.)
+    constexpr float tailSilenceDb = -80.0f;
+    constexpr double tailRoomSeconds = 1.0;
+    int soundEnds (const juce::AudioBuffer<float>&, double sampleRate, double room = tailRoomSeconds);
 }
 
 // Platform AAC encoders (AacEncoder_mac.mm / AacEncoder_win.cpp)

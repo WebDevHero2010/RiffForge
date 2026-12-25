@@ -7395,18 +7395,19 @@ int main (int argc, char** argv)
                 CloudShare::trimSilentEnd (b, 44100.0);
                 return b.getNumSamples() / 44100.0;
             };
-            CHECK (std::abs (ends (3.0, 0.0) - 3.0) < 0.001 && std::abs (ends (3.0, 1.0) - 4.05) < 0.001 && std::abs (ends (3.0, 2.0) - 5.0) < 0.001,
+            CHECK (std::abs (ends (3.0, 0.0) - 4.0) < 0.001 && std::abs (ends (3.0, 0.5) - 4.5) < 0.001 && std::abs (ends (3.0, 2.0) - 5.0) < 0.001,
                    "cloudforge 2.4.5: a shared song ends with the music, not with silence");
         }
-        {   // MIX DOWN: the same cut with a quarter second of quiet kept, and never past the render
-            juce::AudioBuffer<float> b (2, 44100 * 5);
+        {   // MIX DOWN: a second of quiet kept after the last sound, a quiet tail (-70 dB) counts, and never past the render
+            juce::AudioBuffer<float> b (2, 44100 * 6);
             b.clear();
-            for (int i = 0; i < 44100; ++i) b.setSample (0, 44100 * 3 + i, 0.01f);   // an echo ringing 1 s past the music
-            juce::AudioBuffer<float> quiet (2, 44100 * 5);
+            for (int i = 0; i < 22050; ++i) b.setSample (0, 44100 * 4 + i, 0.01f);      // an echo ringing 0.5 s past the music
+            for (int i = 0; i < 22050; ++i) b.setSample (1, 44100 * 4 + 22050 + i, 0.0003f);   // ...fading to -70 dB for 0.5 s more
+            juce::AudioBuffer<float> quiet (2, 44100 * 6);
             quiet.clear();
-            CHECK (Export::soundEnds (b, 44100.0, 0.25) == 44100 * 4 + 11025 && Export::soundEnds (quiet, 44100.0, 0.25) == 44100 * 3 + 11025
-                       && Export::soundEnds (b, 44100.0, 9.0) == 44100 * 5,
-                   "mixdown 2.4.5: an export ends a quarter second after the last sound, not with 2 seconds of silence");
+            CHECK (Export::soundEnds (b, 44100.0) == 44100 * 6 && Export::soundEnds (quiet, 44100.0) == 44100 * 5
+                       && Export::soundEnds (b, 44100.0, 0.25) == 44100 * 5 + 11025,
+                   "mixdown 2.4.5: an export ends a second after the last sound, quiet tails included, not with 2 seconds of silence");
         }
         {   // uploads: each file's fingerprint, which failures are sent again, and a publish whose answer was lost
             const auto f = juce::File::createTempFile (".bin");

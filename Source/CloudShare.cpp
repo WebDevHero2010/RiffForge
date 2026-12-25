@@ -16,11 +16,9 @@ juce::String siteUrl()
 }
 
 void trimSilentEnd (juce::AudioBuffer<float>& b, double sr)
-{   // (a little room after the last echo; none after the music when nothing rings on)
-    const int n = b.getNumSamples(), musicEnds = juce::jmax (0, n - (int) (2.0 * sr));
-    int last = Export::soundEnds (b, sr, 0.0);
-    if (last > musicEnds) last = juce::jmin (n, last + (int) (0.05 * sr));
-    if (last < n && last > 0) b.setSize (b.getNumChannels(), last, true);
+{   // (the same cut as MIX DOWN: a second of quiet after the last sound)
+    const int last = Export::soundEnds (b, sr);
+    if (last < b.getNumSamples() && last > 0) b.setSize (b.getNumChannels(), last, true);
 }
 
 juce::String peaksJson (const juce::AudioBuffer<float>& b, double sr, int count)
