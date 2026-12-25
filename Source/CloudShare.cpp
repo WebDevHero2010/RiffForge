@@ -5,6 +5,7 @@
 #include "CloudShare.h"
 #include "Http.h"
 #include "SecretStore.h"
+#include "Encoders.h"
 
 namespace CloudShare
 {
@@ -20,14 +21,10 @@ bool enabled()
 }
 
 void trimSilentEnd (juce::AudioBuffer<float>& b, double sr)
-{
+{   // (a little room after the last echo; none after the music when nothing rings on)
     const int n = b.getNumSamples(), musicEnds = juce::jmax (0, n - (int) (2.0 * sr));
-    const float silent = juce::Decibels::decibelsToGain (-60.0f);
-    int last = musicEnds;
-    for (int ch = 0; ch < b.getNumChannels(); ++ch)
-        for (int i = n; --i >= last;)
-            if (std::abs (b.getSample (ch, i)) > silent) { last = i + 1; break; }
-    if (last > musicEnds) last = juce::jmin (n, last + (int) (0.05 * sr));   // (a little room after the last echo)
+    int last = Export::soundEnds (b, sr, 0.0);
+    if (last > musicEnds) last = juce::jmin (n, last + (int) (0.05 * sr));
     if (last < n && last > 0) b.setSize (b.getNumChannels(), last, true);
 }
 

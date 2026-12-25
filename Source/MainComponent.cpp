@@ -4014,11 +4014,21 @@ struct ExportJob : juce::ThreadWithProgressWindow
         struct Step { juce::String label; std::function<bool (const RenderProgress&)> run; };
         std::vector<Step> steps;
         juce::AudioBuffer<float> buf;
-        auto writeFile = [&] (const juce::File& f) { ++files; setStatusMessage ("Writing " + f.getFileName()); return Export::write (buf, sr, f, plan.info.format, error); };
+        // 2.4.5: the silent part of the 2-second tail is cut (a quarter second of quiet kept); every stem is cut where
+        // the mix is, so they all stay the same length and line up in a DAW
+        int cutAt = -1;
+        auto writeFile = [&] (const juce::File& f)
+        {
+            ++files;
+            setStatusMessage ("Writing " + f.getFileName());
+            if (cutAt > 0 && cutAt < buf.getNumSamples()) buf.setSize (buf.getNumChannels(), cutAt, true);
+            return Export::write (buf, sr, f, plan.info.format, error);
+        };
         auto render = [&] (const Project& p, int only, const RenderProgress& pr) { return engine.renderSong (p, segs, only, sr, buf, pr); };
         steps.push_back ({ "Rendering the mix", [&] (const RenderProgress& pr)
         {
             if (! render (proj, -1, pr)) return false;
+            cutAt = Export::soundEnds (buf, sr, 0.25);
             setStatusMessage (plan.targetLufs != 0 ? "Normalising to " + Loudness::text (plan.targetLufs) : juce::String ("Measuring the loudness"));
             if (plan.targetLufs != 0) loudness = Loudness::normalise (buf, sr, plan.targetLufs);
             else loudness.before = loudness.after = Loudness::integrated (buf, sr);

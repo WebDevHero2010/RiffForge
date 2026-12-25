@@ -177,6 +177,17 @@ bool writeOgg (const juce::AudioBuffer<float>& b, double sr, const juce::File& f
 {
     return writeJuce (b, sr, f, Format::ogg, err, kbps);
 }
+
+int soundEnds (const juce::AudioBuffer<float>& b, double sr, double room)
+{
+    const int n = b.getNumSamples(), musicEnds = juce::jmax (0, n - (int) (2.0 * sr));
+    const float silent = juce::Decibels::decibelsToGain (-60.0f);
+    int last = musicEnds;
+    for (int ch = 0; ch < b.getNumChannels(); ++ch)
+        for (int i = n; --i >= last;)
+            if (std::abs (b.getSample (ch, i)) > silent) { last = i + 1; break; }
+    return juce::jmin (n, last + (int) (room * sr));
+}
 }
 
 #if ! (JUCE_MAC || JUCE_WINDOWS)
