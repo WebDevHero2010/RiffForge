@@ -1358,7 +1358,10 @@ public:
     {
         label.setBounds (6, 1, box.getWidth() - 22, box.getHeight() - 2);
         label.setFont (getComboBoxFont (box));
-        label.setColour (juce::Label::textColourId, box.getProperties()["lcd"] ? Theme::lcdText : Theme::text);
+        // (a box given its own text colour keeps it: the OG FX drawer's yellow menus have dark text)
+        label.setColour (juce::Label::textColourId, box.getProperties()["lcd"] ? Theme::lcdText
+                                                    : box.isColourSpecified (juce::ComboBox::textColourId) ? box.findColour (juce::ComboBox::textColourId)
+                                                    : Theme::text);
     }
     void drawComboBoxTextWhenNothingSelected (juce::Graphics& g, juce::ComboBox& box, juce::Label& label) override
     {

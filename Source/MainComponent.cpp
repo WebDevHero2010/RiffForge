@@ -448,7 +448,7 @@ MainComponent::MainComponent (AudioEngine& e, juce::ApplicationProperties& props
     bRef.onClick = [this] { if (bRef.popup) showReferenceMenu(); else toggleReference(); };
     bRef.setTooltip ("REFERENCE TRACK: a finished song to compare yours with. Click to load one; then click to switch between your song and it "
                      "(it plays from the same place, as loud as your mix). Right-click for more");
-    bHelp.setTooltip ("Help and community: the RiffForge user guide or the RiffForge Discord, in your web browser");
+    bHelp.setTooltip ("Help and feedback: the RiffForge user guide, the RiffForge Discord, or send feedback to the RiffForge team");
     bNew.setTooltip ("New project (Ctrl/Cmd+N)"); bOpen.setTooltip ("Open project (Ctrl/Cmd+O)"); bSave.setTooltip ("Save (Ctrl/Cmd+S)");
     bMix.setTooltip ("Render the song to WAV / FLAC / OGG, with optional stems (Ctrl/Cmd+E)");
     {
