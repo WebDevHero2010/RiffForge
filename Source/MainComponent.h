@@ -355,7 +355,7 @@ private:
     juce::RecentlyOpenedFilesList recent;
     juce::Component::SafePointer<juce::DialogWindow> startWindow, recentsWindow, tapWindow, updateWindow, shareWindow, feedbackWindow;
     void showSendFeedback();      // 2.4.5: the ? menu and SETTINGS > APP & HELP
-    void showShareCloudForge();   // 2.4.5: hidden until a later release (CloudShare::enabled())
+    void showShareCloudForge();   // 2.4.5
 public:
     std::unique_ptr<juce::Component> shareCloudForgeForTesting();
     std::unique_ptr<juce::Component> sendFeedbackForTesting();

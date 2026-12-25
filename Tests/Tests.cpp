@@ -7509,7 +7509,7 @@ int main (int argc, char** argv)
             CHECK (kept && ! CloudShare::loadAccount (settings).connected() && secrets.empty() && ! settings.containsKey ("cloudForgeKeyStored"),
                    "cloudforge 2.4.5: a refused key is forgotten, but not a newer one saved by another copy of RiffForge");
         }
-        CHECK (! CloudShare::enabled() && CloudShare::siteUrl() == "https://thecloudforge.io", "cloudforge: hidden unless switched on, and points at the live site");
+        CHECK (CloudShare::siteUrl() == "https://thecloudforge.io", "cloudforge: points at the live site");
     }
 
     // 2.4.5: Send feedback: what's sent, the email check, the log's end

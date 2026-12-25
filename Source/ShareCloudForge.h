@@ -10,7 +10,7 @@
 struct AppState;
 class AudioEngine;
 
-// 2.4.5 (hidden until a later release: CloudShare::enabled()): the Share to CloudForge window.
+// 2.4.5: the Share to CloudForge window (MIX DOWN > Share to CloudForge...).
 // Connect (once, through the website), then title, genre, a few words, whether to include the project,
 // and SHARE: RiffForge renders the whole song, turns it to -14 LUFS, writes an OGG and its waveform,
 // uploads them and opens the song's page.
