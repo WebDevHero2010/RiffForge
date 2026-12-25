@@ -7408,6 +7408,10 @@ int main (int argc, char** argv)
             CHECK (Export::soundEnds (b, 44100.0) == 44100 * 6 && Export::soundEnds (quiet, 44100.0) == 44100 * 5
                        && Export::soundEnds (b, 44100.0, 0.25) == 44100 * 5 + 11025,
                    "mixdown 2.4.5: an export ends a second after the last sound, quiet tails included, not with 2 seconds of silence");
+            CHECK (Export::endingLength (quiet, 44100.0, Export::Ending::trimSilence) == 44100 * 5
+                       && Export::endingLength (quiet, 44100.0, Export::Ending::fullTail) == 44100 * 6
+                       && Export::endingLength (b, 44100.0, Export::Ending::exactLength) == 44100 * 4 && Export::endingNames().size() == 3,
+                   "mixdown 2.4.5: the Ending menu trims the silence, keeps the whole tail, or stops at the last bar");
         }
         {   // uploads: each file's fingerprint, which failures are sent again, and a publish whose answer was lost
             const auto f = juce::File::createTempFile (".bin");

@@ -178,6 +178,20 @@ bool writeOgg (const juce::AudioBuffer<float>& b, double sr, const juce::File& f
     return writeJuce (b, sr, f, Format::ogg, err, kbps);
 }
 
+const juce::StringArray& endingNames()
+{
+    static const juce::StringArray n { "Trim the silence at the end", "Keep the full echo tail (2 s)", "Exactly the song's length (for loops)" };
+    return n;
+}
+
+int endingLength (const juce::AudioBuffer<float>& b, double sr, Ending e)
+{
+    const int n = b.getNumSamples();
+    if (e == Ending::fullTail) return n;
+    if (e == Ending::exactLength) return juce::jmax (1, n - (int) (2.0 * sr));
+    return soundEnds (b, sr);
+}
+
 int soundEnds (const juce::AudioBuffer<float>& b, double sr, double room)
 {
     const int n = b.getNumSamples(), musicEnds = juce::jmax (0, n - (int) (2.0 * sr));

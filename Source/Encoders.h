@@ -34,6 +34,11 @@ namespace Export
     constexpr float tailSilenceDb = -80.0f;
     constexpr double tailRoomSeconds = 1.0;
     int soundEnds (const juce::AudioBuffer<float>&, double sampleRate, double room = tailRoomSeconds);
+    // MIX DOWN's "Ending" menu, in its order: trim the silence (soundEnds), keep the whole 2-second tail, or stop
+    // exactly at the end of the last bar (for loops; echoes past it are cut). Gives the length to cut the render to.
+    enum class Ending { trimSilence = 0, fullTail, exactLength };
+    const juce::StringArray& endingNames();
+    int endingLength (const juce::AudioBuffer<float>&, double sampleRate, Ending);
 }
 
 // Platform AAC encoders (AacEncoder_mac.mm / AacEncoder_win.cpp)

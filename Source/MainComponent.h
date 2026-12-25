@@ -13,6 +13,7 @@
 #include "Ambient.h"
 #include "FxFrame.h"
 #include "KitLibrary.h"
+#include "Encoders.h"
 #include "StartScreen.h"
 #include "ToneLibrary.h"
 
@@ -120,7 +121,8 @@ private:
     void cmdImport();
     void showImport (std::shared_ptr<Project> src);
     void cmdExport();
-    void runExport (const juce::File& target, int what, int fmt, bool stems, bool dryStems = false, bool drumMidi = false, double targetLufs = 0);
+    void runExport (const juce::File& target, int what, int fmt, bool stems, bool dryStems = false, bool drumMidi = false, double targetLufs = 0,
+                    Export::Ending ending = Export::Ending::trimSilence);
     // A RiffWorks song (.rws) as a new song, or (asRiffs) to pick riffs from, like IMPORT.
     void importRiffWorks (const juce::File&, bool asRiffs, const juce::File& songExport = {},
                           std::vector<juce::File> riffsTogether = {}, const juce::String& togetherName = {});   // several .rwr as one song
