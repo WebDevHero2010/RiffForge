@@ -868,6 +868,12 @@ int main (int argc, char** argv)
            && AudioEngine::nearestStandardRate (46000.0) == 0.0 && AudioEngine::nearestStandardRate (30000.0) == 0.0,
            "device clock: a measured speed is matched to 44100/48000/... only when it's within 1.5%");
     // 2.4.5: a mismatch is only reported when a second measurement agrees (a device just plugged in settles first)
+    CHECK (AudioEngine::clockFix (false) == AudioEngine::ClockFix::restartDevice && AudioEngine::clockFix (true) == AudioEngine::ClockFix::warn,
+           "clock beta 3: a wrong speed first restarts the audio device by itself; only if it's still wrong after that does the warning come up");
+    {   // (and restarting with no device open does nothing harmful)
+        AudioEngine e; e.restartDevice (44100.0); e.restartDevice();
+        CHECK (true, "clock beta 3: restarting the audio device with none open is safe");
+    }
     CHECK (AudioEngine::clockStep (48000.0, 44100.0, 0.0) == AudioEngine::ClockStep::measureAgain
            && AudioEngine::clockStep (48000.0, 44100.0, 44100.0) == AudioEngine::ClockStep::mismatch
            && AudioEngine::clockStep (48000.0, 48010.0, 44100.0) == AudioEngine::ClockStep::ok

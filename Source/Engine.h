@@ -451,7 +451,13 @@ public:
     std::function<void()> onTransportChanged;
     // beta 4: the device runs at another rate than its driver says (measured from the audio callbacks over the
     // first seconds). Recordings made like that play at the wrong pitch everywhere else. Called on the message thread.
-    std::function<void (double reportedRate, double measuredRate)> onClockMismatch;
+    std::function<void (double reportedRate, double measuredRate)> onClockMismatch;   // (only once a restart of the device didn't fix it)
+    // Beta 3: restart the audio device at the rate it's set to. With viaRate, it goes through that rate first, so a
+    // driver that started its hardware at the wrong speed (the iRig HD 2's at 44100 while it says 48000) sets it again.
+    void restartDevice (double viaRate = 0.0);
+    // Beta 3: what a confirmed wrong speed leads to: the first time, a restart of the device (no warning); if it's still wrong, the warning
+    enum class ClockFix { restartDevice, warn };
+    static ClockFix clockFix (bool restartedAlready) noexcept { return restartedAlready ? ClockFix::warn : ClockFix::restartDevice; }
     std::function<void (const juce::String&)> onDeviceError;   // beta 4: the driver reported an error (message thread)
     // The standard rate (32000...192000) within 1.5% of 'measured', or 0 if none is: for checking the device's clock.
     static double nearestStandardRate (double measured);
@@ -590,7 +596,8 @@ private:
     std::atomic<double> clockFirstMs { 0.0 };
     std::atomic<juce::int64> clockSamples { 0 };
     bool clockChecked = false; double clockFromMs = 0.0; juce::int64 clockFromSamples = 0;
-    double clockSuspect = 0.0;   // (the rate the first measurement suggested, waiting for the second to agree)
+    double clockSuspect = 0.0;
+    bool clockRestarted = false;   // (Beta 3: a wrong speed was found and the device restarted once, by itself, to fix it)   // (the rate the first measurement suggested, waiting for the second to agree)
     std::atomic<bool> inputOn { false }, monitor { true }, masterMute { false };
     std::atomic<int> inputChannel { 0 };
     std::atomic<bool> calActive { false }, calDone { false };

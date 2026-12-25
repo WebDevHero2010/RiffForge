@@ -898,6 +898,26 @@ void AudioEngine::shutdown()
     graph = nullptr;
 }
 
+void AudioEngine::restartDevice (double viaRate)
+{
+    auto setup = deviceManager.getAudioDeviceSetup();
+    auto* dev = deviceManager.getCurrentAudioDevice();
+    if (dev == nullptr) { deviceManager.restartLastAudioDevice(); return; }
+    const double want = setup.sampleRate > 0 ? setup.sampleRate : dev->getCurrentSampleRate();
+    if (viaRate > 0 && std::abs (viaRate - want) > 1.0 && dev->getAvailableSampleRates().contains (viaRate))
+    {
+        auto via = setup; via.sampleRate = viaRate;
+        deviceManager.setAudioDeviceSetup (via, true);
+        setup.sampleRate = want;
+        deviceManager.setAudioDeviceSetup (setup, true);   // (and back: the driver sets the hardware's speed again)
+    }
+    else
+    {
+        deviceManager.closeAudioDevice();
+        deviceManager.restartLastAudioDevice();
+    }
+}
+
 // ---------------------------------------------------------------- project
 void AudioEngine::setProject (Project* p)
 {
@@ -1328,10 +1348,21 @@ void AudioEngine::timerCallback()
                         break;
                     case ClockStep::mismatch:
                         clockChecked = true;
-                        if (onClockMismatch) onClockMismatch (reported, measured);
+                        if (clockFix (clockRestarted) == ClockFix::restartDevice)
+                        {   // Beta 3: some drivers start their hardware at the wrong speed now and then (a restart of RiffForge
+                            // fixed it): restart the device once, by itself, and measure again before warning
+                            clockRestarted = true;
+                            Diagnostics::log ("Audio device clock: the driver says " + juce::String ((int) reported) + " Hz, but it runs at about "
+                                              + juce::String (measured, 0) + " Hz. Restarting the audio device to fix it, then measuring again");
+                            std::weak_ptr<bool> alive = aliveToken;
+                            juce::MessageManager::callAsync ([this, alive, via = nearestStandardRate (measured)] { if (! alive.expired()) restartDevice (via); });
+                        }
+                        else if (onClockMismatch) onClockMismatch (reported, measured);
                         break;
                     case ClockStep::ok:
                         clockChecked = true;
+                        if (std::exchange (clockRestarted, false))
+                            Diagnostics::log ("Audio device clock: right after restarting the device (" + juce::String ((int) reported) + " Hz)");
                         if (clockSuspect > 0.0)
                             Diagnostics::log ("Audio device clock: settled at the driver's " + juce::String ((int) reported) + " Hz (about "
                                               + juce::String (measured, 0) + " Hz), no warning");
