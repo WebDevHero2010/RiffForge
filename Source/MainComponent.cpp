@@ -467,8 +467,12 @@ MainComponent::MainComponent (AudioEngine& e, juce::ApplicationProperties& props
         bHelp.getProperties().set ("iconOnly", true);
         bHelp.getProperties().set ("menuArrow", true);
         bHelp.getProperties().set ("iconSize", 19);   // (the ? only fills the middle of its grid)
+        // REF and the timeline's VERSION key sit above UNDO / REDO, like HISTORY: icon, name, then a lamp (REF, lit while
+        // the reference plays) or a menu arrow
+        ledKey (bRef, Theme::ok);
         timeline.versionBtn.getProperties().set ("icon", "versions");
-        timeline.onVersionLabel = [this] { resized(); };
+        timeline.versionBtn.getProperties().set ("menuArrow", true);
+        for (auto* b : std::initializer_list<juce::TextButton*> { &bRef, &timeline.versionBtn }) b->getProperties().set ("leftAligned", true);
     }
     masterKnob = std::make_unique<Knob> ("Gain", 0.0, 1.6, 0.001, kDefaultMasterGain, [] (double v) { return juce::String (20 * std::log10 (juce::jmax (v, 0.001)), 1) + " dB"; });
     masterKnob->setValue (engine.getMasterGain());
@@ -1109,48 +1113,30 @@ void MainComponent::resized()
             // smaller together (down to 9.5), both by as little as it takes, so the row is filled without a gap;
             // only then are the keys squeezed.
             struct Key { juce::TextButton* b; bool joinsNext; };
-            // 2.4.5: the song's VERSION key (the timeline's) comes after REF, a bar of its own
-            const std::array<Key, 8> row { { { &bNew, true }, { &bRecents, true }, { &bOpen, false }, { &bSave, true }, { &bSaveAs, false }, { &bMix, false }, { &bRef, false },
-                                             { &timeline.versionBtn, false } } };
-            // When even the narrowest, smallest words don't fit (the OG theme's spaced capitals in a small window),
-            // the VERSION key shows only its icon and the bars move a little closer together.
-            auto& version = timeline.versionBtn;
-            bool compact = false;
-            int gap = 8, room = 0, gaps = 0;
-            const int helpW = fb.getHeight() + 18;
-            auto keyWidth = [&] (juce::TextButton& b, float size, float narrow)
-            {
-                return compact && &b == &version ? fb.getHeight() + 4 : RFLook::iconKeyWidth (b, size, narrow);
-            };
+            const std::array<Key, 6> row { { { &bNew, true }, { &bRecents, true }, { &bOpen, false }, { &bSave, true }, { &bSaveAs, false }, { &bMix, false } } };
+            const int gap = 8, helpW = fb.getHeight() + 18;
+            const int room = fb.getWidth() - gap - helpW;          // for the keys and the gaps between them
+            const int gaps = gap * 2 - 3;                          // two gaps between the bars, less the joins' overlaps
             auto keysWidth = [&] (float size, float narrow)
             {
                 int w = 0;
-                for (auto& key : row) w += keyWidth (*key.b, size, narrow);
+                for (auto& key : row) w += RFLook::iconKeyWidth (*key.b, size, narrow);
                 return w;
             };
-            float size = 13.0f, narrow = 1.0f, k = 1.0f;
-            for (;;)
+            float size = 13.0f, narrow = 1.0f;
+            for (;; size -= 0.1f)
             {
-                gap = compact ? 5 : 8;
-                room = fb.getWidth() - gap - helpW;   // for the keys and the gaps between them
-                gaps = gap * 4 - 3;                   // four gaps between the bars, less the joins' overlaps
-                for (size = 13.0f;; size -= 0.1f)
-                {
-                    // the words' share of the width is what narrowing shrinks: how narrow must they be at this size?
-                    const int all = keysWidth (size, 1.0f), rest = keysWidth (size, 0.0f);
-                    narrow = juce::jmin (1.0f, (float) (room - gaps - rest) / (float) juce::jmax (1, all - rest));
-                    if (narrow >= RFLook::iconKeyNarrowest || size <= 9.5f) break;
-                }
-                narrow = juce::jmax (narrow, RFLook::iconKeyNarrowest);
-                k = juce::jlimit (0.1f, 1.0f, (float) (room - gaps) / (float) juce::jmax (1, keysWidth (size, narrow)));
-                if (k >= 0.96f || compact) break;   // (a squeeze this small still shows every word)
-                compact = true;
+                // the words' share of the width is what narrowing shrinks: how narrow must they be at this size?
+                const int all = keysWidth (size, 1.0f), rest = keysWidth (size, 0.0f);
+                narrow = juce::jmin (1.0f, (float) (room - gaps - rest) / (float) juce::jmax (1, all - rest));
+                if (narrow >= RFLook::iconKeyNarrowest || size <= 9.5f) break;
             }
-            version.getProperties().set ("iconOnly", compact);
+            narrow = juce::jmax (narrow, RFLook::iconKeyNarrowest);
+            const float k = juce::jlimit (0.1f, 1.0f, (float) (room - gaps) / (float) juce::jmax (1, keysWidth (size, narrow)));
             for (auto& key : row)
             {
                 key.b->getProperties().set ("fontSize", size);
-                key.b->setBounds (fb.removeFromLeft (juce::roundToInt ((float) keyWidth (*key.b, size, narrow) * k)));
+                key.b->setBounds (fb.removeFromLeft (juce::roundToInt ((float) RFLook::iconKeyWidth (*key.b, size, narrow) * k)));
                 if (key.joinsNext) fb.setLeft (fb.getX() - 1);
                 else fb.removeFromLeft (gap);
             }
@@ -1290,10 +1276,14 @@ void MainComponent::resized()
         for (auto* p : tabPanels) p->setBounds (contentBox.reduced (6));
         sizeLanes();
 
+        // REF and VERSION above UNDO / REDO: one below the other, or in a low window two small keys side by side with
+        // only their icons (the keys above then move up a little too)
+        const bool refStacked = right.getHeight() >= 388;
+        const int spare = right.getHeight() - 338;   // what the small pair leaves
         auto k = right.removeFromTop (130).withTrimmedTop (44);
         laneScroll.setBounds (k.withSizeKeepingCentre (76, 76));
         engraving (k.removeFromBottom (12).translated (0, 6), "SCROLL", 9.0f, false, juce::Justification::centred);
-        right.removeFromTop (24);
+        right.removeFromTop (refStacked ? 24 : juce::jlimit (12, 24, 12 + spare));
         bDeleteAll.setBounds (right.removeFromTop (26).reduced (6, 0)); right.removeFromTop (8);
         bUnsoloAll.setBounds (right.removeFromTop (26).reduced (6, 0)); right.removeFromTop (8);
         bMixToAll.setBounds (right.removeFromTop (26).reduced (6, 0));
@@ -1303,6 +1293,21 @@ void MainComponent::resized()
             h.removeFromBottom (6);
             bUndo.setBounds (h.removeFromLeft ((h.getWidth() - 6) / 2));
             bRedo.setBounds (h.withTrimmedLeft (6));
+
+            auto& version = timeline.versionBtn;
+            for (auto* b : std::initializer_list<juce::TextButton*> { &bRef, &version }) b->getProperties().set ("iconOnly", ! refStacked);
+            right.removeFromBottom (refStacked ? 16 : 6);
+            auto v = right.removeFromBottom (refStacked ? 58 : 26).reduced (6, 0);
+            if (refStacked)
+            {
+                bRef.setBounds (v.removeFromTop (26));
+                version.setBounds (v.removeFromBottom (26));
+            }
+            else
+            {
+                bRef.setBounds (v.removeFromLeft ((v.getWidth() - 6) / 2));
+                version.setBounds (v.withTrimmedLeft (6));
+            }
         }
     }
     // ---- INPUT / MONITOR

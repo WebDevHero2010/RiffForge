@@ -50,10 +50,10 @@ private:
     void showVersionMenu();     // 2.4.5: SONG VERSIONS
     void askVersionName (const juce::String& title, const juce::String& start, std::function<void (juce::String)> then);
 public:
-    // The VERSION button: the timeline keeps it up to date, the main window shows it in its toolbar after REF.
+    // The VERSION button: the timeline runs it, the main window shows it at the bottom right, under REF.
     juce::TextButton versionBtn;
-    std::function<void()> onVersionLabel;   // its words changed (so the toolbar can make room)
 private:
+    juce::String tipFor;   // the version named in its tooltip
 
     bool onSeekHandle (juce::Point<float>) const;   // the ruler, or the playhead's marker
     double secondsAt (float x) const;

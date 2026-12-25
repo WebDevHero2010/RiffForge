@@ -7086,7 +7086,7 @@ int main (int argc, char** argv)
         Theme::apply (before);
     }
     {   // the file keys' icons: each one parses whole and fills most of its 24-unit grid without leaving it
-        for (auto* name : { "new", "recents", "open", "save", "saveAs", "mixDown", "help", "guide", "discord" })
+        for (auto* name : { "new", "recents", "open", "save", "saveAs", "mixDown", "reference", "versions", "help", "guide", "discord" })
         {
             const auto r = Skin::keyIcon (name).path.getBounds();
             CHECK (r.getX() >= -0.5f && r.getY() >= -0.5f && r.getRight() <= 24.5f && r.getBottom() <= 24.5f && r.getWidth() >= 6.0f && r.getHeight() >= 10.0f,

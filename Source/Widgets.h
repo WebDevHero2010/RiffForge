@@ -460,7 +460,7 @@ namespace Skin
             m["saveAs"]  = line ("M12 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v2M7 3v5h8M7 21v-8h5M19.5 13.5a1.6 1.6 0 0 1 2.3 2.3L16.5 21H14v-2.5z");
             m["mixDown"] = line ("M4 7v2M7.5 5v5M16.5 5v5M20 7v2M12 3v11M8.5 10.5L12 14l3.5-3.5M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2");
             m["reference"] = line ("M3 18v-6a9 9 0 0 1 18 0v6M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z");   // headphones
-            m["versions"] = line ("M12 3l9 4.5-9 4.5-9-4.5zM3 12l9 4.5 9-4.5M3 16.5l9 4.5 9-4.5");   // stacked sheets: song versions
+            m["versions"] = line ("M2.55 3.25v7.5l6-3.75zM4.2 5.9v2.2l1.8-1.1zM12.75 7h9M3 14.5h18.75M3 20.9h18.75");   // a list with a play mark (the small triangle inside fills it): song versions
             m["help"]    = line ("M8.5 8.5a3.6 3.6 0 0 1 7 1.2c0 2.4-3.5 3-3.5 5M12 19.2h.01");
             m["guide"]   = line ("M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2zM22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z");   // an open book
             // the Discord mark (Simple Icons, CC0)
@@ -1008,7 +1008,8 @@ public:
     // A key with an icon (the file keys): the icon in the text's colour left of the words, the two centred together.
     // The keys' "fontSize" property sets the words' size (the layout makes it smaller when the row is short of room).
     // An "iconOnly" key (HELP / SUPPORT) shows just its icon, with "menuArrow" a small arrow after it; its name stays
-    // for the tooltip and screen readers.
+    // for the tooltip and screen readers. "menuArrow" on a key with words puts the arrow at its right-hand end, and
+    // "leftAligned" starts the icon at the left edge, so the icons of keys in a column line up (REF, VERSION).
     static juce::Font iconKeyFont (float size)
     {
         if (Theme::soft()) return Skin::ui (size);
@@ -1025,6 +1026,13 @@ public:
         const auto words = juce::GlyphArrangement::getStringWidth (iconKeyFont (fontSize), Theme::label (b.getButtonText()));
         return (int) std::ceil (iconKeyIcon (fontSize) + iconKeyGap (fontSize) + words * narrow + fontSize * 0.9f);
     }
+    static void menuArrow (juce::Graphics& g, juce::Point<float> c, juce::Colour col)
+    {
+        juce::Path tri;
+        tri.addTriangle (c.x - 3.5f, c.y - 1.5f, c.x + 3.5f, c.y - 1.5f, c.x, c.y + 2.5f);
+        g.setColour (col);
+        g.fillPath (tri);
+    }
     static void iconAndText (juce::Graphics& g, juce::TextButton& b, juce::Rectangle<int> area, const juce::String& text, juce::Colour col)
     {
         auto& p = b.getProperties();
@@ -1035,23 +1043,20 @@ public:
             auto r = b.getLocalBounds().toFloat();
             if (p["menuArrow"])
             {   // a key that opens a menu: the icon, then a small arrow pointing down
-                auto arrow = r.removeFromRight (r.getWidth() * 0.38f).withTrimmedRight (6.0f);
-                juce::Path tri;
-                const auto c = arrow.getCentre();
-                tri.addTriangle (c.x - 3.5f, c.y - 1.5f, c.x + 3.5f, c.y - 1.5f, c.x, c.y + 2.5f);
-                g.setColour (col);
-                g.fillPath (tri);
+                menuArrow (g, r.removeFromRight (r.getWidth() * 0.38f).withTrimmedRight (6.0f).getCentre(), col);
                 r.removeFromLeft (3.0f);
             }
+            if (p["led"] && ! Theme::modern()) r.removeFromRight (10.0f);   // (the lamp at its right-hand end)
             Skin::drawKeyIcon (g, icon, juce::Rectangle<float> (s, s).withCentre (r.getCentre()), col);
             return;
         }
         const float size = juce::jmin ((float) p.getWithDefault ("fontSize", 13.0f), (float) b.getHeight() - 8.0f);
         const auto f = iconKeyFont (size);
         const float s = juce::jmin (iconKeyIcon (size), (float) b.getHeight() - 6.0f), gap = iconKeyGap (size);
+        if (p["menuArrow"]) menuArrow (g, area.removeFromRight (14).toFloat().getCentre(), col);
         const auto a = area.toFloat();
         const float total = s + gap + juce::GlyphArrangement::getStringWidth (f, text);
-        const float x = juce::jmax (a.getX(), std::round (a.getCentreX() - total * 0.5f));
+        const float x = p["leftAligned"] ? a.getX() + 3.0f : juce::jmax (a.getX(), std::round (a.getCentreX() - total * 0.5f));
         Skin::drawKeyIcon (g, icon, { x, a.getCentreY() - s * 0.5f, s, s }, col);
         g.setColour (col);
         g.setFont (f);

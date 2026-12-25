@@ -86,13 +86,13 @@ static constexpr float kRulerH = 18.0f;
 
 SongTimeline::SongTimeline (AppState& s) : st (s)
 {
-    versionBtn.setTooltip ("SONG VERSIONS: other arrangements of the same riffs (a radio edit, a live version...). Pick one to play and edit it, or make a new one");
+    versionBtn.setButtonText ("VERSION");
     versionBtn.onClick = [this] { showVersionMenu(); };
     setTooltip ("Drag riffs here to build the song. Drag blocks to reorder, right-click for repeats, double-click to play from there. Click or drag along the time ruler (or drag the marker) to move the playhead anywhere."); }
 
 void SongTimeline::resized()
 {
-    // (the VERSION button is in the main window's toolbar, after REF)
+    // (the VERSION button is in the main window, above UNDO)
 }
 
 void SongTimeline::askVersionName (const juce::String& title, const juce::String& start, std::function<void (juce::String)> then)
@@ -246,17 +246,10 @@ void SongTimeline::setPlayhead (double s) { if (std::abs (s - playSec) > 1e-3) {
 
 void SongTimeline::paint (juce::Graphics& g)
 {
-    {
-        // (a long name is cut short on the key; the menu shows it whole)
-        auto name = st.project.versionName.toUpperCase();
-        if (name.length() > 12) name = name.substring (0, 11).trimEnd() + juce::String::fromUTF8 ("\xe2\x80\xa6");
-        const auto label = name + juce::String::fromUTF8 (" \xe2\x96\xbe");
-        if (versionBtn.getButtonText() != label)
-        {
-            versionBtn.setButtonText (label);
-            if (onVersionLabel) juce::MessageManager::callAsync ([sp = juce::Component::SafePointer<SongTimeline> (this)]
-                                                                 { if (sp != nullptr && sp->onVersionLabel) sp->onVersionLabel(); });
-        }
+    if (tipFor != st.project.versionName)
+    {   // the key always says VERSION; its tooltip (and its menu) tells which one this is
+        tipFor = st.project.versionName;
+        versionBtn.setTooltip ("SONG VERSIONS, now: " + tipFor + ". Other arrangements of the same riffs (a radio edit, a live version...). Pick one to play and edit it, or make a new one");
     }
     auto r = getLocalBounds().toFloat();
     g.setColour (Theme::screen); g.fillRoundedRectangle (r, 4);
