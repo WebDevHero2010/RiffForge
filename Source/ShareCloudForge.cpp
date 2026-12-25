@@ -51,6 +51,12 @@ ShareCloudForge::ShareCloudForge (AppState& s, AudioEngine& e) : st (s), engine 
     guitarsBtn.onClick = [this] { pickFrom (false); };
     tuningsBtn.setTooltip ("The tunings used in it. Pick as many as apply.");
     guitarsBtn.setTooltip ("The guitars and basses played on it. Pick as many as apply.");
+    topics.addTokens (st.props.getUserSettings()->getValue (pickKey ("Topics")), "|", {});
+    explicitBox.setToggleState (st.props.getUserSettings()->getBoolValue (pickKey ("Explicit")), juce::dontSendNotification);
+    explicitBox.setTooltip ("CloudForge shows an EXPLICIT badge and asks people before it plays. You can change it later on the song's page.");
+    explicitBox.onClick = [this] { showPicks(); };
+    topicsBtn.setTooltip ("What people should know before they listen. Pick as many as apply.");
+    topicsBtn.onClick = [this] { pickTopics(); };
     showPicks();
     juce::Thread::launch ([alive = alive, sp = juce::Component::SafePointer<ShareCloudForge> (this)]
     {   // (CloudForge's current lists; the built-in copy until then)
@@ -97,13 +103,13 @@ ShareCloudForge::ShareCloudForge (AppState& s, AudioEngine& e) : st (s), engine 
 
     for (auto* c : std::initializer_list<juce::Component*> { &heading, &accountLabel, &codeLabel, &note, &status, &connectBtn, &disconnectBtn, &openPageBtn,
                                                              &shareBtn, &closeBtn, &titleLbl, &genreLbl, &descLbl, &title, &genre, &desc, &includeProject, &bar,
-                                                             &whatLbl, &what, &tuningsLbl, &guitarsLbl, &tuningsBtn, &guitarsBtn })
+                                                             &whatLbl, &what, &tuningsLbl, &guitarsLbl, &tuningsBtn, &guitarsBtn, &explicitBox, &topicsBtn })
         addAndMakeVisible (c);
     includeProject.setTooltip ("Off: only the mix and a small file with the song's details (gear, effects, riffs, credits) are sent. "
                                "On: the whole project goes too, and others may share remixes of it.");
     bar.setVisible (false);
     status.setFont (juce::FontOptions (13.0f));
-    setSize (580, 628);
+    setSize (580, 662);
     refreshAccount();
     renewKey();
 }
@@ -159,6 +165,11 @@ void ShareCloudForge::resized()
     note.setBounds (r.removeFromBottom (36));
     includeProject.setBounds (r.removeFromBottom (26));
     r.removeFromBottom (6);
+    auto explicitRow = r.removeFromBottom (28);
+    topicsBtn.setBounds (explicitRow.removeFromRight (200));
+    explicitRow.removeFromRight (8);
+    explicitBox.setBounds (explicitRow);
+    r.removeFromBottom (6);
     desc.setBounds (r);
 }
 
@@ -171,8 +182,9 @@ void ShareCloudForge::setStatus (const juce::String& s, bool error)
 void ShareCloudForge::setBusy (bool b, const juce::String& s)
 {
     busy = b;
-    for (auto* c : std::initializer_list<juce::Component*> { &title, &genre, &desc, &includeProject, &shareBtn, &disconnectBtn, &connectBtn, &what, &tuningsBtn, &guitarsBtn })
+    for (auto* c : std::initializer_list<juce::Component*> { &title, &genre, &desc, &includeProject, &shareBtn, &disconnectBtn, &connectBtn, &what, &tuningsBtn, &guitarsBtn, &explicitBox })
         c->setEnabled (! b);
+    topicsBtn.setEnabled (! b && explicitBox.getToggleState());
     closeBtn.setButtonText (b ? "CANCEL" : "CLOSE");
     bar.setVisible (b);
     status.setVisible (! b);
@@ -316,6 +328,25 @@ void ShareCloudForge::showPicks()
     auto text = [] (const juce::StringArray& a, const char* none) { return a.isEmpty() ? juce::String (none) : a.joinIntoString (", "); };
     tuningsBtn.setButtonText (text (tunings, "Pick tunings...") + juce::String::fromUTF8 (" \u25be"));
     guitarsBtn.setButtonText (text (guitars, "Pick guitars...") + juce::String::fromUTF8 (" \u25be"));
+    keep (topics, CloudShare::explicitTopicNames());
+    topicsBtn.setButtonText (text (topics, "What it's about...") + juce::String::fromUTF8 (" \u25be"));
+    topicsBtn.setEnabled (! busy && explicitBox.getToggleState());
+}
+
+void ShareCloudForge::pickTopics()
+{   // (like pickFrom: the menu opens again after each pick)
+    const auto& names = CloudShare::explicitTopicNames();
+    juce::PopupMenu m;
+    m.addSectionHeader ("What people should know");
+    for (int i = 0; i < names.size(); ++i) m.addItem (i + 1, names[i], true, topics.contains (names[i]));
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&topicsBtn), [sp = juce::Component::SafePointer<ShareCloudForge> (this)] (int r)
+    {
+        if (sp == nullptr || r == 0) return;
+        const auto n = CloudShare::explicitTopicNames()[r - 1];
+        if (sp->topics.contains (n)) sp->topics.removeString (n); else sp->topics.add (n);
+        sp->showPicks();
+        sp->pickTopics();
+    });
 }
 
 void ShareCloudForge::pickFrom (bool tuningList)
@@ -383,7 +414,8 @@ void ShareCloudForge::share()
     juce::AlertWindow::showAsync (juce::MessageBoxOptions().withIconType (juce::MessageBoxIconType::QuestionIcon)
         .withTitle ("Share \"" + title.getText().trim() + "\" to CloudForge" + (riff ? " Riffs?" : "?"))
         .withMessage (CloudShare::uploadSummary (includeProject.getToggleState(), account.connected() ? account.shownName() : juce::String(),
-                                                 st.project.importedFrom.isObject(), riff))
+                                                 st.project.importedFrom.isObject(), riff,
+                                                 explicitBox.getToggleState(), topics))
         .withButton ("I agree, share it").withButton ("Read the rules").withButton ("Cancel")
         .withAssociatedComponent (this),
         [sp = juce::Component::SafePointer<ShareCloudForge> (this)] (int r)
@@ -409,6 +441,10 @@ void ShareCloudForge::upload()
     song.riff = riff;
     song.tunings = tunings;
     song.guitars = guitars;
+    song.explicitSong = explicitBox.getToggleState();
+    song.explicitTopics = topics;
+    st.props.getUserSettings()->setValue (pickKey ("Explicit"), song.explicitSong);
+    st.props.getUserSettings()->setValue (pickKey ("Topics"), topics.joinIntoString ("|"));
     st.props.getUserSettings()->setValue (pickKey ("Tunings"), tunings.joinIntoString ("|"));
     st.props.getUserSettings()->setValue (pickKey ("Guitars"), guitars.joinIntoString ("|"));
     if (auto* r = riff ? st.project.findRiff (riffId) : nullptr)
@@ -437,16 +473,16 @@ void ShareCloudForge::upload()
                 sp->bar.setTextToDisplay (s);
             });
         };
-        auto finish = [alive, sp, key = acc.key] (CloudShare::Result r)
+        auto finish = [alive, sp, key = acc.key, riff = song.riff] (CloudShare::Result r)
         {
-            juce::MessageManager::callAsync ([alive, sp, r, key]
+            juce::MessageManager::callAsync ([alive, sp, r, key, riff]
             {
                 if (! alive->load() || sp == nullptr) return;
                 if (r.signedOut) CloudShare::forgetAccount (*sp->st.props.getUserSettings(), key);
                 sp->setBusy (false);
                 if (r.ok)
                 {
-                    sp->setStatus ("Shared! Opening the song's page.");
+                    sp->setStatus (riff ? "Shared! Opening the riff's page." : "Shared! Opening the song's page.");
                     juce::URL (r.url).launchInDefaultBrowser();
                 }
                 else sp->setStatus (r.error, true);
@@ -468,8 +504,9 @@ void ShareCloudForge::upload()
             // the mix, at -14 LUFS (peaks held under -1 dB), as OGG, and its waveform
             const double sr = 44100.0;
             juce::AudioBuffer<float> buf;
-            say ("Rendering the song", 0.0);
-            if (! eng->renderSong (*proj, segs, -1, sr, buf, [say, cancel] (double f) { say ("Rendering the song", 0.4 * f); return ! cancel->load(); }))
+            const juce::String rendering = song.riff ? "Rendering the riff" : "Rendering the song";
+            say (rendering, 0.0);
+            if (! eng->renderSong (*proj, segs, -1, sr, buf, [say, cancel, rendering] (double f) { say (rendering, 0.4 * f); return ! cancel->load(); }))
             {
                 res.error = cancel->load() ? "Cancelled." : "Couldn't render the song.";
                 finish (res);

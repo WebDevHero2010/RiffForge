@@ -522,7 +522,7 @@ public:
                 if (auto* sc = dynamic_cast<ShareCloudForge*> (share.get())) sc->shareRiffForTesting();
                 save (*share, "share_cloudforge_riff.png");
                 {
-                    juce::AlertWindow box ("Share \"Verse\" to CloudForge Riffs?", CloudShare::uploadSummary (true, "Marcus (@marcus)", false, true), juce::MessageBoxIconType::QuestionIcon);
+                    juce::AlertWindow box ("Share \"Verse\" to CloudForge Riffs?", CloudShare::uploadSummary (true, "Marcus (@marcus)", false, true, true, { "Strong language", "Alcohol or drugs" }), juce::MessageBoxIconType::QuestionIcon);
                     box.addButton ("I agree, share it", 1); box.addButton ("Read the rules", 2); box.addButton ("Cancel", 0);
                     save (box, "share_cloudforge_riff_agree.png");
                 }

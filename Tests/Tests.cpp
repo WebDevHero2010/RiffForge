@@ -7373,6 +7373,19 @@ int main (int argc, char** argv)
                    && CloudShare::matchGenre ("  hip hop ") == "Hip Hop" && CloudShare::matchGenre ("r&b") == "R&B" && CloudShare::matchGenre ("Rock, metal").isEmpty(),
                "cloudforge 2.4.5: the Share window offers CloudForge's 51 genres; an old typed-in genre is kept only if it's one of them");
 
+        {   // explicit songs: sent only when ticked, with the site's names for the topics
+            CloudShare::Song s; s.title = "T"; s.explicitTopics = { "Suicide or self-harm", "Alcohol or drugs", "nope" };
+            const auto off = juce::JSON::parse (CloudShare::songJson (s, 10, 10, 0));
+            s.explicitSong = true;
+            const auto on = juce::JSON::parse (CloudShare::songJson (s, 10, 10, 0));
+            CHECK (! off.hasProperty ("explicit") && ! off.hasProperty ("explicit_topics") && (bool) on["explicit"] && on["explicit_topics"].size() == 2
+                       && on["explicit_topics"][0].toString() == "drugs" && on["explicit_topics"][1].toString() == "self_harm",
+                   "cloudforge 2.4.5: Explicit and its topics are sent only when it's ticked, under the site's names");
+            const auto clean = CloudShare::uploadSummary (false, {}), marked = CloudShare::uploadSummary (true, {}, false, true, true, { "Violence" });
+            CHECK (clean.contains ("tick Explicit") && ! clean.contains ("already downloaded") && ! marked.contains ("tick Explicit")
+                       && marked.contains ("explicit (Violence)") && marked.contains ("everything in this riff") && marked.contains ("already downloaded"),
+                   "cloudforge 2.4.5: the box before an upload covers explicit songs, and says downloaded projects stay with people");
+        }
         {   // Allow remixing goes with the project; Cancel stops before anything is sent
             CloudShare::Song s; s.title = "T"; s.allowRemix = true;
             const auto on = juce::JSON::parse (CloudShare::songJson (s, 10, 10, 10)), noFile = juce::JSON::parse (CloudShare::songJson (s, 10, 10, 0));
