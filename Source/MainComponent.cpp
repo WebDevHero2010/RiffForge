@@ -3953,7 +3953,7 @@ void MainComponent::cmdExport()
     // 2.4.5: how the file ends (a render runs 2 s past the last bar for echoes)
     aw->addComboBox ("end", Export::endingNames(), "Ending");
     aw->getComboBoxComponent ("end")->setSelectedItemIndex (juce::jlimit (0, Export::endingNames().size() - 1, st.props.getUserSettings()->getIntValue ("exportEndingIndex", 0)));
-    aw->getComboBoxComponent ("end")->setTooltip ("Trim: ends a second after the last sound. Full tail: the song plus 2 seconds for echoes. "
+    aw->getComboBoxComponent ("end")->setTooltip ("Ring out: echoes and reverb play on until they've died away (up to 15 seconds), then a second of quiet. "
                                                   "Exactly the song's length: stops at the end of the last bar, so a riff loops cleanly (echoes past it are cut). "
                                                   "Stems always end where the mix does.");
     if (st.project.song.empty()) aw->getComboBoxComponent ("what")->setSelectedItemIndex (1);
@@ -4005,7 +4005,7 @@ struct ExportJob : juce::ThreadWithProgressWindow
         Export::Info info;
         bool stems = false, dryStems = false, drumMidi = false;
         double targetLufs = 0;   // 2.4.5: the mix normalised to this loudness (0: as mixed; stems always stay as mixed)
-        Export::Ending ending = Export::Ending::trimSilence;   // 2.4.5: how the files end
+        Export::Ending ending = Export::Ending::ringOut;   // 2.4.5: how the files end
     };
     using Done = std::function<void (bool ok, bool cancelled, int files, const juce::String& error, const Loudness::Result& loudness)>;
     ExportJob (Plan p, AudioEngine& e, juce::Component* over, Done whenDone)
@@ -4023,21 +4023,33 @@ struct ExportJob : juce::ThreadWithProgressWindow
         struct Step { juce::String label; std::function<bool (const RenderProgress&)> run; };
         std::vector<Step> steps;
         juce::AudioBuffer<float> buf;
-        // 2.4.5: the files end as MIX DOWN's Ending menu says (by default the silent part of the 2-second tail is cut,
-        // a second of quiet kept); every stem is cut where the mix is, so they all stay the same length and line up in a DAW
+        // 2.4.5: the files end as MIX DOWN's Ending menu says. Ring out: the mix renders on until its echoes and reverb
+        // have died away (up to 15 s), then ends a second after the last sound with a tiny fade. Every stem renders
+        // as long as the mix did and is cut where the mix is, so they all stay the same length and line up in a DAW.
+        const bool ringOut = plan.ending == Export::Ending::ringOut;
         int cutAt = -1;
+        juce::int64 mixLength = -1;
         auto writeFile = [&] (const juce::File& f)
         {
             ++files;
             setStatusMessage ("Writing " + f.getFileName());
-            if (cutAt > 0 && cutAt < buf.getNumSamples()) buf.setSize (buf.getNumChannels(), cutAt, true);
+            if (cutAt > 0) Export::cutTo (buf, cutAt, sr, ringOut);
             return Export::write (buf, sr, f, plan.info.format, error);
         };
-        auto render = [&] (const Project& p, int only, const RenderProgress& pr) { return engine.renderSong (p, segs, only, sr, buf, pr); };
+        auto render = [&] (const Project& p, int only, const RenderProgress& pr)
+        {
+            RenderTail tail;
+            tail.untilQuiet = ringOut && only == -1;
+            if (ringOut && only != -1) tail.totalSamples = mixLength;
+            return engine.renderSong (p, segs, only, sr, buf, pr, &tail);
+        };
         steps.push_back ({ "Rendering the mix", [&] (const RenderProgress& pr)
         {
-            if (! render (proj, -1, pr)) return false;
-            cutAt = Export::endingLength (buf, sr, plan.ending);
+            RenderTail tail;
+            tail.untilQuiet = ringOut;
+            if (! engine.renderSong (proj, segs, -1, sr, buf, pr, &tail)) return false;
+            mixLength = buf.getNumSamples();
+            cutAt = Export::endingLength (buf, sr, tail.musicEnds, plan.ending);
             setStatusMessage (plan.targetLufs != 0 ? "Normalising to " + Loudness::text (plan.targetLufs) : juce::String ("Measuring the loudness"));
             if (plan.targetLufs != 0) loudness = Loudness::normalise (buf, sr, plan.targetLufs);
             else loudness.before = loudness.after = Loudness::integrated (buf, sr);

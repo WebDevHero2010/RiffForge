@@ -226,9 +226,17 @@ private:
 // progress (optional): told how far it is (0..1) as it goes; returning false stops the render, which then returns false.
 using RenderProgress = std::function<bool (double)>;
 // layerPlugins: the layers' own plugins, prepared at sr for blocks of up to 1024 (the caller owns them for the render).
+// tail (optional, 2.4.5): how long it runs past the last bar. Without one it's 2 seconds, for echoes and reverb.
+struct RenderTail
+{
+    bool untilQuiet = false;          // run on until the sound has died away (under -80 dB for half a second)...
+    double maxSeconds = 15.0;         // ...but no longer than this past the last bar
+    juce::int64 totalSamples = -1;    // or exactly this long in all (stems: as long as their mix), when > 0
+    juce::int64 musicEnds = 0;        // set by the render: where the last bar ends (samples)
+};
 bool renderOffline (const Project&, const std::vector<juce::String>& segs, int only, double sr, juce::AudioBuffer<float>& out,
                     juce::AudioPluginInstance* drumPlugin = nullptr, const RenderProgress& progress = {},
-                    const LayerPluginMap* layerPlugins = nullptr);
+                    const LayerPluginMap* layerPlugins = nullptr, RenderTail* tail = nullptr);
 
 // 2.4.5: BOUNCE: the layers of a riff mixed into one stereo take, exactly as they play in it: each with its volume,
 // pan, volume envelope and layer FX (mute and solo don't count; the layers are the ones chosen). Not the riff's
@@ -446,7 +454,7 @@ public:
     // Like renderOffline, but plays the song's drum plugin when it has one (the live drum plugin
     // pauses meanwhile). Any thread.
     bool renderSong (const Project&, const std::vector<juce::String>& segs, int only, double sr, juce::AudioBuffer<float>& out,
-                     const RenderProgress& progress = {});
+                     const RenderProgress& progress = {}, RenderTail* tail = nullptr);
 
     // test aids
     RackSettings rackForTesting() const { return rackProc->getSettings(); }

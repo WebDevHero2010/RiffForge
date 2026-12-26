@@ -38,7 +38,8 @@ namespace CloudShare
 
     // 2.4.5: a render ends with 2 seconds for echoes and reverb to fade out: cuts what's silent of them (Export::soundEnds),
     // so the site's player doesn't run on after the music
-    void trimSilentEnd (juce::AudioBuffer<float>&, double sampleRate);
+    // maxSeconds (riffs): no longer than this in all, so a riff's ring-out stays within the site's riff limit
+    void trimSilentEnd (juce::AudioBuffer<float>&, double sampleRate, juce::int64 musicEnds, double maxSeconds = 0);
     // The site's waveform: {"version":1,"duration":184.2,"peaks":[...]}, the loudest sample of each slice, 0..1.
     juce::String peaksJson (const juce::AudioBuffer<float>&, double sampleRate, int count = peakCount);
 
