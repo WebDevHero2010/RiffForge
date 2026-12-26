@@ -10,8 +10,6 @@
 #include <windows.h>
 #include <atomic>
 
-void endProcessNow() noexcept { TerminateProcess (GetCurrentProcess(), 0); }
-
 bool keepFullSpeedInBackground()
 {
     // SetProcessInformation (Windows 8+) with ProcessPowerThrottling (Windows 10 1709+), looked up at
