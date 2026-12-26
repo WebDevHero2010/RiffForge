@@ -144,6 +144,7 @@ private:
     void fillPatternList();
     void choosePattern (const DrumPattern&);
     void importMidi();
+    void importInstantDrummer();
     void saveAsMine();
     void exportMidi();
     void exportSongMidi();

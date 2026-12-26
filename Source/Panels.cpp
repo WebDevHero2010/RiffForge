@@ -8,6 +8,7 @@
 #include "DrumsFromAudio.h"
 #include "AudioImport.h"
 #include "GroovePacks.h"
+#include "InstantDrummer.h"
 #include "Panels.h"
 #include "VstFormat.h"
 #include "PluginScanner.h"
@@ -1447,6 +1448,7 @@ DrumPanel::DrumPanel (AppState& s) : st (s)
         else if (id == 9005) later ([] (DrumPanel& p) { p.exportSongMidi(); });
         else if (id == 9006) later ([] (DrumPanel& p) { p.drumsFromAudio(); });
         else if (id == 9007) later ([] (DrumPanel& p) { p.getMoreGrooves(); });
+        else if (id == 9008) later ([] (DrumPanel& p) { p.importInstantDrummer(); });
         else if (id == 9004)
         {
             const auto pid = st.riff().drums.patternId, name = st.riff().drums.style;
@@ -1616,6 +1618,7 @@ void DrumPanel::fillPatternList()
     root->addItem (9007, "Get more grooves... (free packs to download)");
     root->addItem (9006, "Drums from audio... (a recording of drums)");
     root->addItem (9001, "Import MIDI patterns...");
+    root->addItem (9008, "Import your InstantDrummer sessions... (RiffWorks export)");
     root->addItem (9002, "Save this pattern to My Patterns...");
     root->addItem (9003, "Export this pattern as MIDI...");
     root->addItem (9005, "Export the song's drums as MIDI...");
@@ -1729,6 +1732,32 @@ void DrumPanel::importMidi()
                                                 : "Imported " + juce::String ((int) got.size()) + " patterns into " + genre);
                 }
             }), true);
+        });
+}
+
+// 2.4.6: the person's own InstantDrummer parts, converted to MIDI (+ REX2) by an export tool:
+// pick the folder, every session in it becomes a pack
+void DrumPanel::importInstantDrummer()
+{
+    chooser = std::make_unique<juce::FileChooser> ("Choose the folder with your converted InstantDrummer sessions", juce::File::getSpecialLocation (juce::File::userHomeDirectory));
+    chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
+        [sp = juce::Component::SafePointer<DrumPanel> (this)] (const juce::FileChooser& fc)
+        {
+            const auto folder = fc.getResult();
+            if (sp == nullptr || ! folder.isDirectory()) return;
+            const auto r = InstantDrummer::importFolder (folder);
+            if (r.sessions == 0)
+            {
+                juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Nothing imported", r.problems.joinIntoString ("\n"));
+                return;
+            }
+            sp->fillPatternList();
+            juce::String text = "Imported " + juce::String (r.parts) + " parts from " + juce::String (r.sessions) + (r.sessions == 1 ? " session" : " sessions")
+                              + (r.loops > 0 ? " (and " + juce::String (r.loops) + " REX2 loops)" : juce::String()) + ".\n\n"
+                              + "Each session is in this menu as its own pack. RiffWorks songs you import from now on play these parts "
+                                "when their drummer and part match.";
+            if (! r.problems.isEmpty()) text << "\n\nSkipped:\n" << r.problems.joinIntoString ("\n");
+            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "InstantDrummer sessions imported", text);
         });
 }
 

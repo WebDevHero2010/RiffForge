@@ -22,7 +22,7 @@ namespace
         }
         return out;
     }
-    bool realDrums (const DrumPart& d) { return d.patternId == "riffworks:drums" || d.patternId.startsWith ("audio:"); }
+    bool realDrums (const DrumPart& d) { return d.patternId == "riffworks:drums" || d.patternId.startsWith ("audio:") || d.patternId.startsWith ("id-"); }
     juce::int64 seedFor (const juce::String& id) { return (juce::int64) (id.hashCode64() & 0x7fffffff) + 1; }
 }
 

@@ -56,6 +56,7 @@
 #include "CompEditor.h"
 #include "LayerIcons.h"
 #include "Brand.h"
+#include "InstantDrummer.h"
 
 static int failures = 0;
 #define CHECK(cond, msg) do { if (cond) std::cout << "PASS  " << msg << "\n"; else { std::cout << "FAIL  " << msg << "\n"; ++failures; } } while (0)
@@ -484,6 +485,37 @@ int main (int argc, char** argv)
     // --ai-ref <model folder> <taps.json> <out.json>: runs the AI Drummer's model on [[step, offset], ...]
     // and writes its groove, to compare with Magenta.js's own output (see Tests/ai_drummer_reference.md).
     // --bass-demo <song.riffforge> <style> <out.mp3>: the song with a bass line written for every riff.
+    // --instantdrummer <folder>: imports a folder of converted InstantDrummer sessions into a scratch
+    // library and lists what came in (for checking against a real export; nothing is kept)
+    if (argc == 3 && juce::String (argv[1]) == "--instantdrummer")
+    {
+        juce::ScopedJuceInitialiser_GUI gui;
+        auto lib = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("rf-id-check");
+        lib.deleteRecursively();
+        DrumPatterns::get().setUserFolder (lib);
+        const auto r = InstantDrummer::importFolder (juce::File (argv[2]));
+        std::cout << r.sessions << " sessions, " << r.parts << " parts, " << r.loops << " loops\n";
+        for (auto& pr : r.problems) std::cout << "PROBLEM " << pr << "\n";
+        for (auto& pack : DrumPatterns::get().installedPacks())
+        {
+            std::cout << pack.id << "  \"" << pack.name << "\"\n";
+            for (auto& pt : DrumPatterns::get().inPack (pack.id, 0))
+            {
+                int hits = 0; for (auto& l : pt.steps) for (auto v : l) hits += v ? 1 : 0;
+                std::cout << "    " << pt.id << "  \"" << pt.name << "\"  " << pt.beats << "/4  " << pt.bars << " bars  " << pt.bpm << " BPM  " << hits << " hits"
+                          << (InstantDrummer::loopFor (pt.id).existsAsFile() ? "  +rx2" : "") << "\n";
+            }
+        }
+        for (auto q : { std::pair<const char*, const char*> { "DiscreteDrums.6Cylinder", "Verse" }, { "Demo", "MekanicBeats-Cheap" }, { "Demo", "Drum-A-Rock" },
+                        { "BareBones", "Bridge" }, { "MattSorum-Basic", "Basic-Slow" }, { "AfroIslandGrooves.Bomba", "Bomba" }, { "Nobody", "Verse" } })
+        {
+            auto m = InstantDrummer::find (q.first, q.second);
+            std::cout << "find " << q.first << " / " << q.second << " -> " << (m ? m->part + (m->exactPart ? " (exact)" : " (closest)") : juce::String ("none")) << "\n";
+        }
+        DrumPatterns::get().setUserFolder ({});
+        lib.deleteRecursively();
+        return 0;
+    }
    #ifdef RF_TEST_VST2
     if (argc == 3 && juce::String (argv[1]) == "--vst2-play") { juce::ScopedJuceInitialiser_GUI gui; playVst2 (juce::File (argv[2])); return failures; }
     if (argc == 2 && juce::String (argv[1]) == "--vst2") { juce::ScopedJuceInitialiser_GUI gui; testVst2(); std::cout << (failures ? "FAILED\n" : "ALL PASSED\n"); return failures; }
@@ -5293,6 +5325,22 @@ int main (int argc, char** argv)
     }
 
 
+    // ---- 2.4.6: InstantDrummer export names
+    {
+        auto part = [] (const char* folder, const char* session) { auto p = InstantDrummer::parsePart (folder, session); return p.label + "|" + juce::String (p.order) + "|" + juce::String (p.bpm); };
+        CHECK (part ("120bpm_6CYLINDER_VER7", "6CYLINDER converted") == "Verse|7|120", "instantdrummer: tempo, session, part code and export number are read");
+        CHECK (part ("120bpm_BAREBONES_BRE(1)3", "BAREBONES converted") == "Bridge 2|3|120", "instantdrummer: a second part with the same code");
+        CHECK (part ("120bpm_BOOMBOOM_ALT 1", "BOOMBOOM converted") == "Alternate|1|120" && part ("120bpm_BOOMBOOM_VERS8", "BOOMBOOM converted") == "Verse|8|120",
+               "instantdrummer: spaced export numbers and longer codes");
+        CHECK (part ("120bpm_DEMO-MEHANICB9", "DEMO converted") == "Mehanicb|9|120" && part ("120bpm_DEMO_COUNT IN2", "DEMO converted") == "Count In|2|120",
+               "instantdrummer: unknown codes are tidied");
+        CHECK (part ("120bpm_CHILLFACTOR3_(4)5", "CHILLFACTORY3 converted") == "Groove 5|5|120" && part ("120bpm_CHILLFACTOR3_1", "CHILLFACTORY3 converted") == "Groove|1|120",
+               "instantdrummer: a session name cut short, parts with only numbers");
+        CHECK (part ("120bpm_Basic-Slow(1)4", "MATTSORUM-BASIC converted") == "Basic Slow 2|4|120", "instantdrummer: mixed-case part names");
+        CHECK (InstantDrummer::sessionName ("6CYLINDER converted") == "6Cylinder" && InstantDrummer::sessionName ("AfroIslandGrooves converted") == "AfroIslandGrooves",
+               "instantdrummer: session names");
+    }
+
     // ---- 1.9.5: drummer intensity
     {
         auto& lib = DrumPatterns::get();
@@ -6448,6 +6496,59 @@ int main (int argc, char** argv)
             auto im2 = RiffWorks::importSong (in2, "Other.rws", err);
             CHECK (im2 && im2->drumsFromBounce == 0 && im2->drumsMatched == 1 && im2->project.riffs[0].drums.patternId == "rf:rock",
                    "riffworks: a bounce that isn't of this song isn't used; the drummer's style is");
+
+            // 2.4.6: the person's own InstantDrummer export of the session, imported first: its part is used,
+            // even over a transcription of the bounce
+            {
+                auto idTmp = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("rf-id-" + juce::String (juce::Random::getSystemRandom().nextInt (1 << 30)));
+                auto writePart = [&] (const juce::String& session, const juce::String& part, bool fourOnFloor)
+                {
+                    auto dir = idTmp.getChildFile ("Export/DrumsOnDemand").getChildFile (session + " converted").getChildFile ("120bpm_" + session + "_" + part);
+                    dir.createDirectory();
+                    juce::MidiMessageSequence seq;
+                    seq.addEvent (juce::MidiMessage::timeSignatureMetaEvent (4, 4), 0);
+                    seq.addEvent (juce::MidiMessage::tempoMetaEvent (500000), 0);
+                    for (int bar = 0; bar < 2; ++bar)
+                        for (int b = 0; b < 4; ++b)
+                        {
+                            const double t = (bar * 4 + b) * 480.0;
+                            if (fourOnFloor || b % 2 == 0) { seq.addEvent (juce::MidiMessage::noteOn (10, 36, (juce::uint8) 110), t); seq.addEvent (juce::MidiMessage::noteOff (10, 36), t + 60); }
+                            if (b % 2 == 1) { seq.addEvent (juce::MidiMessage::noteOn (10, 38, (juce::uint8) 110), t); seq.addEvent (juce::MidiMessage::noteOff (10, 38), t + 60); }
+                        }
+                    juce::MidiFile mf; mf.setTicksPerQuarterNote (480); mf.addTrack (seq);
+                    auto f = dir.getChildFile ("drums_120bpm_" + session + "_" + part + ".mid");
+                    juce::FileOutputStream out (f); out.setPosition (0); out.truncate(); mf.writeTo (out); out.flush();
+                    dir.getChildFile ("drums_120bpm_" + session + "_" + part + ".rx2").replaceWithText ("not a real loop");
+                };
+                writePart ("HABANEROGROOVE", "VER1", true);
+                writePart ("HABANEROGROOVE", "CHO2", false);
+                writePart ("HABANEROGROOVE", "BRE(1)3", false);
+                auto& lib = DrumPatterns::get();
+                lib.setUserFolder (idTmp.getChildFile ("Library"));
+                const auto r = InstantDrummer::importFolder (idTmp.getChildFile ("Export"));
+                CHECK (r.sessions == 1 && r.parts == 3 && r.loops == 3 && lib.find ("id-drumsondemand-habanerogroove:verse") && lib.find ("id-drumsondemand-habanerogroove:bridge-2")
+                       && InstantDrummer::loopFor ("id-drumsondemand-habanerogroove:chorus").existsAsFile(),
+                       "instantdrummer: a converted session imports as a pack, its RX2 loops kept (" + juce::String (r.sessions) + " sessions, " + juce::String (r.parts) + " parts)");
+                const auto again = InstantDrummer::importFolder (idTmp.getChildFile ("Export"));
+                CHECK (again.sessions == 1 && lib.installedPacks().size() == 1, "instantdrummer: importing the same session again replaces it");
+                const auto m = InstantDrummer::find ("DrumsOnDemand.HabaneroGroove", "Verse B");
+                CHECK (m && m->exactPart && m->patternId == "id-drumsondemand-habanerogroove:verse", "instantdrummer: a song's drummer and part find the imported part");
+                const auto fallback = InstantDrummer::find ("DrumsOnDemand.HabaneroGroove", "Outro Big");
+                CHECK (fallback && ! fallback->exactPart && fallback->patternId.endsWith (":verse"), "instantdrummer: a part not imported falls back to the session's verse");
+                CHECK (! InstantDrummer::find ("SomeoneElse.Polka", "Verse"), "instantdrummer: another session isn't used");
+
+                juce::MemoryInputStream in3 (mb2, false);
+                auto im3 = RiffWorks::importSong (in3, "Other.rws", err);
+                CHECK (im3 && im3->drumsFromImported == 1 && im3->drumsMatched == 0 && im3->project.riffs[0].drums.patternId == "id-drumsondemand-habanerogroove:verse"
+                       && im3->riffInfo[0].drums == RiffWorks::Import::Drums::imported && im3->grade().drums == 100 && im3->summary().contains ("your own imported InstantDrummer"),
+                       "riffworks: the imported InstantDrummer part plays instead of a stand-in, and counts as the real drums");
+                juce::MemoryInputStream in4 (mb, false);
+                auto im4 = RiffWorks::importSong (in4, "Bounced.rws", err);
+                CHECK (im4 && im4->drumsFromImported == 1 && im4->drumsFromBounce == 0 && im4->project.riffs[0].drums.patternId.startsWith ("id-"),
+                       "riffworks: the imported part beats transcribing the bounce");
+                lib.setUserFolder ({});
+                idTmp.deleteRecursively();
+            }
 
             // 2.3.3: no bounce in the file, but RiffWorks' export of the song next to it (30 ms late, quieter
             // through RiffWorks' master), and a decoy with the song's name that's the wrong length

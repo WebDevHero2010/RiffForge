@@ -6,6 +6,7 @@
 #include "LayerIcons.h"
 #include "DrumPatterns.h"
 #include "DrumTranscriber.h"
+#include "InstantDrummer.h"
 #include "Engine.h"
 #include <wavpack.h>
 
@@ -60,7 +61,7 @@ Import combine (std::vector<Import> parts, const juce::String& songName)
         out.log.addArray (part.log);
         out.files.addArray (part.files);
         out.riffs += part.riffs; out.layers += part.layers; out.blocks += part.blocks;
-        out.drumsFromBounce += part.drumsFromBounce; out.drumsFromStems += part.drumsFromStems; out.drumsMatched += part.drumsMatched;
+        out.drumsFromBounce += part.drumsFromBounce; out.drumsFromStems += part.drumsFromStems; out.drumsMatched += part.drumsMatched; out.drumsFromImported += part.drumsFromImported;
         out.takesTotal += part.takesTotal; out.takesMissing += part.takesMissing; out.tempoRounded += part.tempoRounded;
         out.tooManyLayers = out.tooManyLayers || part.tooManyLayers;
         out.layersFolder = out.layersFolder || part.layersFolder;
@@ -99,6 +100,7 @@ juce::String Import::summary() const
     if (drumsFromStems > 0) s << " Drums for " << plural (drumsFromStems, "riff", "riffs") << " transcribed from RiffWorks' drum stems (the Layers folder).";
     if (drumsFromBounce > 0) s << " Drums for " << plural (drumsFromBounce, "riff", "riffs") << " transcribed from "
                                << (usedExport ? "the song's export (" + songExport.getFileName() + ")." : juce::String ("the song's bounce."));
+    if (drumsFromImported > 0) s << " Drums for " << plural (drumsFromImported, "riff", "riffs") << " from your own imported InstantDrummer parts.";
     if (drumsMatched > 0) s << " InstantDrummer in " << plural (drumsMatched, "riff", "riffs") << " replaced with a similar RiffForge pattern.";
     return s;
 }
@@ -109,7 +111,7 @@ Import::Grade Import::grade() const
     // the takes: all there and readable
     g.takes = takesTotal > 0 ? (int) std::lround (100.0 * (takesTotal - takesMissing) / takesTotal) : 100;
     if (tooManyLayers) g.takes = juce::jmin (g.takes, 90);
-    // the drums: InstantDrummer's real drums (transcribed) count fully, a stand-in pattern half.
+    // the drums: InstantDrummer's real drums (transcribed, or the person's own imported parts) count fully, a stand-in pattern half.
     // Riffs with the drums off or a count-in don't count.
     double drumPoints = 0; int drumRiffs = 0;
     for (auto& r : riffInfo)
@@ -1454,7 +1456,26 @@ std::optional<Import> importSong (juce::InputStream& in, const juce::String& fil
             auto& d = r.drums;
             const bool countIn = rw.part.containsIgnoreCase ("count");
             juce::String drumNote;
-            if (auto it = transcribed.find (id); it != transcribed.end() && ! countIn)
+            // 2.4.6: the person's own InstantDrummer export of this very part beats a transcription
+            const auto yours = countIn ? std::nullopt : InstantDrummer::find (rw.drummer, rw.part);
+            const auto yoursPattern = yours ? DrumPatterns::get().find (yours->patternId) : std::nullopt;
+            bool usedYours = false;
+            auto useYours = [&]
+            {
+                yoursPattern->applyTo (d, rw.beats);
+                d.part = "Verse";
+                if (rw.part.removeCharacters (" -_").containsIgnoreCase ("nokick") && ! yours->exactPart)
+                    std::fill (d.pattern[(size_t) Lane::kick].begin(), d.pattern[(size_t) Lane::kick].end(), (uint8_t) 0);
+                d.intensity = 0.5f;          // as it was played
+                d.fill = rw.part.containsIgnoreCase ("fill") && ! yours->exactPart;
+                drumNote = "Drums: " + yoursPattern->name + ", from your imported InstantDrummer parts"
+                           + (yours->exactPart ? juce::String() : juce::String (" (the closest to ") + drummerLabel (rw) + ")") + ".";
+                if (piece == 0 && rw.drumsOn) ++im.drumsFromImported;
+                usedYours = true;
+            };
+            if (yoursPattern && yours->exactPart)
+                useYours();
+            else if (auto it = transcribed.find (id); it != transcribed.end() && ! countIn)
             {
                 auto pat = it->second;
                 const auto matched = DrumPatterns::get().find (matchPattern (rw.drummer, rw.part, rw.beats));
@@ -1480,6 +1501,8 @@ std::optional<Import> importSong (juce::InputStream& in, const juce::String& fil
                            + " (InstantDrummer " + drummerLabel (rw) + ").";
                 if (piece == 0) { if (stemRiffs.count (id)) ++im.drumsFromStems; else ++im.drumsFromBounce; }
             }
+            else if (yoursPattern)
+                useYours();
             else if (rw.drummer.isNotEmpty() && rw.drummer != "None")
             {
                 if (auto pat = DrumPatterns::get().find (matchPattern (rw.drummer, rw.part, rw.beats)))
@@ -1517,6 +1540,7 @@ std::optional<Import> importSong (juce::InputStream& in, const juce::String& fil
                 if (rw.drummer.isNotEmpty() && rw.drummer != "None") info.drummer = drummerLabel (rw);
                 if (! rw.drumsOn) info.drums = Import::Drums::off;
                 else if (countIn) info.drums = Import::Drums::countIn;
+                else if (usedYours) { info.drums = Import::Drums::imported; info.pattern = d.style; }
                 else if (transcribed.count (id)) info.drums = stemRiffs.count (id) ? Import::Drums::stems : im.usedExport ? Import::Drums::songExport : Import::Drums::bounce;
                 else if (d.patternId.isNotEmpty())
                 {
@@ -1768,7 +1792,7 @@ juce::var reportVar (const Import& im)
     r->setProperty ("tempoRounded", im.tempoRounded); r->setProperty ("fxEffects", im.fxEffects);
     auto* d = obj();
     d->setProperty ("fromBounce", im.drumsFromBounce); d->setProperty ("fromStems", im.drumsFromStems);
-    d->setProperty ("matched", im.drumsMatched); d->setProperty ("usedExport", im.usedExport);
+    d->setProperty ("matched", im.drumsMatched); d->setProperty ("fromImported", im.drumsFromImported); d->setProperty ("usedExport", im.usedExport);
     r->setProperty ("drums", juce::var (d));
     juce::Array<juce::var> rows;
     for (auto& ri : im.riffInfo)
@@ -1782,7 +1806,7 @@ juce::var reportVar (const Import& im)
         o->setProperty ("bars", ri.bars); o->setProperty ("layers", ri.layers);
         using D = Import::Drums;
         o->setProperty ("drums", ri.drums == D::countIn ? "countIn" : ri.drums == D::stems ? "stems" : ri.drums == D::bounce ? "bounce"
-                                 : ri.drums == D::songExport ? "songExport" : ri.drums == D::pattern ? "pattern" : "off");
+                                 : ri.drums == D::songExport ? "songExport" : ri.drums == D::pattern ? "pattern" : ri.drums == D::imported ? "imported" : "off");
         if (ri.drummer.isNotEmpty()) o->setProperty ("drummer", ri.drummer);
         if (ri.pattern.isNotEmpty()) o->setProperty ("pattern", ri.pattern);
         if (ri.riffFx.isNotEmpty()) o->setProperty ("riffFx", ri.riffFx);
