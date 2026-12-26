@@ -17,10 +17,10 @@ juce::String minutes (double s)
     return juce::String (t / 60) + ":" + juce::String (t % 60).paddedLeft ('0', 2);
 }
 
-bool isReal (Drums d) { return d == Drums::stems || d == Drums::bounce || d == Drums::songExport; }
+bool isReal (Drums d) { return d == Drums::imported || d == Drums::stems || d == Drums::bounce || d == Drums::songExport; }
 
 // the real drums first, then the stand-ins, then none
-constexpr Drums kOrder[] = { Drums::stems, Drums::songExport, Drums::bounce, Drums::pattern, Drums::countIn, Drums::off };
+constexpr Drums kOrder[] = { Drums::imported, Drums::stems, Drums::songExport, Drums::bounce, Drums::pattern, Drums::countIn, Drums::off };
 
 // "4/4", or "7/8 > 7/4" when RiffWorks' time signature came across as another (the same length)
 juce::String meterText (const RiffWorks::Import::RiffInfo& r)
@@ -77,6 +77,7 @@ juce::String ImportSummary::drumsLabel (Drums d)
 {
     switch (d)
     {
+        case Drums::imported:   return "Your own InstantDrummer parts (imported)";
         case Drums::stems:      return "Transcribed from RiffWorks' drum stems";
         case Drums::songExport: return "Transcribed from the song's export";
         case Drums::bounce:     return "Transcribed from the song's bounce";
@@ -91,6 +92,7 @@ juce::String ImportSummary::drumsBadge (Drums d)
 {
     switch (d)
     {
+        case Drums::imported:   return "YOURS";
         case Drums::stems:      return "STEMS";
         case Drums::songExport: return "EXPORT";
         case Drums::bounce:     return "BOUNCE";
@@ -105,6 +107,7 @@ juce::Colour ImportSummary::drumsColour (Drums d)
 {
     switch (d)
     {
+        case Drums::imported:   return juce::Colour (0xff4fc3f7);
         case Drums::stems:      return juce::Colour (0xff57e36c);
         case Drums::songExport: return juce::Colour (0xff3cc9a0);
         case Drums::bounce:     return juce::Colour (0xff9fd356);
@@ -166,7 +169,7 @@ struct ImportSummary::Table : juce::Component
             g.setColour (Theme::muted);
             g.setFont (juce::FontOptions (12.0f));
             // (a drummer with InstantDrummer off isn't news)
-            juce::String what = r.drums == Drums::pattern ? r.pattern + (r.drummer.isNotEmpty() ? " (for " + r.drummer + ")" : juce::String())
+            juce::String what = r.drums == Drums::pattern || r.drums == Drums::imported ? r.pattern + (r.drummer.isNotEmpty() ? " (for " + r.drummer + ")" : juce::String())
                               : r.drums == Drums::off ? juce::String() : r.drummer;
             g.drawText (what, d, juce::Justification::centredLeft, true);
         }

@@ -46,9 +46,10 @@ namespace RiffWorks
         bool usedExport = false;           // the drums came from the song's export (songExport), not a bounce in the file
         juce::File songExport;             // the export that was tried (given, or found next to the song)
         int drumsMatched = 0;              // riffs given a RiffForge pattern in the drummer's style
+        int drumsFromImported = 0;         // riffs playing the person's own imported InstantDrummer part (2.4.6)
         juce::StringArray notes;           // what didn't come across exactly, for the person to know
         // Each RiffForge riff made, in order, for the import summary (2.4.0).
-        enum class Drums { off, countIn, stems, bounce, songExport, pattern };
+        enum class Drums { off, countIn, stems, bounce, songExport, pattern, imported };
         struct RiffInfo
         {
             juce::String riffId, name;
