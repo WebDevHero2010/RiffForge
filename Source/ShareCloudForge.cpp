@@ -645,9 +645,10 @@ void ShareCloudForge::upload()
                 finish (res);
                 return;
             }
+            // (trimmed before it's turned up, so the quiet end is judged at the level it was mixed at, as MIX DOWN does)
+            CloudShare::trimSilentEnd (buf, sr, tail.musicEnds, song.riff ? CloudShare::riffMaxSeconds + 0.9 : 0.0);
             say ("Turning it to -14 LUFS", 0.42);
             Loudness::normalise (buf, sr, CloudShare::loudnessTarget);
-            CloudShare::trimSilentEnd (buf, sr, tail.musicEnds, song.riff ? CloudShare::riffMaxSeconds + 0.9 : 0.0);
             song.durationSec = buf.getNumSamples() / sr;
             say ("Writing the OGG", 0.45);
             juce::String err;

@@ -230,7 +230,8 @@ using RenderProgress = std::function<bool (double)>;
 struct RenderTail
 {
     bool untilQuiet = false;          // run on until the sound has died away (under -80 dB for half a second)...
-    double maxSeconds = 15.0;         // ...but no longer than this past the last bar
+    double maxSeconds = 2.0;          // ...but no longer than this past the last bar (Marcus: 1 or 2 s at most;
+                                      // amp captures and room reverbs can hiss above -80 dB for ever)
     juce::int64 totalSamples = -1;    // or exactly this long in all (stems: as long as their mix), when > 0
     juce::int64 musicEnds = 0;        // set by the render: where the last bar ends (samples)
 };

@@ -3953,7 +3953,7 @@ void MainComponent::cmdExport()
     // 2.4.5: how the file ends (a render runs 2 s past the last bar for echoes)
     aw->addComboBox ("end", Export::endingNames(), "Ending");
     aw->getComboBoxComponent ("end")->setSelectedItemIndex (juce::jlimit (0, Export::endingNames().size() - 1, st.props.getUserSettings()->getIntValue ("exportEndingIndex", 0)));
-    aw->getComboBoxComponent ("end")->setTooltip ("Ring out: echoes and reverb play on until they've died away (up to 15 seconds), then a second of quiet. "
+    aw->getComboBoxComponent ("end")->setTooltip ("Ring out: echoes and reverb play on past the last bar until they've died away, 2 seconds at most, with a short fade. "
                                                   "Exactly the song's length: stops at the end of the last bar, so a riff loops cleanly (echoes past it are cut). "
                                                   "Stems always end where the mix does.");
     if (st.project.song.empty()) aw->getComboBoxComponent ("what")->setSelectedItemIndex (1);
@@ -4024,7 +4024,7 @@ struct ExportJob : juce::ThreadWithProgressWindow
         std::vector<Step> steps;
         juce::AudioBuffer<float> buf;
         // 2.4.5: the files end as MIX DOWN's Ending menu says. Ring out: the mix renders on until its echoes and reverb
-        // have died away (up to 15 s), then ends a second after the last sound with a tiny fade. Every stem renders
+        // have died away (2 s at most), then ends a second after the last sound with a short fade. Every stem renders
         // as long as the mix did and is cut where the mix is, so they all stay the same length and line up in a DAW.
         const bool ringOut = plan.ending == Export::Ending::ringOut;
         int cutAt = -1;
