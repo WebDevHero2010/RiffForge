@@ -2439,6 +2439,8 @@ void MainComponent::refreshAmbient()
                     : Theme::style == Theme::Style::stayAtYourHouse ? Ambient::Kind::moon
                     : Theme::style == Theme::Style::edgerunner ? Ambient::Kind::city
                     : Theme::style == Theme::Style::starryNight ? Ambient::Kind::meteors
+                    : Theme::style == Theme::Style::northernLights ? Ambient::Kind::aurora
+                    : Theme::style == Theme::Style::synthwave ? Ambient::Kind::synthwave
                     : Theme::glassy() ? Ambient::Kind::backdrop : Ambient::Kind::none;
     ambient.setKind (kind, c);
     ambient.setSize (getWidth(), getHeight());

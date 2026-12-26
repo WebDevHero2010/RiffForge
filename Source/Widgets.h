@@ -17,7 +17,7 @@ namespace Theme
     // flat palette (see apply()). modern() means "draw flat" and is true for all of them.
     enum class Style { og = 1, modernDark = 2, dracula = 3, neonTide = 4, neonArcade = 5, night = 6, light = 7, cherryBlossom = 8, snow = 9, fire = 10,
                        gardenOfWords = 11, godOfThunder = 12, fiveCm = 13, september = 14, stayAtYourHouse = 15, edgerunner = 16,
-                       starryNight = 17, bloom = 18 };
+                       starryNight = 17, bloom = 18, northernLights = 19, synthwave = 20 };
     inline Style style = Style::og;
     inline int version = 0;                    // bumps on every theme change (invalidates caches)
     inline bool modern() { return style != Style::og; }
@@ -27,7 +27,8 @@ namespace Theme
     // Snow and Fire animate the window background.
     inline bool animated() { return style == Style::snow || style == Style::fire || style == Style::gardenOfWords
                                     || style == Style::godOfThunder || style == Style::fiveCm || style == Style::september
-                                    || style == Style::stayAtYourHouse || style == Style::edgerunner || style == Style::starryNight; }
+                                    || style == Style::stayAtYourHouse || style == Style::edgerunner || style == Style::starryNight
+                                    || style == Style::northernLights || style == Style::synthwave; }
 
     // Panel style for the flat themes: solid, see-through glass, or frosted (blurred) glass.
     enum class PanelStyle { solid = 0, glass = 1, frosted = 2 };
@@ -148,6 +149,8 @@ namespace Theme
             case Style::stayAtYourHouse: return "I really want to stay at your house";
             case Style::edgerunner:    return "The Edgerunner";
             case Style::starryNight:   return "Starry Night";
+            case Style::northernLights: return "Northern Lights";
+            case Style::synthwave:     return "Synthwave Sunset";
             case Style::og:
             default:                return "THE OG THEME";
         }
@@ -156,7 +159,8 @@ namespace Theme
     {
         static const std::vector<Style> v { Style::og, Style::modernDark, Style::dracula, Style::neonTide, Style::neonArcade, Style::night, Style::cherryBlossom, Style::snow, Style::fire,
                                                      Style::gardenOfWords, Style::godOfThunder, Style::fiveCm, Style::september,
-                                                     Style::stayAtYourHouse, Style::edgerunner, Style::starryNight, Style::light, Style::bloom };
+                                                     Style::stayAtYourHouse, Style::edgerunner, Style::starryNight, Style::northernLights, Style::synthwave,
+                                                     Style::light, Style::bloom };
         return v;
     }
 
@@ -299,6 +303,14 @@ namespace Theme
                 return { 0xff04070f, 0xff0b132b, 0xff141d38, 0xff1c2541, 0xff3a506b, 0xffeef4f8, 0xff8ea3b8, 0xff5bc0be, 0xffcfe8ef,
                          0xffff5d73, 0xff3ddc97, 0xff5bc0be, false,
                          { 0xff5bc0be, 0xffcfe8ef, 0xffffd166, 0xffef476f, 0xff9b8cff, 0xffff9f1c, 0xff3ddc97, 0xff7fa7d9 } };
+            case Style::northernLights:  // auroras over a frozen lake: night navy, aurora green and violet
+                return { 0xff040a14, 0xff0a1622, 0xff0f1e2c, 0xff162a3a, 0xff28465a, 0xffe9f7f3, 0xff8fb2ae, 0xff4ef0a5, 0xffb69cff,
+                         0xffff5d73, 0xff7ee0b8, 0xff6fd6ff, false,
+                         { 0xff4ef0a5, 0xffb69cff, 0xff6fd6ff, 0xffffd479, 0xffff8fb1, 0xff9fe870, 0xffff9f5a, 0xffe9f7f3 } };
+            case Style::synthwave:       // retro sunset: deep purple, neon magenta and cyan, sunset orange
+                return { 0xff0d0420, 0xff160930, 0xff1e0d3d, 0xff2c1552, 0xff4a2478, 0xfffbeeff, 0xffb7a3cc, 0xffff3bd4, 0xff2ee6ff,
+                         0xffff4f5e, 0xff5effb0, 0xffffb347, false,
+                         { 0xffff3bd4, 0xff2ee6ff, 0xffffb347, 0xffffe66b, 0xffb98cff, 0xffff6b8b, 0xff5effb0, 0xfffbeeff } };
             case Style::light:
                 return { 0xfff3f4f7, 0xffffffff, 0xffeef0f4, 0xffe1e4ea, 0xffc9ced8, 0xff1f2430, 0xff6b7280, 0xff2563eb, 0xffd97706,
                          0xffdc2626, 0xff16a34a, 0xff2563eb, true,
