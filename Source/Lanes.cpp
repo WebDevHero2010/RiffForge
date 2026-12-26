@@ -204,14 +204,16 @@ juce::String slotShort (const juce::String& id)
 // Yellow while its drawer is open.
 struct IconKey : juce::Button
 {
-    enum class Glyph { fx, plug };
-    explicit IconKey (Glyph g) : juce::Button (g == Glyph::fx ? "FX" : "PLUGINS"), glyph (g) {}
+    enum class Glyph { fx, plug, env };
+    explicit IconKey (Glyph g) : juce::Button (g == Glyph::fx ? "FX" : g == Glyph::plug ? "PLUGINS" : "VOL"), glyph (g) {}
     Glyph glyph;
     int count = 0;
     juce::Colour badge;
     bool open = false, riffLamp = false, masterRing = false;
+    std::function<bool()> lit;   // (env: the layer has an envelope, so its line is drawn in the layer's colour)
     void paintButton (juce::Graphics& g, bool over, bool) override
     {
+        if (glyph == Glyph::env) open = getToggleState();   // (yellow while it's shown on the lane)
         const auto r = getLocalBounds().toFloat().withTrimmedTop (5.0f).withTrimmedRight (5.0f).reduced (2.0f);
         const float rad = 4.5f;
         g.setColour (juce::Colour (0xff0c0908)); g.fillRoundedRectangle (r.expanded (1.5f), rad + 1.5f);
@@ -225,6 +227,24 @@ struct IconKey : juce::Button
         {
             g.setFont (juce::FontOptions ("Georgia", 15.0f, juce::Font::bold | juce::Font::italic));
             g.drawText ("fx", r.translated (0, -1.0f), juce::Justification::centred);
+        }
+        else if (glyph == Glyph::env)
+        {   // 2.4.5: a volume envelope: a line through four points that dips and rises (Marcus: an icon instead of VOL)
+            const auto c = r.getCentre();
+            const juce::Point<float> pts[] { { c.x - 9.0f, c.y - 2.5f }, { c.x - 3.0f, c.y + 4.5f }, { c.x + 3.0f, c.y + 1.0f }, { c.x + 9.0f, c.y - 5.0f } };
+            const bool on = ! open && lit && lit();
+            const auto line = on ? (badge.getPerceivedBrightness() < 0.55f ? badge.brighter (0.7f) : badge) : ink;   // (a dark layer colour, lifted to show on the dark key)
+            juce::Path p;
+            p.startNewSubPath (pts[0]);
+            for (int i = 1; i < 4; ++i) p.lineTo (pts[i]);
+            if (on) { g.setColour (line.withAlpha (0.35f)); g.strokePath (p, juce::PathStrokeType (4.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded)); }
+            g.setColour (line);
+            g.strokePath (p, juce::PathStrokeType (1.7f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            for (auto& q : pts)
+            {
+                g.setColour (open ? juce::Colour (0xfffff3a0) : juce::Colour (0xff221d1a)); g.fillEllipse (juce::Rectangle<float> (5.0f, 5.0f).withCentre (q));
+                g.setColour (line); g.drawEllipse (juce::Rectangle<float> (4.2f, 4.2f).withCentre (q), 1.3f);
+            }
         }
         else
         {   // a plug
@@ -619,7 +639,9 @@ struct TrackRow : RowBase
         for (auto* c : std::initializer_list<juce::Component*> { &arm, &icon, &name, &m, &so, &fx, &plugins, &vol, &pan, &more }) addAndMakeVisible (c);
         addChildComponent (clear);
         // 2.4.5: VOL opens the layer's volume envelope on its lane
-        miniButton (envBtn, "VOL", "Volume envelope: click the lane to add points, drag them, double-click one to delete it, right-click for Silence, fades and Reset");
+        envBtn.setTooltip ("Volume envelope: click the lane to add points, drag them, double-click one to delete it, right-click for Silence, fades and Reset");
+        envBtn.badge = Theme::trackColour (index);
+        envBtn.lit = [this] { return index < (int) st.riff().mix.size() && st.riff().mix[(size_t) index].env.active(); };
         envBtn.setClickingTogglesState (true);
         envBtn.setToggleState (envOpen(), juce::dontSendNotification);
         envBtn.onClick = [this] { if (envBtn.getToggleState()) owner.envShown.insert (index); else owner.envShown.erase (index); repaint(); };
@@ -629,8 +651,7 @@ struct TrackRow : RowBase
         {   // 2.4.5: the LAYER EDITOR's lanes: name, M, S, FX, PLUGINS and VOL (the layer's menu: a right-click)
             for (auto* c : std::initializer_list<juce::Component*> { &arm, &icon, &vol, &pan, &more, &comp }) c->setVisible (false);
             barX = 36.0f;
-            envBtn.setButtonText ("VOL");
-            envBtn.setTooltip ("Show this layer's volume envelope on its lane: click to add points, drag them, double-click one to delete it, right-click for Silence, fades and Reset");
+            envBtn.setTooltip ("Volume envelope: show it on this layer's lane (lit in the layer's colour when it has one). On the lane: click to add points, drag them, double-click one to delete it, right-click for Silence, fades and Reset");
         }
         dim = mx.mute || (st.riff().anySolo() && ! mx.solo);   // (as the engine hears it)
         setWantsKeyboardFocus (true);   // (its keys go on up to the main window's shortcuts)
@@ -647,7 +668,7 @@ struct TrackRow : RowBase
             so.setBounds (r.removeFromLeft (24).withSizeKeepingCentre (24, 24)); r.removeFromLeft (6);
             fx.setBounds (r.removeFromLeft (38).translated (0, -iconKeyLift)); r.removeFromLeft (2);
             plugins.setBounds (r.removeFromLeft (38).translated (0, -iconKeyLift)); r.removeFromLeft (6);
-            envBtn.setBounds (r.removeFromLeft (40).withSizeKeepingCentre (40, 24));
+            envBtn.setBounds (r.removeFromLeft (38).translated (0, -iconKeyLift));
             clear.setBounds (getWidth() - 70, 6, 60, 22);
             return;
         }
@@ -986,7 +1007,7 @@ struct TrackRow : RowBase
     IconKey fx { IconKey::Glyph::fx }, plugins { IconKey::Glyph::plug };
     MoreKey more;
     juce::TextEditor name; ValueSlider vol; PanKnob pan;
-    juce::TextButton envBtn;   // 2.4.5: VOL, the volume envelope (the LAYER EDITOR)
+    IconKey envBtn { IconKey::Glyph::env };   // 2.4.5: the volume envelope (the LAYER EDITOR): an envelope icon (was VOL)
 
     // ---- 2.4.5: the volume envelope (VOL): a line over the take, points to add, drag and delete
     int dragging = -1;   // the point being dragged

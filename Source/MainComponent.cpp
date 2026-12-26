@@ -1069,6 +1069,7 @@ void MainComponent::layerEditorForTesting (int layer, double from, double to, do
         if (! e.active()) { e.add (0.0, 1.0f); e.add (4.0, 1.0f); e.add (5.0, 0.35f); e.add (7.0, 0.35f); e.add (8.0, 1.0f); }
         ed.refresh (R_EDITOR);
     }
+    else if (! ed.lanes.envShown.empty()) { ed.lanes.envShown.clear(); ed.refresh (R_EDITOR); }   // (envelopes kept, just not shown)
     ed.lanes.select (layer, from, to);
     if (zoomBeats > 0) ed.zoomBy (zoomBeats / ed.lanes.totalBeats(), (from + to) * 0.5);
 }

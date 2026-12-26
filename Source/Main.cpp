@@ -512,6 +512,9 @@ public:
                 // Beta 2: an envelope on the first layer, whose colour is often the theme's accent (it has to stand out)
                 window->main->layerEditorForTesting (0, 0, 0, 0, true);
                 save (*window->main, "layer_editor_envelope.png");
+                // ...and with it hidden: the envelope key is lit in the layer's colour (it has one)
+                window->main->layerEditorForTesting (0, 0, 0, 0, false);
+                save (*window->main, "layer_editor_envelope_lit.png");
                 // a layer's FX in its drawer, in the editor as on the main screen
                 window->main->layerEditorForTesting (0, 0, 0, 0, false);
                 window->main->editLanesForTesting().toggleDrawer (LayerDrawer::Kind::fx, 0);
