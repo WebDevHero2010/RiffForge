@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "Diagnostics.h"
+#include <thread>
+#include <chrono>
 #include "PowerThrottling.h"
 #include "CompEditor.h"
 #include "AiDrummerBox.h"
@@ -826,15 +828,32 @@ public:
 
     void shutdown() override
     {
+        // 2.4.5: a close that hangs (a plugin or audio driver that won't let go, or a DLL stuck unloading)
+        // left RiffForge.exe running with no window on Windows, so its folder couldn't be deleted. Once the
+        // window has gone, closing gets 15 seconds; then the process is ended. Settings are saved first.
+        static std::atomic<bool> closed { false };   // (after that, the log may already be gone)
+        std::thread ([]
+        {
+            std::this_thread::sleep_for (std::chrono::seconds (15));
+            if (! closed.load()) Diagnostics::log ("Closing took over 15 seconds: RiffForge ended itself (see the steps above)");
+            endProcessNow();
+        }).detach();
+        Diagnostics::log ("Closing RiffForge");
+        props.saveIfNeeded();
         linkPoller = nullptr;
         T3k::Session::get().cancelCodeSignIn();
         KitLibrary::get().cancelAll();     // stop any kit download (leftovers are cleaned up next launch)
         KitLibrary::get().waitUntilIdle (3000);
+        Diagnostics::log ("Closing: window");
         window = nullptr;
+        Diagnostics::log ("Closing: audio and plugins");
         if (engine) engine->shutdown();
         engine = nullptr;
+        Diagnostics::log ("Closing: TONE3000");
         T3k::Session::get().shutdown();
         props.closeFiles();
+        Diagnostics::log ("Closing: done");
+        closed.store (true);
     }
 
     void systemRequestedQuit() override
