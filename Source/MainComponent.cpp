@@ -3971,6 +3971,7 @@ void MainComponent::cmdExport()
         const bool wantDry = wantStems && stems->dry.getToggleState();
         const bool wantMidi = wantStems && stems->midi.getToggleState();
         dialogContent.reset();
+        if (result == 2) st.props.getUserSettings()->setValue ("exportEndingIndex", end);   // (Share ends the upload the way the Ending menu says)
         if (result == 2) { juce::MessageManager::callAsync ([sp = juce::Component::SafePointer<MainComponent> (this)] { if (sp) sp->showShareCloudForge(); }); return; }
         if (result != 1) return;
         if (what == 0 && st.project.song.empty()) { st.say ("The song is empty - add riffs to it or export the selected riff"); return; }
