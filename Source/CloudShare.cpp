@@ -328,7 +328,7 @@ juce::String uploadSummary (bool withProject, const juce::String& who, bool from
     t << "\nBy sharing, you confirm that:\n"
          "  - you have the right to share everything in this " << it << " (your playing, any samples, loops or covers)\n";
     if (! explicitSong)
-        t << "  - it has no strong language or sensitive topics. If it does, press Cancel and tick Explicit\n";
+        t << "  - it has no strong language or sensitive topics. If it does, press BACK and tick Explicit\n";
     t << "  - it follows the CloudForge rules (thecloudforge.io/rules)\n\n"
          "You can delete it on the site at any time." << (withProject ? " Copies people have already downloaded stay with them." : "");
     return t;

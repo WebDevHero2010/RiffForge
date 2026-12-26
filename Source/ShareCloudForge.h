@@ -25,6 +25,7 @@ public:
 
     std::function<void()> onClose;
     void showRemixForTesting (bool picking);   // (screenshots)
+    void showReviewForTesting (bool show) { showReview (show); }   // (screenshots)
     void shareRiffForTesting() { what.setSelectedId (2, juce::sendNotificationSync); }   // (screenshots)
 
 private:
@@ -33,7 +34,11 @@ private:
     void renewKey();   // (when it's due: see CloudShare::renewKey)
     void connect();
     void disconnect();
-    void share();    // checks, then the box saying what's uploaded (agreed to every time), then upload()
+    void share();    // checks, then the review page: your answers and what's uploaded (agreed to every time), then upload()
+    void showReview (bool show);
+    juce::String reviewText() const;   // your answers, in words, then CloudShare::uploadSummary
+    void saveDraft() const;            // title, description, Allow remixing and song/riff, per song, so closing loses nothing
+    void forgetDraft() const;          // (after it's shared)
     void upload();
     bool riffMode() const { return what.getSelectedId() == 2; }
     std::vector<juce::String> segments() const;   // what's rendered: the song's blocks, or the riff once
@@ -98,4 +103,8 @@ private:
     std::shared_ptr<std::atomic<bool>> alive = std::make_shared<std::atomic<bool>> (true);
     std::shared_ptr<std::atomic<bool>> cancel = std::make_shared<std::atomic<bool>> (false);
     bool busy = false;
+    // 2.4.5: "Check before you share": a page over the form with your answers and the agreement (Marcus)
+    struct Review;
+    std::unique_ptr<Review> review;
+    bool shared = false;   // (then closing doesn't keep the draft)
 };

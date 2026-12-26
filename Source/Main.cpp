@@ -521,10 +521,10 @@ public:
                 // 2.4.5: the Share to CloudForge window
                 auto share = window->main->shareCloudForgeForTesting();
                 save (*share, "share_cloudforge.png");
-                {   // ...and the box agreed to before every upload
-                    juce::AlertWindow box ("Share \"HighwayDemo\" to CloudForge?", CloudShare::uploadSummary (true, "Marcus (@marcus)"), juce::MessageBoxIconType::QuestionIcon);
-                    box.addButton ("I agree, share it", 1); box.addButton ("Read the rules", 2); box.addButton ("Cancel", 0);
-                    save (box, "share_cloudforge_agree.png");
+                if (auto* sc = dynamic_cast<ShareCloudForge*> (share.get()))
+                {   // ...the review page agreed to before every upload
+                    sc->showReviewForTesting (true); save (*share, "share_cloudforge_agree.png");
+                    sc->showReviewForTesting (false);
                 }
                 if (auto* sc = dynamic_cast<ShareCloudForge*> (share.get()))
                 {   // a remix: the original picked, and the picker
@@ -534,10 +534,10 @@ public:
                     sc->shareRiffForTesting();
                 }
                 save (*share, "share_cloudforge_riff.png");
+                if (auto* sc = dynamic_cast<ShareCloudForge*> (share.get()))
                 {
-                    juce::AlertWindow box ("Share \"Verse\" to CloudForge Riffs?", CloudShare::uploadSummary (true, "Marcus (@marcus)", false, true, true, { "Strong language", "Alcohol or drugs" }), juce::MessageBoxIconType::QuestionIcon);
-                    box.addButton ("I agree, share it", 1); box.addButton ("Read the rules", 2); box.addButton ("Cancel", 0);
-                    save (box, "share_cloudforge_riff_agree.png");
+                    sc->showReviewForTesting (true); save (*share, "share_cloudforge_riff_agree.png");
+                    sc->showReviewForTesting (false);
                 }
                 {   // MIX DOWN's keys, with the CloudForge logo on its Share key
                     juce::AlertWindow box ("Mix down", "Render the song to a file.", juce::MessageBoxIconType::NoIcon);

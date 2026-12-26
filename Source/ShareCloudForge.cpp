@@ -13,6 +13,67 @@
 
 static juce::String megabytes (juce::int64 b) { return juce::String ((double) b / (1024.0 * 1024.0), 1) + " MB"; }
 
+// 2.4.5: "Check before you share" (Marcus: you couldn't see what you'd picked when agreeing, and closing the box
+// meant starting again from MIX DOWN). Covers the form; BACK returns to it with everything as it was.
+struct ShareCloudForge::Review : juce::Component
+{
+    juce::Label heading;
+    juce::TextEditor text;
+    juce::TextButton back { "BACK" }, rules { "READ THE RULES" }, agree { "I AGREE, SHARE IT" };
+    Review()
+    {
+        heading.setText ("CHECK BEFORE YOU SHARE", juce::dontSendNotification);
+        heading.setFont (juce::FontOptions (17.0f, juce::Font::bold));
+        text.setMultiLine (true, true);
+        text.setReadOnly (true);
+        text.setCaretVisible (false);
+        text.setScrollbarsShown (true);
+        text.setFont (juce::FontOptions (13.5f));
+        text.setColour (juce::TextEditor::backgroundColourId, Theme::panel2);
+        text.setColour (juce::TextEditor::outlineColourId, Theme::line2);
+        text.setColour (juce::TextEditor::focusedOutlineColourId, Theme::line2);
+        text.setColour (juce::TextEditor::textColourId, Theme::text);
+        text.setIndents (10, 8);
+        back.setTooltip ("Back to your answers, to change something. Nothing is lost.");
+        agree.setTooltip ("Agree to the above and share it now");
+        for (auto* c : std::initializer_list<juce::Component*> { &heading, &text, &back, &rules, &agree }) addAndMakeVisible (c);
+        setOpaque (true);
+    }
+    void paint (juce::Graphics& g) override { g.fillAll (Theme::bg); }
+    // the answers stand out: headings (all capitals) in the accent colour, "  Label:  value" with the label muted
+    void setContent (const juce::String& all)
+    {
+        text.clear();
+        const juce::FontOptions plain (13.5f), bold (13.5f, juce::Font::bold);
+        auto put = [this] (const juce::String& s, juce::FontOptions f, juce::Colour c) { text.setFont (f); text.setColour (juce::TextEditor::textColourId, c); text.insertTextAtCaret (s); };
+        for (auto& line : juce::StringArray::fromLines (all))
+        {
+            const auto t = line.trim();
+            if (t.isNotEmpty() && t == t.toUpperCase() && t.containsAnyOf ("ABCDEFGHIJKLMNOPQRSTUVWXYZ")) put (line + "\n", bold, Theme::accent);
+            else if (line.startsWith ("  ") && ! line.startsWith ("  -") && line.contains (":  "))
+            {
+                put (line.upToFirstOccurrenceOf (":  ", true, false), plain, Theme::muted);
+                put (line.fromFirstOccurrenceOf (":  ", false, false) + "\n", bold, Theme::text);
+            }
+            else put (line + "\n", plain, Theme::text);
+        }
+        text.moveCaretToTop (false);
+    }
+    void resized() override
+    {
+        auto r = getLocalBounds().reduced (20);
+        heading.setBounds (r.removeFromTop (26));
+        r.removeFromTop (8);
+        auto keys = r.removeFromBottom (32);
+        agree.setBounds (keys.removeFromRight (180));
+        keys.removeFromRight (8);
+        rules.setBounds (keys.removeFromRight (150));
+        back.setBounds (keys.removeFromLeft (100));
+        r.removeFromBottom (12);
+        text.setBounds (r);
+    }
+};
+
 ShareCloudForge::ShareCloudForge (AppState& s, AudioEngine& e) : st (s), engine (e)
 {
     heading.setText ("SHARE TO CLOUDFORGE", juce::dontSendNotification);
@@ -75,7 +136,14 @@ ShareCloudForge::ShareCloudForge (AppState& s, AudioEngine& e) : st (s), engine 
     titleLbl.setText ("Title", juce::dontSendNotification);
     genreLbl.setText ("Genre", juce::dontSendNotification);
     descLbl.setText ("About this song (optional)", juce::dontSendNotification);
-    title.setText (st.project.name, false);
+    {   // (what was typed last time for this song, if it wasn't shared: see saveDraft)
+        const auto* us = st.props.getUserSettings();
+        const auto t = us->getValue (pickKey ("DraftTitle"));
+        title.setText (t.isNotEmpty() ? t : st.project.name, false);
+        desc.setText (us->getValue (pickKey ("DraftAbout")), false);
+        includeProject.setToggleState (us->getBoolValue (pickKey ("DraftRemixing"), false), juce::dontSendNotification);
+        if (us->getValue (pickKey ("DraftWhat")) == "riff") what.setSelectedId (2, juce::dontSendNotification);
+    }
     title.setInputRestrictions (120);
     genre.addItemList (CloudShare::genres(), 1);
     genre.setTextWhenNothingSelected ("Pick a genre");
@@ -113,6 +181,7 @@ ShareCloudForge::ShareCloudForge (AppState& s, AudioEngine& e) : st (s), engine 
                                "On: the whole project goes too, and others may share remixes of it.");
     bar.setVisible (false);
     status.setFont (juce::FontOptions (13.0f));
+    if (riffMode()) whatChanged();   // (a riff, as last time)
     setSize (580, 706);
     showRemix();
     refreshAccount();
@@ -122,6 +191,7 @@ ShareCloudForge::ShareCloudForge (AppState& s, AudioEngine& e) : st (s), engine 
 
 ShareCloudForge::~ShareCloudForge()
 {
+    if (! busy && ! shared) saveDraft();
     alive->store (false);
     cancel->store (true);
 }
@@ -133,6 +203,7 @@ void ShareCloudForge::paint (juce::Graphics& g)
 
 void ShareCloudForge::resized()
 {
+    if (review != nullptr) review->setBounds (getLocalBounds());
     auto r = getLocalBounds().reduced (20);
     heading.setBounds (r.removeFromTop (26));
     r.removeFromTop (4);
@@ -538,20 +609,63 @@ void ShareCloudForge::share()
                            + " s: use fewer bars, or share the whole song.", true);
                 return;
             }
-    // 2.4.5: before every upload, say what's sent and have it agreed to (Marcus)
-    juce::AlertWindow::showAsync (juce::MessageBoxOptions().withIconType (juce::MessageBoxIconType::QuestionIcon)
-        .withTitle ("Share \"" + title.getText().trim() + "\" to CloudForge" + (riff ? " Riffs?" : "?"))
-        .withMessage (CloudShare::uploadSummary (includeProject.getToggleState(), account.connected() ? account.shownName() : juce::String(),
-                                                 st.project.importedFrom.isObject(), riff,
-                                                 explicitBox.getToggleState(), topics, remixBox.getToggleState() ? original : CloudShare::RemixSource()))
-        .withButton ("I agree, share it").withButton ("Read the rules").withButton ("Cancel")
-        .withAssociatedComponent (this),
-        [sp = juce::Component::SafePointer<ShareCloudForge> (this)] (int r)
-        {   // (buttons: 1, 2, then 0 for the last)
-            if (sp == nullptr) return;
-            if (r == 1) sp->upload();
-            else if (r == 2) juce::URL (CloudShare::siteUrl() + "/rules").launchInDefaultBrowser();
-        });
+    // 2.4.5: before every upload, show your answers and what's sent, and have it agreed to (Marcus)
+    saveDraft();
+    showReview (true);
+}
+
+void ShareCloudForge::showReview (bool show)
+{
+    if (! show) { review.reset(); return; }
+    review = std::make_unique<Review>();
+    review->setContent (reviewText());
+    review->back.onClick = [this] { showReview (false); };
+    review->rules.onClick = [] { juce::URL (CloudShare::siteUrl() + "/rules").launchInDefaultBrowser(); };
+    review->agree.onClick = [this] { juce::MessageManager::callAsync ([sp = juce::Component::SafePointer<ShareCloudForge> (this)]
+                                     { if (sp == nullptr) return; sp->showReview (false); sp->upload(); }); };
+    addAndMakeVisible (*review);
+    review->setBounds (getLocalBounds());
+    review->agree.grabKeyboardFocus();
+}
+
+juce::String ShareCloudForge::reviewText() const
+{
+    const bool riff = riffMode();
+    auto orNone = [] (const juce::String& s) { return s.trim().isNotEmpty() ? s.trim() : juce::String ("(none)"); };
+    const bool ringOut = (Export::Ending) juce::jlimit (0, Export::endingNames().size() - 1, st.props.getUserSettings()->getIntValue ("exportEnding", 0))
+                         == Export::Ending::ringOut;
+    juce::String t;
+    t << "YOUR ANSWERS\n"
+      << "  Sharing:  " << (riff ? "just the riff \"" + riffName + "\" (CloudForge Riffs)" : juce::String ("the whole song")) << "\n"
+      << "  Title:  " << title.getText().trim() << "\n"
+      << "  Genre:  " << orNone (genre.getText()) << "\n"
+      << "  Tunings:  " << orNone (tunings.joinIntoString (", ")) << "\n"
+      << "  Guitars:  " << orNone (guitars.joinIntoString (", ")) << "\n"
+      << "  Explicit:  " << (explicitBox.getToggleState() ? "yes" + (topics.isEmpty() ? juce::String() : " (" + topics.joinIntoString (", ") + ")") : juce::String ("no")) << "\n"
+      << "  Remix of:  " << (remixBox.getToggleState() && original.id.isNotEmpty() ? original.shownName() : juce::String ("(not a remix)")) << "\n"
+      << "  Allow remixing:  " << (includeProject.getToggleState() ? "yes, the project can be downloaded" : "no") << "\n"
+      << "  Ending:  " << (ringOut ? "lets it ring out (up to 2 s), as picked in MIX DOWN" : "exact length, as picked in MIX DOWN") << "\n"
+      << "  About it:  " << (desc.getText().trim().isNotEmpty() ? "\n" + desc.getText().trim() : juce::String ("(nothing written)")) << "\n\n"
+      << "Press BACK to change anything.\n\n"
+      << CloudShare::uploadSummary (includeProject.getToggleState(), account.connected() ? account.shownName() : juce::String(),
+                                    st.project.importedFrom.isObject(), riff,
+                                    explicitBox.getToggleState(), topics, remixBox.getToggleState() ? original : CloudShare::RemixSource());
+    return t;
+}
+
+void ShareCloudForge::saveDraft() const
+{
+    auto* us = st.props.getUserSettings();
+    us->setValue (pickKey ("DraftTitle"), title.getText().trim() == st.project.name ? juce::String() : title.getText().trim());
+    us->setValue (pickKey ("DraftAbout"), desc.getText());
+    us->setValue (pickKey ("DraftRemixing"), includeProject.getToggleState());
+    us->setValue (pickKey ("DraftWhat"), riffMode() ? "riff" : "song");
+}
+
+void ShareCloudForge::forgetDraft() const
+{
+    auto* us = st.props.getUserSettings();
+    for (auto* k : { "DraftTitle", "DraftAbout", "DraftRemixing", "DraftWhat" }) us->removeValue (pickKey (k));
 }
 
 void ShareCloudForge::upload()
@@ -615,6 +729,8 @@ void ShareCloudForge::upload()
                 sp->setBusy (false);
                 if (r.ok)
                 {
+                    sp->shared = true;
+                    sp->forgetDraft();   // (shared: next time starts fresh)
                     sp->setStatus (riff ? "Shared! Opening the riff's page." : "Shared! Opening the song's page.");
                     juce::URL (r.url).launchInDefaultBrowser();
                 }
