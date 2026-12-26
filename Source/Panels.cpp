@@ -2645,13 +2645,16 @@ SetupPanel::SetupPanel (AppState& s) : st (s)
             return;
         }
         st.project.latencyOffsetMs = (int) offset.getValue(); st.changed (0, false);
+        forgetCal.setEnabled (st.engine.hasDeviceOffset() || st.project.latencyOffsetMs != 0);
     };
     calibrate.setTooltip ("Measure the real delay: RiffForge plays clicks and listens for them on the guitar input, then sets the extra offset for this audio device");
     calibrate.onClick = [this] { startCalibration(); };
-    forgetCal.setTooltip ("Forget this device's calibration: the song's own extra offset is used again");
+    // 2.4.5: was FORGET, and only showed after calibrating, so people couldn't find their way back
+    forgetCal.setTooltip ("Go back to the latency your audio driver reports: forgets this device's calibration and sets the extra offset to 0");
     forgetCal.onClick = [this]
     {
         if (auto* dev = st.engine.deviceManager.getCurrentAudioDevice()) st.props.getUserSettings()->removeValue (AudioEngine::calibrationKey (*dev));
+        if (st.project.latencyOffsetMs != 0) { st.project.latencyOffsetMs = 0; st.changed (0, false); }
         loadDeviceOffset();
         rebuild();
     };
@@ -2934,7 +2937,7 @@ void SetupPanel::rebuild()
                      juce::dontSendNotification);
     loadDeviceOffset();
     offset.setValue (st.engine.effectiveOffsetMs (st.project.latencyOffsetMs), juce::dontSendNotification);
-    forgetCal.setVisible (st.engine.hasDeviceOffset());
+    forgetCal.setEnabled (st.engine.hasDeviceOffset() || st.project.latencyOffsetMs != 0);   // (always shown, so it can be found)
     offsetLabel.setText (st.engine.hasDeviceOffset() ? "Calibrated" : "Extra offset", juce::dontSendNotification);
     offsetLabel.setTooltip (st.engine.hasDeviceOffset() && dev != nullptr ? "Measured for " + dev->getName() + ": used for every song on this device" : juce::String ("Added to the driver's latency, for this song"));
     gain->setValue (st.engine.getInputGain());
@@ -3017,7 +3020,7 @@ void SetupPanel::resized()
         auto crow = a.removeFromTop (26);
         calibrate.setBounds (crow.removeFromLeft (120));
         crow.removeFromLeft (6);
-        if (forgetCal.isVisible()) forgetCal.setBounds (crow.removeFromLeft (76));
+        forgetCal.setBounds (crow.removeFromLeft (juce::jmin (crow.getWidth(), 140)));
         a.removeFromTop (4);
         help.setBounds (a);
     }

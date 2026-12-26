@@ -3952,9 +3952,9 @@ void MainComponent::cmdExport()
                                                    "Peaks that would go over -1 dB are held down. Stems stay as mixed.");
     // 2.4.5: how the file ends (a render runs 2 s past the last bar for echoes)
     aw->addComboBox ("end", Export::endingNames(), "Ending");
-    aw->getComboBoxComponent ("end")->setSelectedItemIndex (juce::jlimit (0, Export::endingNames().size() - 1, st.props.getUserSettings()->getIntValue ("exportEndingIndex", 0)));
-    aw->getComboBoxComponent ("end")->setTooltip ("Ring out: echoes and reverb play on past the last bar until they've died away, 2 seconds at most, with a short fade. "
-                                                  "Exactly the song's length: stops at the end of the last bar, so a riff loops cleanly (echoes past it are cut). "
+    aw->getComboBoxComponent ("end")->setSelectedItemIndex (juce::jlimit (0, Export::endingNames().size() - 1, st.props.getUserSettings()->getIntValue ("exportEnding", 0)));
+    aw->getComboBoxComponent ("end")->setTooltip ("Exact length: stops at the end of the last bar, exactly what's in the song, so a riff loops cleanly (echoes past it are cut). "
+                                                  "Ring out: echoes and reverb play on past the last bar until they've died away, 2 seconds at most, with a short fade. "
                                                   "Stems always end where the mix does.");
     if (st.project.song.empty()) aw->getComboBoxComponent ("what")->setSelectedItemIndex (1);
     aw->addCustomComponent (stems);
@@ -3971,13 +3971,13 @@ void MainComponent::cmdExport()
         const bool wantDry = wantStems && stems->dry.getToggleState();
         const bool wantMidi = wantStems && stems->midi.getToggleState();
         dialogContent.reset();
-        if (result == 2) st.props.getUserSettings()->setValue ("exportEndingIndex", end);   // (Share ends the upload the way the Ending menu says)
+        if (result == 2) st.props.getUserSettings()->setValue ("exportEnding", end);   // (Share ends the upload the way the Ending menu says)
         if (result == 2) { juce::MessageManager::callAsync ([sp = juce::Component::SafePointer<MainComponent> (this)] { if (sp) sp->showShareCloudForge(); }); return; }
         if (result != 1) return;
         if (what == 0 && st.project.song.empty()) { st.say ("The song is empty - add riffs to it or export the selected riff"); return; }
         st.props.getUserSettings()->setValue ("exportFormatIndex", fmt);
         st.props.getUserSettings()->setValue ("exportLoudnessIndex", loud);
-        st.props.getUserSettings()->setValue ("exportEndingIndex", end);
+        st.props.getUserSettings()->setValue ("exportEnding", end);
         const double lufs = Loudness::targets()[(size_t) juce::jmin (loud, (int) Loudness::targets().size() - 1)].lufs;
         const juce::String ext = Export::formats()[(size_t) juce::jlimit (0, (int) Export::formats().size() - 1, fmt)].ext;
         const auto base = juce::File::createLegalFileName (what == 0 ? st.project.name : st.project.name + " - " + st.riff().name);
@@ -4006,7 +4006,7 @@ struct ExportJob : juce::ThreadWithProgressWindow
         Export::Info info;
         bool stems = false, dryStems = false, drumMidi = false;
         double targetLufs = 0;   // 2.4.5: the mix normalised to this loudness (0: as mixed; stems always stay as mixed)
-        Export::Ending ending = Export::Ending::ringOut;   // 2.4.5: how the files end
+        Export::Ending ending = Export::Ending::exactLength;   // 2.4.5: how the files end
     };
     using Done = std::function<void (bool ok, bool cancelled, int files, const juce::String& error, const Loudness::Result& loudness)>;
     ExportJob (Plan p, AudioEngine& e, juce::Component* over, Done whenDone)

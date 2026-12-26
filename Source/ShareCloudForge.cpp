@@ -592,7 +592,7 @@ void ShareCloudForge::upload()
     const bool withProject = includeProject.getToggleState();
     const auto acc = account;
     auto* eng = &engine;
-    const bool ringOut = (Export::Ending) juce::jlimit (0, Export::endingNames().size() - 1, st.props.getUserSettings()->getIntValue ("exportEndingIndex", 0))
+    const bool ringOut = (Export::Ending) juce::jlimit (0, Export::endingNames().size() - 1, st.props.getUserSettings()->getIntValue ("exportEnding", 0))
                          == Export::Ending::ringOut;
     juce::Thread::launch ([alive = alive, cancel = cancel, sp = juce::Component::SafePointer<ShareCloudForge> (this), proj, segs, song, withProject, acc, eng, ringOut,
                            only = riff ? juce::StringArray (segs.front()) : juce::StringArray()]() mutable

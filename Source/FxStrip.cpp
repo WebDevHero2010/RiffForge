@@ -57,6 +57,8 @@ float FxStrip::delayMs (const Delay& d, double bpm)
     else if (d.sync == "1/8d") ms = q * 0.75;
     else if (d.sync == "1/16") ms = q / 4;
     else if (d.sync == "1/4t") ms = q * 2.0 / 3.0;
+    else if (d.sync == "1/8t") ms = q / 3.0;    // (2.4.5: three to a beat)
+    else if (d.sync == "1/16t") ms = q / 6.0;
     return (float) juce::jlimit (20.0, 2000.0, ms);
 }
 
@@ -71,7 +73,8 @@ float FxStrip::tapMs (const Delay& d, int tap, double bpm)
 float FxStrip::modHz (const Mod& m, double bpm)
 {
     if (m.sync == "off" || bpm <= 0) return juce::jlimit (0.05f, 10.0f, m.rate);
-    const double beats = m.sync == "2/1" ? 8 : m.sync == "1/1" ? 4 : m.sync == "1/2" ? 2 : m.sync == "1/8" ? 0.5 : m.sync == "1/16" ? 0.25 : 1;   // quarter notes a sweep
+    const double beats = m.sync == "2/1" ? 8 : m.sync == "1/1" ? 4 : m.sync == "1/2" ? 2 : m.sync == "1/8" ? 0.5 : m.sync == "1/16" ? 0.25
+                       : m.sync == "1/4t" ? 2.0 / 3.0 : m.sync == "1/8t" ? 1.0 / 3.0 : m.sync == "1/16t" ? 1.0 / 6.0 : 1;   // quarter notes a sweep
     return (float) juce::jlimit (0.01, 20.0, bpm / 60.0 / beats);
 }
 
@@ -201,7 +204,7 @@ FxStrip FxStrip::fromVar (const juce::var& v)
         f.mod.on = flag (s, "on", false);
         f.mod.type = pick (s, "type", "chorus", { "chorus", "flanger", "tremolo", "vibrato", "phaser", "autopan", "lowpass", "bandpass", "highpass" });
         f.mod.shape = pick (s, "shape", "sine", { "sine", "triangle", "square", "saw", "random" });
-        f.mod.sync = pick (s, "sync", "off", { "off", "2/1", "1/1", "1/2", "1/4", "1/8", "1/16" });
+        f.mod.sync = pick (s, "sync", "off", { "off", "2/1", "1/1", "1/2", "1/4", "1/8", "1/16", "1/4t", "1/8t", "1/16t" });
         f.mod.rate = num (s, "rate", 1, 0.05f, 10);
         f.mod.depth = num (s, "depth", 50, 0, 100);
         f.mod.mix = num (s, "mix", 50, 0, 100);
@@ -210,7 +213,7 @@ FxStrip FxStrip::fromVar (const juce::var& v)
     {
         f.delay.on = flag (s, "on", false);
         f.delay.time = num (s, "time", 375, 20, 2000);
-        f.delay.sync = pick (s, "sync", "off", { "off", "1/4", "1/8", "1/8d", "1/16", "1/4t" });
+        f.delay.sync = pick (s, "sync", "off", { "off", "1/4", "1/8", "1/8d", "1/16", "1/4t", "1/8t", "1/16t" });
         f.delay.feedback = num (s, "feedback", 35, 0, 95);
         f.delay.mix = num (s, "mix", 25, 0, 100);
         f.delay.pingPong = flag (s, "pingPong", false);

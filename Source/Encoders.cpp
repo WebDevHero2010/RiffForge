@@ -180,7 +180,7 @@ bool writeOgg (const juce::AudioBuffer<float>& b, double sr, const juce::File& f
 
 const juce::StringArray& endingNames()
 {
-    static const juce::StringArray n { "Let it ring out (up to 2 s)", "Exactly the song's length (for loops)" };
+    static const juce::StringArray n { "Exact length (ends on the last bar)", "Let it ring out (up to 2 s)" };
     return n;
 }
 
