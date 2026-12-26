@@ -88,6 +88,13 @@ public:
     void initialise (const juce::String& commandLine) override
     {
         if (PluginScan::startWorkerIfAsked (commandLine)) return;   // a scanner process: no window, no audio
+       #if JUCE_WINDOWS
+        // 2.4.5: a program RiffForge starts (the web browser for a CloudForge page, a TONE3000 sign-in or the
+        // guide) inherits RiffForge's working folder, which is the folder RiffForge.exe is in. A browser that
+        // stays open then holds that folder, and it can't be deleted or replaced even after RiffForge closes.
+        // Nothing in RiffForge uses relative paths, so work from the home folder instead.
+        juce::File::getSpecialLocation (juce::File::userHomeDirectory).setAsCurrentWorkingDirectory();
+       #endif
         const bool fullSpeed = keepFullSpeedInBackground();
         juce::PropertiesFile::Options o;
         o.applicationName = "RiffForge";
