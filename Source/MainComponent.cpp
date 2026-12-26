@@ -3950,6 +3950,12 @@ void MainComponent::cmdExport()
     aw->getComboBoxComponent ("loud")->setSelectedItemIndex (juce::jlimit (0, loudNames.size() - 1, st.props.getUserSettings()->getIntValue ("exportLoudnessIndex", 0)));
     aw->getComboBoxComponent ("loud")->setTooltip ("Turns the whole mix up or down to that loudness, so it sounds as loud as other songs on that site. "
                                                    "Peaks that would go over -1 dB are held down. Stems stay as mixed.");
+    // 2.4.5: how the file ends (a render runs 2 s past the last bar for echoes)
+    aw->addComboBox ("end", Export::endingNames(), "Ending");
+    aw->getComboBoxComponent ("end")->setSelectedItemIndex (juce::jlimit (0, Export::endingNames().size() - 1, st.props.getUserSettings()->getIntValue ("exportEndingIndex", 0)));
+    aw->getComboBoxComponent ("end")->setTooltip ("Ring out: echoes and reverb play on until they've died away (up to 15 seconds), then a second of quiet. "
+                                                  "Exactly the song's length: stops at the end of the last bar, so a riff loops cleanly (echoes past it are cut). "
+                                                  "Stems always end where the mix does.");
     if (st.project.song.empty()) aw->getComboBoxComponent ("what")->setSelectedItemIndex (1);
     aw->addCustomComponent (stems);
     aw->addButton ("Export...", 1, juce::KeyPress (juce::KeyPress::returnKey));
@@ -3960,6 +3966,7 @@ void MainComponent::cmdExport()
         const int what = aw->getComboBoxComponent ("what")->getSelectedItemIndex();
         const int fmt = aw->getComboBoxComponent ("fmt")->getSelectedItemIndex();
         const int loud = juce::jmax (0, aw->getComboBoxComponent ("loud")->getSelectedItemIndex());
+        const int end = juce::jmax (0, aw->getComboBoxComponent ("end")->getSelectedItemIndex());
         const bool wantStems = stems->t.getToggleState();
         const bool wantDry = wantStems && stems->dry.getToggleState();
         const bool wantMidi = wantStems && stems->midi.getToggleState();
@@ -3969,15 +3976,16 @@ void MainComponent::cmdExport()
         if (what == 0 && st.project.song.empty()) { st.say ("The song is empty - add riffs to it or export the selected riff"); return; }
         st.props.getUserSettings()->setValue ("exportFormatIndex", fmt);
         st.props.getUserSettings()->setValue ("exportLoudnessIndex", loud);
+        st.props.getUserSettings()->setValue ("exportEndingIndex", end);
         const double lufs = Loudness::targets()[(size_t) juce::jmin (loud, (int) Loudness::targets().size() - 1)].lufs;
         const juce::String ext = Export::formats()[(size_t) juce::jlimit (0, (int) Export::formats().size() - 1, fmt)].ext;
         const auto base = juce::File::createLegalFileName (what == 0 ? st.project.name : st.project.name + " - " + st.riff().name);
         chooser = std::make_unique<juce::FileChooser> ("Export audio", Folders::exports (st.props.getUserSettings()).getChildFile (base + ext), "*" + ext);
         chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting,
-                              [this, what, fmt, wantStems, wantDry, wantMidi, ext, lufs] (const juce::FileChooser& fc)
+                              [this, what, fmt, wantStems, wantDry, wantMidi, ext, lufs, end] (const juce::FileChooser& fc)
                               {
                                   auto f = fc.getResult();
-                                  if (f != juce::File()) runExport (f.withFileExtension (ext), what, fmt, wantStems, wantDry, wantMidi, lufs);
+                                  if (f != juce::File()) runExport (f.withFileExtension (ext), what, fmt, wantStems, wantDry, wantMidi, lufs, (Export::Ending) end);
                               });
     }), true);
 }
@@ -3997,6 +4005,7 @@ struct ExportJob : juce::ThreadWithProgressWindow
         Export::Info info;
         bool stems = false, dryStems = false, drumMidi = false;
         double targetLufs = 0;   // 2.4.5: the mix normalised to this loudness (0: as mixed; stems always stay as mixed)
+        Export::Ending ending = Export::Ending::ringOut;   // 2.4.5: how the files end
     };
     using Done = std::function<void (bool ok, bool cancelled, int files, const juce::String& error, const Loudness::Result& loudness)>;
     ExportJob (Plan p, AudioEngine& e, juce::Component* over, Done whenDone)
@@ -4014,21 +4023,33 @@ struct ExportJob : juce::ThreadWithProgressWindow
         struct Step { juce::String label; std::function<bool (const RenderProgress&)> run; };
         std::vector<Step> steps;
         juce::AudioBuffer<float> buf;
-        // 2.4.5: the silent part of the 2-second tail is cut (a quarter second of quiet kept); every stem is cut where
-        // the mix is, so they all stay the same length and line up in a DAW
+        // 2.4.5: the files end as MIX DOWN's Ending menu says. Ring out: the mix renders on until its echoes and reverb
+        // have died away (up to 15 s), then ends a second after the last sound with a tiny fade. Every stem renders
+        // as long as the mix did and is cut where the mix is, so they all stay the same length and line up in a DAW.
+        const bool ringOut = plan.ending == Export::Ending::ringOut;
         int cutAt = -1;
+        juce::int64 mixLength = -1;
         auto writeFile = [&] (const juce::File& f)
         {
             ++files;
             setStatusMessage ("Writing " + f.getFileName());
-            if (cutAt > 0 && cutAt < buf.getNumSamples()) buf.setSize (buf.getNumChannels(), cutAt, true);
+            if (cutAt > 0) Export::cutTo (buf, cutAt, sr, ringOut);
             return Export::write (buf, sr, f, plan.info.format, error);
         };
-        auto render = [&] (const Project& p, int only, const RenderProgress& pr) { return engine.renderSong (p, segs, only, sr, buf, pr); };
+        auto render = [&] (const Project& p, int only, const RenderProgress& pr)
+        {
+            RenderTail tail;
+            tail.untilQuiet = ringOut && only == -1;
+            if (ringOut && only != -1) tail.totalSamples = mixLength;
+            return engine.renderSong (p, segs, only, sr, buf, pr, &tail);
+        };
         steps.push_back ({ "Rendering the mix", [&] (const RenderProgress& pr)
         {
-            if (! render (proj, -1, pr)) return false;
-            cutAt = Export::soundEnds (buf, sr, 0.25);
+            RenderTail tail;
+            tail.untilQuiet = ringOut;
+            if (! engine.renderSong (proj, segs, -1, sr, buf, pr, &tail)) return false;
+            mixLength = buf.getNumSamples();
+            cutAt = Export::endingLength (buf, sr, tail.musicEnds, plan.ending);
             setStatusMessage (plan.targetLufs != 0 ? "Normalising to " + Loudness::text (plan.targetLufs) : juce::String ("Measuring the loudness"));
             if (plan.targetLufs != 0) loudness = Loudness::normalise (buf, sr, plan.targetLufs);
             else loudness.before = loudness.after = Loudness::integrated (buf, sr);
@@ -4168,7 +4189,7 @@ std::unique_ptr<juce::Component> MainComponent::shareCloudForgeForTesting()
     return std::make_unique<ShareCloudForge> (st, engine);
 }
 
-void MainComponent::runExport (const juce::File& target, int what, int fmt, bool stems, bool dryStems, bool drumMidi, double targetLufs)
+void MainComponent::runExport (const juce::File& target, int what, int fmt, bool stems, bool dryStems, bool drumMidi, double targetLufs, Export::Ending ending)
 {
     ExportJob::Plan plan;
     plan.proj = std::make_shared<Project> (st.project);
@@ -4177,6 +4198,7 @@ void MainComponent::runExport (const juce::File& target, int what, int fmt, bool
     plan.info = Export::formats()[(size_t) juce::jlimit (0, (int) Export::formats().size() - 1, fmt)];
     plan.stems = stems; plan.dryStems = dryStems; plan.drumMidi = drumMidi;
     plan.targetLufs = targetLufs;
+    plan.ending = ending;
     exporting = true;
     auto* job = new ExportJob (std::move (plan), engine, this, [sp = juce::Component::SafePointer<MainComponent> (this), target]
                                (bool ok, bool cancelled, int files, const juce::String& error, const Loudness::Result& loud)

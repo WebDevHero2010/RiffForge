@@ -823,6 +823,18 @@ int main (int argc, char** argv)
     CHECK (ok, "render song");
     CHECK (std::abs (out.getNumSamples() / 48000.0 - expect) < 0.01, "song length " + juce::String (out.getNumSamples() / 48000.0, 2) + "s");
     CHECK (peakOf (out) > 0.2f && peakOf (out) <= 1.0f, "mix peak " + juce::String (peakOf (out), 3));
+    {   // 2.4.5: MIX DOWN and Share ring out (run on until it's quiet, at most 15 s); stems run as long as their mix
+        juce::AudioBuffer<float> rung, fixedLen;
+        RenderTail tail; tail.untilQuiet = true;
+        renderOffline (p, p.songSegments(), -1, 48000, rung, nullptr, {}, nullptr, &tail);
+        const auto music = tail.musicEnds, n = (juce::int64) rung.getNumSamples();
+        const float endPeak = n > 24000 ? juce::jmax (rung.getMagnitude (0, (int) n - 24000, 24000), rung.getMagnitude (1, (int) n - 24000, 24000)) : 1.0f;
+        RenderTail exact; exact.totalSamples = music + 5 * 48000;
+        renderOffline (p, p.songSegments(), 0, 48000, fixedLen, nullptr, {}, nullptr, &exact);
+        CHECK (std::abs (music / 48000.0 - p.songSeconds()) < 0.01 && n >= music + 24000 && n <= music + 15 * 48000
+                   && endPeak < juce::Decibels::decibelsToGain (-79.0f) && fixedLen.getNumSamples() == music + 5 * 48000,
+               "mixdown 2.4.5: a render rings out until quiet (" + juce::String ((n - music) / 48000.0, 2) + " s past the end), a stem as long as asked");
+    }
 
     // stems
     juce::AudioBuffer<float> drums, t1, t2;
@@ -7392,21 +7404,34 @@ int main (int argc, char** argv)
                 juce::AudioBuffer<float> b (2, (int) (44100 * (music + 2.0)));
                 b.clear();
                 for (int i = 0; i < (int) (44100 * echo); ++i) b.setSample (1, (int) (44100 * music) + i, 0.01f);
-                CloudShare::trimSilentEnd (b, 44100.0);
+                CloudShare::trimSilentEnd (b, 44100.0, (juce::int64) (44100 * music));
                 return b.getNumSamples() / 44100.0;
             };
-            CHECK (std::abs (ends (3.0, 0.0) - 3.0) < 0.001 && std::abs (ends (3.0, 1.0) - 4.05) < 0.001 && std::abs (ends (3.0, 2.0) - 5.0) < 0.001,
+            CHECK (std::abs (ends (3.0, 0.0) - 4.0) < 0.001 && std::abs (ends (3.0, 0.5) - 4.5) < 0.001 && std::abs (ends (3.0, 2.0) - 5.0) < 0.001,
                    "cloudforge 2.4.5: a shared song ends with the music, not with silence");
+            juce::AudioBuffer<float> riff (2, 44100 * 70);
+            riff.clear();
+            for (int i = 0; i < 44100 * 70; ++i) riff.setSample (0, i, 0.01f);   // (a riff ringing past the site's limit)
+            CloudShare::trimSilentEnd (riff, 44100.0, 44100 * 60, 60.9);
+            CHECK (riff.getNumSamples() == (int) (60.9 * 44100) && riff.getSample (0, riff.getNumSamples() - 1) == 0.0f,
+                   "cloudforge 2.4.5: a riff's ring-out stays within the site's riff limit, and fades at the end");
         }
-        {   // MIX DOWN: the same cut with a quarter second of quiet kept, and never past the render
-            juce::AudioBuffer<float> b (2, 44100 * 5);
+        {   // MIX DOWN: a second of quiet kept after the last sound, a quiet tail (-70 dB) counts, and never past the render
+            juce::AudioBuffer<float> b (2, 44100 * 6);
             b.clear();
-            for (int i = 0; i < 44100; ++i) b.setSample (0, 44100 * 3 + i, 0.01f);   // an echo ringing 1 s past the music
-            juce::AudioBuffer<float> quiet (2, 44100 * 5);
+            for (int i = 0; i < 22050; ++i) b.setSample (0, 44100 * 4 + i, 0.01f);      // an echo ringing 0.5 s past the music
+            for (int i = 0; i < 22050; ++i) b.setSample (1, 44100 * 4 + 22050 + i, 0.0003f);   // ...fading to -70 dB for 0.5 s more
+            juce::AudioBuffer<float> quiet (2, 44100 * 6);
             quiet.clear();
-            CHECK (Export::soundEnds (b, 44100.0, 0.25) == 44100 * 4 + 11025 && Export::soundEnds (quiet, 44100.0, 0.25) == 44100 * 3 + 11025
-                       && Export::soundEnds (b, 44100.0, 9.0) == 44100 * 5,
-                   "mixdown 2.4.5: an export ends a quarter second after the last sound, not with 2 seconds of silence");
+            CHECK (Export::soundEnds (b, 44100.0, 44100 * 4) == 44100 * 6 && Export::soundEnds (quiet, 44100.0, 44100 * 4) == 44100 * 5
+                       && Export::soundEnds (b, 44100.0, 44100 * 4, 0.25) == 44100 * 5 + 11025,
+                   "mixdown 2.4.5: an export ends a second after the last sound, quiet tails included, not with 2 seconds of silence");
+            juce::AudioBuffer<float> faded (b);
+            Export::cutTo (faded, 44100 * 5, 44100.0, true);
+            CHECK (Export::endingLength (quiet, 44100.0, 44100 * 4, Export::Ending::ringOut) == 44100 * 5
+                       && Export::endingLength (b, 44100.0, 44100 * 4, Export::Ending::exactLength) == 44100 * 4 && Export::endingNames().size() == 2
+                       && faded.getNumSamples() == 44100 * 5 && faded.getSample (1, 44100 * 5 - 1) == 0.0f && faded.getSample (1, 44100 * 4 + 30000) > 0.0f,
+                   "mixdown 2.4.5: the Ending menu rings out (with a tiny fade) or stops at the last bar");
         }
         {   // uploads: each file's fingerprint, which failures are sent again, and a publish whose answer was lost
             const auto f = juce::File::createTempFile (".bin");

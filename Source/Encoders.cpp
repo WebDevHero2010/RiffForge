@@ -178,16 +178,44 @@ bool writeOgg (const juce::AudioBuffer<float>& b, double sr, const juce::File& f
     return writeJuce (b, sr, f, Format::ogg, err, kbps);
 }
 
-int soundEnds (const juce::AudioBuffer<float>& b, double sr, double room)
+const juce::StringArray& endingNames()
 {
-    const int n = b.getNumSamples(), musicEnds = juce::jmax (0, n - (int) (2.0 * sr));
-    const float silent = juce::Decibels::decibelsToGain (-60.0f);
-    int last = musicEnds;
+    static const juce::StringArray n { "Let it ring out", "Exactly the song's length (for loops)" };
+    return n;
+}
+
+int endingLength (const juce::AudioBuffer<float>& b, double sr, juce::int64 musicEnds, Ending e)
+{
+    if (e == Ending::exactLength) return (int) juce::jlimit<juce::int64> (1, b.getNumSamples(), musicEnds);
+    return soundEnds (b, sr, musicEnds);
+}
+
+int soundEnds (const juce::AudioBuffer<float>& b, double sr, juce::int64 musicEnds, double room)
+{
+    const int n = b.getNumSamples();
+    const float silent = juce::Decibels::decibelsToGain (tailSilenceDb);
+    int last = (int) juce::jlimit<juce::int64> (0, n, musicEnds);
     for (int ch = 0; ch < b.getNumChannels(); ++ch)
         for (int i = n; --i >= last;)
             if (std::abs (b.getSample (ch, i)) > silent) { last = i + 1; break; }
     return juce::jmin (n, last + (int) (room * sr));
 }
+
+void cutTo (juce::AudioBuffer<float>& b, int length, double sr, bool fade)
+{
+    length = juce::jlimit (1, juce::jmax (1, b.getNumSamples()), length);
+    if (length < b.getNumSamples()) b.setSize (b.getNumChannels(), length, true);
+    if (fade)
+    {
+        const int f = juce::jmin (length, (int) (tailFadeSeconds * sr));
+        for (int ch = 0; ch < b.getNumChannels() && f > 1; ++ch)
+        {
+            b.applyGainRamp (ch, length - f, f - 1, 1.0f, 0.0f);
+            b.setSample (ch, length - 1, 0.0f);   // (the very last sample is silent)
+        }
+    }
+}
+
 }
 
 #if ! (JUCE_MAC || JUCE_WINDOWS)

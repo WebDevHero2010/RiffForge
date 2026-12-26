@@ -15,12 +15,11 @@ juce::String siteUrl()
     return over.startsWith ("https://") ? over.trimCharactersAtEnd ("/") : juce::String ("https://thecloudforge.io");
 }
 
-void trimSilentEnd (juce::AudioBuffer<float>& b, double sr)
-{   // (a little room after the last echo; none after the music when nothing rings on)
-    const int n = b.getNumSamples(), musicEnds = juce::jmax (0, n - (int) (2.0 * sr));
-    int last = Export::soundEnds (b, sr, 0.0);
-    if (last > musicEnds) last = juce::jmin (n, last + (int) (0.05 * sr));
-    if (last < n && last > 0) b.setSize (b.getNumChannels(), last, true);
+void trimSilentEnd (juce::AudioBuffer<float>& b, double sr, juce::int64 musicEnds, double maxSeconds)
+{   // (the same cut as MIX DOWN: a second of quiet after the last sound, then a tiny fade)
+    int last = Export::soundEnds (b, sr, musicEnds);
+    if (maxSeconds > 0) last = juce::jmin (last, (int) (maxSeconds * sr));
+    Export::cutTo (b, last, sr, true);
 }
 
 juce::String peaksJson (const juce::AudioBuffer<float>& b, double sr, int count)

@@ -637,7 +637,9 @@ void ShareCloudForge::upload()
             juce::AudioBuffer<float> buf;
             const juce::String rendering = song.riff ? "Rendering the riff" : "Rendering the song";
             say (rendering, 0.0);
-            if (! eng->renderSong (*proj, segs, -1, sr, buf, [say, cancel, rendering] (double f) { say (rendering, 0.4 * f); return ! cancel->load(); }))
+            RenderTail tail;   // (rings out until echoes and reverb have died away, like MIX DOWN)
+            tail.untilQuiet = true;
+            if (! eng->renderSong (*proj, segs, -1, sr, buf, [say, cancel, rendering] (double f) { say (rendering, 0.4 * f); return ! cancel->load(); }, &tail))
             {
                 res.error = cancel->load() ? "Cancelled." : "Couldn't render the song.";
                 finish (res);
@@ -645,7 +647,7 @@ void ShareCloudForge::upload()
             }
             say ("Turning it to -14 LUFS", 0.42);
             Loudness::normalise (buf, sr, CloudShare::loudnessTarget);
-            CloudShare::trimSilentEnd (buf, sr);
+            CloudShare::trimSilentEnd (buf, sr, tail.musicEnds, song.riff ? CloudShare::riffMaxSeconds + 0.9 : 0.0);
             song.durationSec = buf.getNumSamples() / sr;
             say ("Writing the OGG", 0.45);
             juce::String err;

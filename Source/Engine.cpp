@@ -730,7 +730,7 @@ static bool loadBass (const BassInstrument& b, BassPlayer& player, juce::String&
 }
 
 bool renderOffline (const Project& p, const std::vector<juce::String>& segs, int only, double sr, juce::AudioBuffer<float>& out,
-                    juce::AudioPluginInstance* drumPlugin, const RenderProgress& progress, const LayerPluginMap* layerPlugins)
+                    juce::AudioPluginInstance* drumPlugin, const RenderProgress& progress, const LayerPluginMap* layerPlugins, RenderTail* tail)
 {
     // A downloaded kit gets its own player for the render (the live one belongs to the audio thread).
     std::shared_ptr<SfzKitPlayer> player;
@@ -761,8 +761,16 @@ bool renderOffline (const Project& p, const std::vector<juce::String>& segs, int
     }
     auto s = buildSnapshot (p, sr, segs, only, nullptr, player, drumPlugin != nullptr, bass, layerPlugins, 1024);   // (blocks of 1024 below)
     if (s->song.empty()) return false;
-    juce::int64 total = (juce::int64) (2.0 * sr);
-    for (int idx : s->song) total += s->riffs[(size_t) idx].length;
+    juce::int64 music = 0;
+    for (int idx : s->song) music += s->riffs[(size_t) idx].length;
+    juce::int64 total = music + (juce::int64) (2.0 * sr);
+    const bool untilQuiet = tail != nullptr && tail->untilQuiet && tail->totalSamples <= 0;
+    if (tail != nullptr && tail->totalSamples > 0) total = tail->totalSamples;
+    else if (untilQuiet) total = music + (juce::int64) (juce::jmax (0.5, tail->maxSeconds) * sr);
+    if (tail != nullptr) tail->musicEnds = music;
+    const float quietLevel = juce::Decibels::decibelsToGain (-80.0f);
+    const juce::int64 quietFor = (juce::int64) (0.5 * sr);
+    juce::int64 lastLoud = music;   // (untilQuiet: the last sample over -80 dB, past the last bar)
     out.setSize (2, (int) total);
     out.clear();
     SongRenderer r; r.prepare (sr);
@@ -782,9 +790,17 @@ bool renderOffline (const Project& p, const std::vector<juce::String>& segs, int
         midi.clear();
         r.render (*s, t, L, R, n);
         if (usePlugin) addPluginOutput (*drumPlugin, scratch, midi, L, R, n, r.pluginGain);
+        if (untilQuiet && done + n > music)
+        {   // after the last bar: stop once it has been quiet for half a second
+            for (int i = juce::jmax (0, (int) (music - done)); i < n; ++i)
+                if (std::abs (L[i]) > quietLevel || std::abs (R[i]) > quietLevel) lastLoud = done + i + 1;
+            if (done + n - lastLoud >= quietFor) { total = done + n; done = total; break; }
+        }
         done += n;
-        if (progress && (done % (1024 * 64) == 0 || done >= total) && ! progress ((double) done / (double) total)) return false;   // (stopped)
+        const double f = untilQuiet ? juce::jmin (0.99, (double) done / (double) std::max<juce::int64> (1, music)) : (double) done / (double) total;
+        if (progress && (done % (1024 * 64) == 0 || done >= total) && ! progress (f)) return false;   // (stopped)
     }
+    if (total < out.getNumSamples()) out.setSize (2, (int) total, true);
     if (only == -1)
         PeakLimiter::processOffline (out, sr);   // peaks over -1 dB only (see PeakLimiter.h)
     return true;
@@ -2365,14 +2381,14 @@ void AudioEngine::restoreDrumPlugin (std::shared_ptr<juce::StringArray> missing,
 }
 
 bool AudioEngine::renderSong (const Project& p, const std::vector<juce::String>& segs, int only, double sr, juce::AudioBuffer<float>& out,
-                              const RenderProgress& progress)
+                              const RenderProgress& progress, RenderTail* tail)
 {
     // The layers' own plugins play in the render too: live playback of them pauses meanwhile.
     const juce::CriticalSection::ScopedLockType pl (layerPlugLock);
     LayerPluginMap plugs;
     { const juce::CriticalSection::ScopedLockType ml (layerPlugMapLock); plugs = layerPlugs; }
     for (auto& [uid, inst] : plugs) { inst->setNonRealtime (true); inst->prepareToPlay (sr, 1024); inst->reset(); }
-    auto render = [&] (juce::AudioPluginInstance* drums) { return renderOffline (p, segs, only, sr, out, drums, progress, plugs.empty() ? nullptr : &plugs); };
+    auto render = [&] (juce::AudioPluginInstance* drums) { return renderOffline (p, segs, only, sr, out, drums, progress, plugs.empty() ? nullptr : &plugs, tail); };
     bool ok;
     if (p.drumKit != Kits::pluginKit || ! drumInstReady.load()) ok = render (nullptr);
     else
