@@ -592,7 +592,9 @@ void ShareCloudForge::upload()
     const bool withProject = includeProject.getToggleState();
     const auto acc = account;
     auto* eng = &engine;
-    juce::Thread::launch ([alive = alive, cancel = cancel, sp = juce::Component::SafePointer<ShareCloudForge> (this), proj, segs, song, withProject, acc, eng,
+    const bool ringOut = (Export::Ending) juce::jlimit (0, Export::endingNames().size() - 1, st.props.getUserSettings()->getIntValue ("exportEndingIndex", 0))
+                         == Export::Ending::ringOut;
+    juce::Thread::launch ([alive = alive, cancel = cancel, sp = juce::Component::SafePointer<ShareCloudForge> (this), proj, segs, song, withProject, acc, eng, ringOut,
                            only = riff ? juce::StringArray (segs.front()) : juce::StringArray()]() mutable
     {
         auto say = [alive, sp] (const juce::String& s, double p)
@@ -637,8 +639,8 @@ void ShareCloudForge::upload()
             juce::AudioBuffer<float> buf;
             const juce::String rendering = song.riff ? "Rendering the riff" : "Rendering the song";
             say (rendering, 0.0);
-            RenderTail tail;   // (rings out until echoes and reverb have died away, like MIX DOWN)
-            tail.untilQuiet = true;
+            RenderTail tail;   // (ends as MIX DOWN's Ending menu says: exactly the song's length, or rung out, 2 s at most)
+            tail.untilQuiet = ringOut;
             if (! eng->renderSong (*proj, segs, -1, sr, buf, [say, cancel, rendering] (double f) { say (rendering, 0.4 * f); return ! cancel->load(); }, &tail))
             {
                 res.error = cancel->load() ? "Cancelled." : "Couldn't render the song.";
@@ -646,7 +648,8 @@ void ShareCloudForge::upload()
                 return;
             }
             // (trimmed before it's turned up, so the quiet end is judged at the level it was mixed at, as MIX DOWN does)
-            CloudShare::trimSilentEnd (buf, sr, tail.musicEnds, song.riff ? CloudShare::riffMaxSeconds + 0.9 : 0.0);
+            if (ringOut) CloudShare::trimSilentEnd (buf, sr, tail.musicEnds, song.riff ? CloudShare::riffMaxSeconds + 0.9 : 0.0);
+            else Export::cutTo (buf, Export::endingLength (buf, sr, tail.musicEnds, Export::Ending::exactLength), sr, false);
             say ("Turning it to -14 LUFS", 0.42);
             Loudness::normalise (buf, sr, CloudShare::loudnessTarget);
             song.durationSec = buf.getNumSamples() / sr;
