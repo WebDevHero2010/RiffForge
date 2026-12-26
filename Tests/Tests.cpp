@@ -6947,6 +6947,31 @@ int main (int argc, char** argv)
             CHECK (v.mix[0].fx.reverb.on && ! v.mix[0].fx.drive.on && v.mix[0].fxOff && v.mix[0].plugins.size() == 2,
                    "copy FX: the drums' FX onto a layer, switched off as they were");
         }
+        // ---- 2.4.5: Duplicate layer (its menu): a copy right below, the same recording, mix, FX and plugins
+        fresh();
+        {
+            auto& r = st.riff();
+            const int n = r.numLayers();
+            r.mix[0].volume = 0.55f; r.mix[0].pan = -0.3f; r.mix[0].solo = true; r.mix[0].icon = "bass";
+            r.mix[0].fx.drive.on = true; r.mix[0].env.add (2.0, 0.5f);
+            r.mix[0].plugins = { { "<PLUGIN name=\"Echo\"/>", "Echo", "c3RhdGU=", false, "a" } };
+            const auto name0 = r.names[0], name1 = r.names[1], take0 = r.takes[0];
+            h.reset (st);
+            st.duplicateLayer (0);
+            h.settle (st);
+            const auto& c = r.mix[1];
+            CHECK (r.numLayers() == n + 1 && r.names[1] == name0 + " copy" && r.names[2] == name1 && r.takes[1] == take0
+                   && c.volume == 0.55f && c.pan == -0.3f && ! c.solo && c.icon == "bass" && c.fx.drive.on && c.env.points.size() == 1,
+                   "duplicate layer: a copy right below it, with its recording, mix, icon, envelope and FX");
+            CHECK (c.plugins.size() == 1 && c.plugins[0].stateBase64 == "c3RhdGU=" && c.plugins[0].uid.isNotEmpty() && c.plugins[0].uid != "a",
+                   "duplicate layer: its plugins, as plugins of its own");
+            CHECK (h.undoLabel() == "Duplicate layer " + name0, "duplicate layer: one undo step (" + h.undoLabel() + ")");
+            st.duplicateLayer (0);
+            CHECK (r.names[1] == name0 + " copy 2", "duplicate layer: copies get their own names");
+            go (false);
+            go (false);
+            CHECK (st.riff().numLayers() == n && st.riff().names[1] == name1, "duplicate layer: undo takes the copies away");
+        }
         // ---- moving a riff in the bank: to any slot, free or not; the colours go with the riffs, the song stays,
         // one undo step, saved
         fresh();

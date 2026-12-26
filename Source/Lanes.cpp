@@ -895,6 +895,7 @@ struct TrackRow : RowBase
         m.addItem (10, "Bounce layers to a new layer...", has && st.riff().numLayers() < kMaxLayers);
         m.addSeparator();
         m.addItem (3, "Clear recording", has);
+        m.addItem (14, "Duplicate layer", st.riff().numLayers() < kMaxLayers);
         m.addItem (4, "Delete layer" + juce::String (has ? "..." : ""), true);
         m.addItem (8, "Icon...", true);
         if (owner.editor) m.addItem (9, "Volume envelope", has, envOpen());
@@ -921,6 +922,7 @@ struct TrackRow : RowBase
             else if (r == 10) owner.bounce (index);
             else if (r == 8) owner.pickIcon (index);
             else if (r == 9) { envBtn.setToggleState (! envOpen(), juce::dontSendNotification); envBtn.onClick(); }
+            else if (r == 14) st.duplicateLayer (index);
             else if (r == 4) st.deleteLayer (index);
             else if (r == 5) st.addLayer();
             else if (r >= 100 && r < 100 + (int) tracks.size())
