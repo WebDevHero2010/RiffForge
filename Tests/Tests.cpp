@@ -823,7 +823,7 @@ int main (int argc, char** argv)
     CHECK (ok, "render song");
     CHECK (std::abs (out.getNumSamples() / 48000.0 - expect) < 0.01, "song length " + juce::String (out.getNumSamples() / 48000.0, 2) + "s");
     CHECK (peakOf (out) > 0.2f && peakOf (out) <= 1.0f, "mix peak " + juce::String (peakOf (out), 3));
-    {   // 2.4.5: MIX DOWN and Share ring out (run on until it's quiet, at most 15 s); stems run as long as their mix
+    {   // 2.4.5: MIX DOWN and Share ring out (run on until it's quiet, at most 2 s); stems run as long as their mix
         juce::AudioBuffer<float> rung, fixedLen;
         RenderTail tail; tail.untilQuiet = true;
         renderOffline (p, p.songSegments(), -1, 48000, rung, nullptr, {}, nullptr, &tail);
@@ -831,7 +831,7 @@ int main (int argc, char** argv)
         const float endPeak = n > 24000 ? juce::jmax (rung.getMagnitude (0, (int) n - 24000, 24000), rung.getMagnitude (1, (int) n - 24000, 24000)) : 1.0f;
         RenderTail exact; exact.totalSamples = music + 5 * 48000;
         renderOffline (p, p.songSegments(), 0, 48000, fixedLen, nullptr, {}, nullptr, &exact);
-        CHECK (std::abs (music / 48000.0 - p.songSeconds()) < 0.01 && n >= music + 24000 && n <= music + 15 * 48000
+        CHECK (std::abs (music / 48000.0 - p.songSeconds()) < 0.01 && n >= music + 24000 && n <= music + 2 * 48000
                    && endPeak < juce::Decibels::decibelsToGain (-79.0f) && fixedLen.getNumSamples() == music + 5 * 48000,
                "mixdown 2.4.5: a render rings out until quiet (" + juce::String ((n - music) / 48000.0, 2) + " s past the end), a stem as long as asked");
     }

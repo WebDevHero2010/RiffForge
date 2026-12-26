@@ -32,10 +32,10 @@ namespace Export
     // most the whole buffer. Share to CloudForge and MIX DOWN cut there; stems are all cut where the mix is.
     // (Marcus found -60 dB and a quarter second too keen: the end of a riff's last ring was lost.)
     constexpr float tailSilenceDb = -80.0f;
-    constexpr double tailRoomSeconds = 1.0, tailFadeSeconds = 0.05;
+    constexpr double tailRoomSeconds = 1.0, tailFadeSeconds = 0.25;   // (the fade: in case a tail still rings at the 2 s cap)
     int soundEnds (const juce::AudioBuffer<float>&, double sampleRate, juce::int64 musicEnds, double room = tailRoomSeconds);
-    // MIX DOWN's "Ending" menu, in its order: let it ring out (soundEnds, with a tiny fade at the very end so there's
-    // never a click), or stop exactly at the end of the last bar (for loops; echoes past it are cut, no fade).
+    // MIX DOWN's "Ending" menu, in its order: let it ring out (up to 2 s past the last bar, cut at soundEnds, with a
+    // short fade at the very end so there's never a click), or stop exactly at the end of the last bar (for loops; no fade).
     enum class Ending { ringOut = 0, exactLength };
     const juce::StringArray& endingNames();
     int endingLength (const juce::AudioBuffer<float>&, double sampleRate, juce::int64 musicEnds, Ending);
