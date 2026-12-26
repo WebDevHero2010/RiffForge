@@ -82,7 +82,7 @@ struct FxStrip
         // lowpass, bandpass or highpass filter
         juce::String type = "chorus";
         juce::String shape = "sine";    // 2.4.5: sine, triangle, square, saw, random
-        juce::String sync = "off";      // 2.4.5: off (rate in Hz), or one sweep every 2/1, 1/1, 1/2, 1/4, 1/8, 1/16 (of a 4/4 bar)
+        juce::String sync = "off";      // 2.4.5: off (rate in Hz), or one sweep every 2/1, 1/1, 1/2, 1/4, 1/8, 1/16 (of a 4/4 bar), or 1/4t, 1/8t, 1/16t (triplets)
         float rate = 1.0f;              // Hz, 0.05 .. 10
         float depth = 50;               // %
         float mix = 50;                 // % (vibrato is all wet)
@@ -92,7 +92,7 @@ struct FxStrip
     {
         bool on = false;
         float time = 375;               // ms, 20 .. 2000 (when sync is off)
-        juce::String sync = "off";      // off, 1/4, 1/8, 1/8d, 1/16, 1/4t (to the riff's tempo)
+        juce::String sync = "off";      // off, 1/4, 1/8, 1/8d, 1/16, 1/4t, 1/8t, 1/16t (to the riff's tempo)
         float feedback = 35;            // %, 0 .. 95
         float mix = 25;                 // %
         bool pingPong = false;

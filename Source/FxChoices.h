@@ -20,7 +20,7 @@ inline const std::vector<Choice>& choicesFor (const juce::String& slot)
     static const std::vector<Choice> mod { { "chorus", "Chorus" }, { "flanger", "Flanger" }, { "phaser", "Phaser" }, { "tremolo", "Tremolo" },
                                            { "vibrato", "Vibrato" }, { "autopan", "Auto-pan" }, { "lowpass", "Low-pass sweep" },
                                            { "bandpass", "Band-pass sweep" }, { "highpass", "High-pass sweep" } };
-    static const std::vector<Choice> sync { { "off", "Free (ms)" }, { "1/4", "1/4" }, { "1/8", "1/8" }, { "1/8d", "Dotted 1/8" }, { "1/16", "1/16" }, { "1/4t", "1/4 triplet" } };
+    static const std::vector<Choice> sync { { "off", "Free (ms)" }, { "1/4", "1/4" }, { "1/8", "1/8" }, { "1/8d", "Dotted 1/8" }, { "1/16", "1/16" }, { "1/4t", "1/4 triplet" }, { "1/8t", "1/8 triplet" }, { "1/16t", "1/16 triplet" } };
     static const std::vector<Choice> reverb { { "room", "Room" }, { "hall", "Hall" }, { "plate", "Plate" }, { "spring", "Spring" }, { "shiny", "Shiny" } };
     static const std::vector<Choice> none;
     if (slot == "filter") return filter;
@@ -110,7 +110,8 @@ inline const std::vector<Extra>& extrasFor (const juce::String& slot)
           { { "sine", "Sine" }, { "triangle", "Triangle" }, { "square", "Square" }, { "saw", "Saw" }, { "random", "Random" } },
           [] (const FxStrip& s) { return s.mod.shape; }, [] (FxStrip& s, const juce::String& v) { s.mod.shape = v; } },
         { "Free: the Rate knob sets the speed. Or one sweep every bar, half bar, beat... in time with the riff",
-          { { "off", "Free (Hz)" }, { "2/1", "2 bars" }, { "1/1", "1 bar" }, { "1/2", "1/2" }, { "1/4", "1/4" }, { "1/8", "1/8" }, { "1/16", "1/16" } },
+          { { "off", "Free (Hz)" }, { "2/1", "2 bars" }, { "1/1", "1 bar" }, { "1/2", "1/2" }, { "1/4", "1/4" }, { "1/8", "1/8" }, { "1/16", "1/16" },
+            { "1/4t", "1/4 triplet" }, { "1/8t", "1/8 triplet" }, { "1/16t", "1/16 triplet" } },
           [] (const FxStrip& s) { return s.mod.sync; }, [] (FxStrip& s, const juce::String& v) { s.mod.sync = v; } } };
     static const std::vector<Extra> none;
     if (slot == "filter") return filter;

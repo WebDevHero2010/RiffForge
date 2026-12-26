@@ -122,7 +122,7 @@ private:
     void showImport (std::shared_ptr<Project> src);
     void cmdExport();
     void runExport (const juce::File& target, int what, int fmt, bool stems, bool dryStems = false, bool drumMidi = false, double targetLufs = 0,
-                    Export::Ending ending = Export::Ending::ringOut);
+                    Export::Ending ending = Export::Ending::exactLength);
     // A RiffWorks song (.rws) as a new song, or (asRiffs) to pick riffs from, like IMPORT.
     void importRiffWorks (const juce::File&, bool asRiffs, const juce::File& songExport = {},
                           std::vector<juce::File> riffsTogether = {}, const juce::String& togetherName = {});   // several .rwr as one song

@@ -3901,6 +3901,14 @@ int main (int argc, char** argv)
             CHECK (back2 == x, "fx 2.4.5: the new settings (sequence, cuts, shapes, sync, reverb type, 3 bands, 4 taps) save and read back the same");
             CHECK (std::abs (FxStrip::modHz (x.mod, 120) - 1.0f) < 1e-4f && std::abs (FxStrip::tapMs (x.delay, 3, 120) - 875.0f) < 0.5f,
                    "fx 2.4.5: synced modulation and taps follow the tempo (a half note at 120 is 1 Hz; 7 sixteenths are 875 ms)");
+            // triplets (final 2.4.5): at 120 a beat is 500 ms, so 1/8T = 166.7 ms, 1/16T = 83.3 ms; a 1/4T sweep is 3 Hz, 1/16T 12 Hz
+            FxStrip t; t.delay.sync = "1/8t"; t.mod.sync = "1/16t";
+            FxStrip t2; t2.delay.sync = "1/16t"; t2.mod.sync = "1/4t"; t2.mod.type = "tremolo";
+            const auto backT = FxStrip::fromVar (juce::JSON::parse (juce::JSON::toString (t.toVar())));
+            CHECK (std::abs (FxStrip::delayMs (t.delay, 120) - 500.0f / 3.0f) < 0.01f && std::abs (FxStrip::delayMs (t2.delay, 120) - 500.0f / 6.0f) < 0.01f
+                       && std::abs (FxStrip::modHz (t.mod, 120) - 12.0f) < 1e-3f && std::abs (FxStrip::modHz (t2.mod, 120) - 3.0f) < 1e-3f
+                       && backT == t && backT.delay.sync == "1/8t" && backT.mod.sync == "1/16t",
+                   "fx 2.4.5: triplet sync (1/8T, 1/16T delays; 1/4T..1/16T sweeps) follows the tempo and saves and reads back");
         }
         {   // EQ cuts
             FxStrip x; x.eq.on = true; x.eq.lowCut = 200; x.eq.highCut = 2500;
@@ -7430,6 +7438,7 @@ int main (int argc, char** argv)
             Export::cutTo (faded, 44100 * 5, 44100.0, true);
             CHECK (Export::endingLength (quiet, 44100.0, 44100 * 4, Export::Ending::ringOut) == 44100 * 5
                        && Export::endingLength (b, 44100.0, 44100 * 4, Export::Ending::exactLength) == 44100 * 4 && Export::endingNames().size() == 2
+                       && (int) Export::Ending::exactLength == 0 && Export::endingNames()[0].startsWith ("Exact length")
                        && faded.getNumSamples() == 44100 * 5 && faded.getSample (1, 44100 * 5 - 1) == 0.0f && faded.getSample (1, 44100 * 4 + 30000) > 0.0f,
                    "mixdown 2.4.5: the Ending menu rings out (with a tiny fade) or stops at the last bar");
         }

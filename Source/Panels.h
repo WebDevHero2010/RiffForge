@@ -258,7 +258,7 @@ private:
     juce::Slider offset;
     juce::Label offsetLabel;
     // 2.4.5: latency calibration (clicks out, back in), remembered for each device
-    juce::TextButton calibrate { "CALIBRATE..." }, forgetCal { "FORGET" };
+    juce::TextButton calibrate { "CALIBRATE..." }, forgetCal { "RESET TO DEFAULT" };
     bool calWaiting = false;
     void startCalibration();
     void finishCalibration();

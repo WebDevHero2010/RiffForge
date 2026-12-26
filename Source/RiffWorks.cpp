@@ -325,7 +325,11 @@ FxStrip effectsFrom (const std::map<juce::String, juce::String>& fx, juce::Strin
         if (auto k = find ("Modulator", { "speed" }); k.isNotEmpty())
         {
             const auto v = str (k);
-            if (v.contains ("/")) m.sync = v.contains ("16") ? "1/16" : v.contains ("1/8") ? "1/8" : v.contains ("1/2") ? "1/2" : v.contains ("1/1") ? "1/1" : "1/4";
+            if (v.contains ("/"))
+            {
+                m.sync = v.contains ("16") ? "1/16" : v.contains ("1/8") ? "1/8" : v.contains ("1/2") ? "1/2" : v.contains ("1/1") ? "1/1" : "1/4";
+                if (v.containsIgnoreCase ("t") && (m.sync == "1/4" || m.sync == "1/8" || m.sync == "1/16")) m.sync << "t";   // (1/8T, "1/8 triplet")
+            }
             else m.rate = (float) juce::jlimit (0.05, 10.0, val (k, 1));
         }
         notes.addIfNotAlreadyThere ("Tempest (modulation) settings are read by the names in the RiffWorks manual: check how it sounds");
