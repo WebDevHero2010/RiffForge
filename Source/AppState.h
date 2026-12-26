@@ -147,6 +147,36 @@ struct AppState
         changed (R_EDITOR | R_RIFFS);
     }
 
+    // 2.4.5: a copy of a layer of the selected riff, right below it: the same recording, volume, pan, icon,
+    // volume envelope, FX and plugins (plugins of its own, loaded with the same settings), with undo
+    void duplicateLayer (int index)
+    {
+        auto& r = riff();
+        if (index < 0 || index >= r.numLayers()) return;
+        if (r.numLayers() >= kMaxLayers) { say ("A riff can have up to " + juce::String (kMaxLayers) + " layers"); return; }
+        engine.stop();
+        const auto base = r.names[(size_t) index];
+        auto name = base + " copy";
+        for (int n = 2; std::find (r.names.begin(), r.names.end(), name) != r.names.end(); ++n) name = base + " copy " + juce::String (n);
+        auto mix = r.mix[(size_t) index];
+        mix.solo = false;
+        mix.plugins.clear();
+        for (auto& ps : r.mix[(size_t) index].plugins)
+        {
+            auto copy = engine.layerPluginState (ps);   // its settings as they are now
+            copy.uid = newId();
+            mix.plugins.push_back (copy);
+        }
+        const auto at = (size_t) index + 1;
+        r.names.insert (r.names.begin() + (std::ptrdiff_t) at, name);
+        r.takes.insert (r.takes.begin() + (std::ptrdiff_t) at, r.takes[(size_t) index]);
+        r.mix.insert (r.mix.begin() + (std::ptrdiff_t) at, std::move (mix));
+        if (armed > index) ++armed;
+        history.name ("Duplicate layer " + base);
+        changed (R_EDITOR | R_RIFFS);
+        sayWithUndo ("Duplicated " + base + " as " + name);
+    }
+
     // Removes a layer from the selected riff (with its recording), with undo.
     void deleteLayer (int index, bool confirmIfRecorded = true)
     {
