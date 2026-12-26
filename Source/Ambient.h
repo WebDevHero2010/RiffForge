@@ -19,7 +19,7 @@
 class Ambient
 {
 public:
-    enum class Kind { none, backdrop, snow, fire, rain, storm, petals, leaves, moon, city, meteors };
+    enum class Kind { none, backdrop, snow, fire, rain, storm, petals, leaves, moon, city, meteors, aurora, synthwave };
 
     struct Colours { juce::Colour bg, accent, accent2, extra; };
 
@@ -79,6 +79,13 @@ private:
     void buildMoonScene();
     void buildCityScene();
     void buildHills();
+    void buildLakeScene();
+    void buildSynthScene();
+    bool isSky() const { return kind == Kind::moon || kind == Kind::city || kind == Kind::meteors || kind == Kind::aurora || kind == Kind::synthwave; }
+    void addAurora (bool frosted);
+    void drawSun (juce::Graphics&);
+    void drawGrid (juce::Graphics&);
+    juce::Colour synthSky (float y) const;
     void makeStars (int count, float maxY, float sizeBias);
     void spawnMeteor (bool inShower);
     void spawnCar (Car&, bool anywhere);
@@ -95,7 +102,8 @@ private:
     std::vector<Blob> earthBlobs;
     std::vector<P> haze;                  // big soft blobs: nebula, milky way, city glow
     juce::Image strip;                    // the still foreground (ground, skyline, hills)
-    float stripY = 0;
+    float stripY = 0, lakeY = 0, horizonY = 0, sunR = 0;
+    juce::Point<float> sunC;
     juce::Point<float> earthC;
     float earthR = 100, earthRot = 0, cloudRot = 0, starDrift = 0;
     float nextMeteor = 3.0f, nextShower = 12.0f, showerClock = 0, showerAngle = 0.6f;
