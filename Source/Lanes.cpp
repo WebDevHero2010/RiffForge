@@ -1483,7 +1483,7 @@ void LanesComponent::importAudio (const juce::File& f, int layer)
             st.changed (R_EDITOR | R_RIFFS);
             juce::String what = "Imported " + f.getFileName() + " into " + r->layerName (at);
             if (a->loopBpm > 0)
-                what << juce::String (juce::CharPointer_UTF8 (" â ")) << "a REX loop at " << juce::String (a->loopBpm, 2)
+                what << ": a REX loop at " << juce::String (a->loopBpm, 2)
                      << " BPM, playing at " << Project::bpmText (r->bpm) << " BPM";
             else if (a->audio.getNumSamples() < (int) (seconds * a->sampleRate) - 1)
                 what << " (shorter than the riff)";
