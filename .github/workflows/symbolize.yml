@@ -1,0 +1,55 @@
+name: Symbolize Windows stack (temporary)
+
+# Rebuilds the exact code of a Windows test build with a linker map (/MAP does not change the code),
+# checks the rebuilt exe's code matches the one that was tested, then names the functions at the
+# given offsets. The answer is a notice on this job.
+on:
+  workflow_dispatch:
+    inputs:
+      run_id: { description: "Build run whose RiffForge-Windows artifact was tested", required: true }
+      offsets: { description: "Space-separated hex offsets into RiffForge.exe", required: true }
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  symbolize:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the Steinberg ASIO SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/asiosdk.zip" https://www.steinberg.net/asiosdk
+          mkdir -p "$RUNNER_TEMP/asiosdk"
+          (cd "$RUNNER_TEMP/asiosdk" && cmake -E tar xf ../asiosdk.zip)
+          header=$(find "$RUNNER_TEMP/asiosdk" -path '*/common/iasiodrv.h' | head -n 1)
+          sdk=$(dirname "$(dirname "$header")")
+          echo "ASIO_CMAKE=-DRIFFFORGE_ASIO_SDK=$(cygpath -m "$sdk")" >> "$GITHUB_ENV"
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DRIFFFORGE_TESTS=ON ${{ env.ASIO_CMAKE }} -DRIFFFORGE_PRERELEASE= "-DCMAKE_EXE_LINKER_FLAGS=/machine:x64 /MAP"
+      - name: Build
+        run: cmake --build build --config Release --parallel 4 --target RiffForge
+      - name: Get the tested exe
+        shell: bash
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh run download "${{ inputs.run_id }}" -R "${{ github.repository }}" -n RiffForge-Windows -D tested
+      - name: Name the offsets
+        shell: bash
+        run: |
+          set -e
+          map=$(find build -name 'RiffForge.map' | head -n 1)
+          echo "map: $map"
+          ls tested
+          python tools/symbolize.py tested/RiffForge.exe build/RiffForge_artefacts/Release/RiffForge.exe "$map" ${{ inputs.offsets }} > out.txt
+          cat out.txt
+          undname_exe=$(find "/c/Program Files/Microsoft Visual Studio" -iname undname.exe 2>/dev/null | grep -i x64 | head -n 1 || true)
+          if [ -n "$undname_exe" ]; then
+            awk '{print $NF}' out.txt | grep '^?' | while read s; do "$undname_exe" "$s" 2>/dev/null | grep 'is :-' || true; done > dem.txt || true
+            cat dem.txt
+          fi
+          { cat out.txt; echo; cat dem.txt 2>/dev/null || true; } > all.txt
+          msg=$(python -c "import sys;print(open('all.txt',encoding='utf-8',errors='replace').read()[:60000].replace('%','%25').replace('\r','').replace('\n','%0A'))")
+          echo "::notice title=Symbols::$msg"
