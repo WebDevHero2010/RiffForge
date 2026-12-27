@@ -118,7 +118,7 @@ juce::AudioBuffer<float> DrumRoom::impulse (const Def& d, double rate)
 
 void DrumRoom::prepare (double rate, int block)
 {
-    sr = rate; maxBlock = juce::jmax (16, block);
+    sr = rate; maxBlock = juce::jlimit (16, convBlock, block);
     conv.prepare ({ sr, (juce::uint32) maxBlock, 2 });
     wet.setSize (2, maxBlock, false, false, true);
     prepared = true;
