@@ -387,6 +387,13 @@ private:
     KitWatcher deviceWatcher;
     juce::String lastDeviceName;
     bool reopeningDevice = false;
+    // 2.4.6: the last device setup that really ran, and whether we're waiting for that device to come back (unplugged)
+    juce::AudioDeviceManager::AudioDeviceSetup lastGoodSetup;
+    juce::String lastGoodType;
+    bool waitingForDevice = false;
+    double lastReopenTry = 0;
+    void tryDeviceBack();
+    void deviceRetry (int left);
     void deviceLost (const juce::String& why);
     BusyNote busyNote;   // beta 4: opening a big song
     bool pluginNote = false;   // ...and it's showing that the lanes' plugins are loading (AudioEngine::onLayerPluginLoad)

@@ -707,7 +707,15 @@ MainComponent::MainComponent (AudioEngine& e, juce::ApplicationProperties& props
     deviceWatcher.fn = [this]
     {
         auto* dev = engine.deviceManager.getCurrentAudioDevice();
-        if (dev != nullptr && dev->isOpen()) { lastDeviceName = dev->getName(); return; }
+        if (dev != nullptr && dev->isOpen() && dev->getCurrentSampleRate() >= 8000.0)
+        {
+            lastDeviceName = dev->getName();
+            lastGoodSetup = engine.deviceManager.getAudioDeviceSetup();
+            lastGoodType = engine.deviceManager.getCurrentAudioDeviceType();
+            if (std::exchange (waitingForDevice, false)) { Diagnostics::log ("The audio device is open again: " + lastDeviceName); st.say ("Your audio device is back"); }
+            return;
+        }
+        if (waitingForDevice) { tryDeviceBack(); return; }   // 2.4.6: devices came or went: is ours back?
         if (lastDeviceName.isNotEmpty()) deviceLost ("\"" + lastDeviceName + "\" stopped");
     };
     engine.deviceManager.addChangeListener (&deviceWatcher);
@@ -3145,7 +3153,7 @@ void MainComponent::deviceLost (const juce::String& why)
     // Windows changed the output under us (Spatial sound on or off, the default device, a driver reset...).
     // Wait a moment (a device type switch in Settings closes the device briefly too); if it's still gone,
     // tell the user and open the same device again; if that fails, point them at Settings.
-    if (reopeningDevice) return;
+    if (reopeningDevice || waitingForDevice) return;   // (2.4.6: already waiting for it to come back)
     reopeningDevice = true;
     juce::Timer::callAfterDelay (1500, [sp = juce::Component::SafePointer<MainComponent> (this), why]
     {
@@ -3165,9 +3173,48 @@ void MainComponent::deviceLost (const juce::String& why)
         dm.restartLastAudioDevice();
         sp->reopeningDevice = false;
         if (isOpen()) { sp->st.say ("Your audio device is back"); Diagnostics::log ("The audio device is open again"); return; }
-        Diagnostics::log ("Couldn't reopen the audio device");
-        sp->st.toast ("RiffForge couldn't reopen your audio device after Windows changed it. Pick it again in Settings.", "SETTINGS",
+        Diagnostics::log ("Couldn't reopen the audio device: waiting for it to come back");
+        sp->st.toast ("RiffForge can't reach your audio device. Was it unplugged? It reopens by itself when it's back, or pick another one in Settings.", "SETTINGS",
                       [sp] { if (sp) sp->showTab ("SETTINGS"); });
+        sp->waitingForDevice = sp->lastGoodSetup.outputDeviceName.isNotEmpty() || sp->lastGoodSetup.inputDeviceName.isNotEmpty();
+        // (some drivers don't say when the device is back: look every few seconds too)
+        sp->deviceRetry (200);   // (10 minutes)
+    });
+}
+
+// 2.4.6: the device that went away (unplugged): open it again with the settings that last ran, once it's really back.
+// A dead ASIO driver can still "open" at 0 Hz: that doesn't count, and it's closed again.
+void MainComponent::tryDeviceBack()
+{
+    if (! waitingForDevice || reopeningDevice) return;
+    const double now = juce::Time::getMillisecondCounterHiRes();
+    if (now - lastReopenTry < 2000.0) return;
+    lastReopenTry = now;
+    auto& dm = engine.deviceManager;
+    if (auto* d = dm.getCurrentAudioDevice(); d != nullptr && d->isOpen() && d->getCurrentSampleRate() >= 8000.0) { waitingForDevice = false; return; }
+    if (lastGoodType.isNotEmpty() && dm.getCurrentAudioDeviceType() != lastGoodType) { waitingForDevice = false; return; }   // (they picked another kind in Settings)
+    for (auto* t : dm.getAvailableDeviceTypes()) if (t->getTypeName() == dm.getCurrentAudioDeviceType()) t->scanForDevices();
+    const auto err = dm.setAudioDeviceSetup (lastGoodSetup, true);
+    auto* d = dm.getCurrentAudioDevice();
+    if (err.isEmpty() && d != nullptr && d->isOpen() && d->getCurrentSampleRate() >= 8000.0)
+    {
+        waitingForDevice = false;
+        lastDeviceName = d->getName();
+        Diagnostics::log ("The audio device is back and open again: " + lastDeviceName);
+        st.say ("Your audio device is back");
+        return;
+    }
+    if (d != nullptr) dm.closeAudioDevice();   // (not really there yet)
+}
+
+void MainComponent::deviceRetry (int left)
+{
+    if (left <= 0 || ! waitingForDevice) return;
+    juce::Timer::callAfterDelay (3000, [sp = juce::Component::SafePointer<MainComponent> (this), left]
+    {
+        if (sp == nullptr || ! sp->waitingForDevice) return;
+        sp->tryDeviceBack();
+        sp->deviceRetry (left - 1);
     });
 }
 
