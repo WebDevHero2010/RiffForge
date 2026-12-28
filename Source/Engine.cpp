@@ -1434,6 +1434,24 @@ void AudioEngine::timerCallback()
 void AudioEngine::audioDeviceAboutToStart (juce::AudioIODevice* dev)
 {
     const double sr = dev->getCurrentSampleRate();
+    // 2.4.5 (from 2.4.6): a device that was unplugged can still be "restarted" by its driver (ASIO's reset request) and then report
+    // a nonsense rate. Getting the drum room ready at that rate never finished, so the window froze (Marcus's iRig, the
+    // hang log's stack). Leave everything as it was, play nothing, and say the device is gone.
+    if (! std::isfinite (sr) || sr < 8000.0 || sr > 768000.0)
+    {
+        const bool wasUsable = deviceUsable.exchange (false);
+        deviceRunning.store (false);
+        if (! wasUsable) return;   // (said already: RiffForge is trying it again until it's back)
+        Diagnostics::log ("Audio device \"" + dev->getName() + "\" restarted at " + juce::String (sr) + " Hz, which can't be right: it was probably unplugged. Nothing plays until it's back");
+        std::weak_ptr<bool> alive = aliveToken;
+        juce::MessageManager::callAsync ([this, alive, name = dev->getName()]
+        {
+            if (! alive.expired() && onDeviceError)
+                onDeviceError (TRANS ("The audio device (DEVICE) stopped answering. Was it unplugged? Plug it back in, or pick another one in SETTINGS").replace ("DEVICE", name));
+        });
+        return;
+    }
+    deviceUsable.store (true);
     maxBlock = juce::jlimit (32, 8192, dev->getCurrentBufferSizeSamples());
     graph->setPlayConfigDetails (2, 2, sr, maxBlock);
     graph->prepareToPlay (sr, maxBlock);
@@ -1572,7 +1590,9 @@ juce::String AudioEngine::latencyReport (int extraOffsetMs, juce::AudioIODevice*
     juce::String r ("Latency:\n");
     auto* dev = device != nullptr ? device : deviceManager.getCurrentAudioDevice();
     if (dev == nullptr) return r + "  no audio device open\n";
-    const double sr = juce::jmax (1.0, dev->getCurrentSampleRate());
+    if (dev->getCurrentSampleRate() < 8000.0)   // an unplugged device reports 0 Hz (no sense in milliseconds)
+        return r + "  the device reports " + juce::String (dev->getCurrentSampleRate()) + " Hz: it isn't really running (unplugged?)\n";
+    const double sr = dev->getCurrentSampleRate();
     auto ms = [sr] (int samples) { return juce::String (samples * 1000.0 / sr, 1) + " ms"; };
     auto part = [&] (int samples) { return juce::String (samples) + " samples (" + ms (samples) + ")"; };
     const auto type = dev->getTypeName();
@@ -1640,6 +1660,11 @@ void AudioEngine::audioDeviceIOCallbackWithContext (const float* const* in, int 
                                                     const juce::AudioIODeviceCallbackContext&)
 {
     raiseAudioThread();   // (Windows, once per thread: Pro Audio priority, no power throttling; see PowerThrottling.h)
+    if (! deviceUsable.load (std::memory_order_relaxed))
+    {   // started at a nonsense rate (audioDeviceAboutToStart): silence
+        for (int ch = 0; ch < numOut; ++ch) if (out[ch] != nullptr) juce::FloatVectorOperations::clear (out[ch], n);
+        return;
+    }
     // the device's real speed: count samples from its first callback on (checked in timerCallback)
     if (clockFirstMs.load (std::memory_order_relaxed) == 0.0) clockFirstMs.store (juce::Time::getMillisecondCounterHiRes(), std::memory_order_relaxed);
     else clockSamples.fetch_add (n, std::memory_order_relaxed);

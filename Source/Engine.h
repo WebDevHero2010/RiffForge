@@ -623,6 +623,7 @@ private:
     int maxBlock = 512;
     std::atomic<int> deviceLatency { 0 };
     std::atomic<bool> deviceRunning { false };
+    std::atomic<bool> deviceUsable { true };   // false while the device reports a nonsense sample rate (unplugged)
     // beta 4: the device's real speed (see onClockMismatch): when its first callback came, and samples since
     std::atomic<double> clockFirstMs { 0.0 };
     std::atomic<juce::int64> clockSamples { 0 };
