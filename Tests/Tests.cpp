@@ -1795,6 +1795,25 @@ int main (int argc, char** argv)
             CHECK (! songFillAt (segs, {}, 0) && songFillAt (segs, {}, 1) && ! songFillAt (segs, {}, 2) && ! songFillAt (segs, plain, 1)
                        && crashAllowedAt (plain, 1) && ! crashAllowedAt (plain, 2) && songFillAt (segs2, plain, 0),
                    "song fills: which passes get one, and the crash after a plain change is left out");
+            {   // 2.4.6 Beta 1 (Marcus): the same riff placed twice side by side, as two blocks, gets the fill between them
+                // and the crash after it; repeats inside one block still don't
+                Project t2 = q;
+                t2.song = { { t2.riffs[0].id, 1 }, { t2.riffs[0].id, 1 }, { t2.riffs[1].id, 1 } };
+                for (auto& sb : t2.song) sb.plain = false;
+                const auto f3 = SongMidi::drums (t2, t2.songSegments());
+                const int between = snaresIn (f3, 7 * tpq, 8 * tpq), beforeB = snaresIn (f3, 15 * tpq, 16 * tpq);
+                int crashAt2 = 0;
+                const auto* tr = f3.getTrack (0);
+                for (int i = 0; i < tr->getNumEvents(); ++i)
+                {
+                    const auto& m = tr->getEventPointer (i)->message;
+                    if (m.isNoteOn() && (m.getNoteNumber() == 49 || m.getNoteNumber() == 57) && std::abs (m.getTimeStamp() - 8 * tpq) < 0.1 * tpq) ++crashAt2;
+                }
+                const std::vector<bool> ends { true, true, true }, endsRep { false, true, true };
+                CHECK (between >= 2 && beforeB >= 2 && crashAt2 == 1 && songFillAt (segs, {}, 0, ends) && ! songFillAt (segs, {}, 0, endsRep)
+                           && newBlockAt (ends, 1) && ! newBlockAt (endsRep, 1) && t2.songBlockEnds() == ends,
+                       "song fills: two blocks of one riff side by side get a fill and crash between them (" + juce::String (between) + ", " + juce::String (beforeB) + ", " + juce::String (crashAt2) + ")");
+            }
             // saving: the flag, and blocks set plain (in the song and in a version); a part from before 2.4.6 opens with it off
             q.versions.push_back ({ "Live", q.song });
             const auto file = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("rf_songfills_test.riffforge");

@@ -87,6 +87,15 @@ std::vector<bool> Project::songPlainSegments() const
     return v;
 }
 
+std::vector<bool> Project::songBlockEnds() const
+{
+    std::vector<bool> v;
+    for (auto& b : song)
+        if (findRiff (b.riffId))
+            for (int i = 0; i < b.repeats; ++i) v.push_back (i == b.repeats - 1);
+    return v;
+}
+
 double Project::songSeconds() const
 {
     double t = 0;

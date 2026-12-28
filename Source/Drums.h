@@ -43,10 +43,15 @@ PlayedStep playedStep (const DrumPart&, int lane, int k);
 PlayedStep riffStep (const DrumPart&, int riffBars, int lane, int k, int pass, bool newRiff, bool songFill = false);
 // 2.4.6: in a song (segments as riff ids or indices, and whether each is followed by no fill or crash): is pass `seg`
 // the last before a different riff, and may the next one start with its crash?
-template <typename T> bool songFillAt (const std::vector<T>& segs, const std::vector<bool>& plain, int seg)
+// ends (lined up with segs, may be empty): the last pass of each song block. A riff placed twice side by side as two
+// blocks gets the fill between them too (Marcus, 2.4.6 Beta 1); repeats inside one block don't.
+template <typename T> bool songFillAt (const std::vector<T>& segs, const std::vector<bool>& plain, int seg, const std::vector<bool>& ends = {})
 {
-    return seg >= 0 && seg + 1 < (int) segs.size() && segs[(size_t) seg + 1] != segs[(size_t) seg] && ! (seg < (int) plain.size() && plain[(size_t) seg]);
+    if (seg < 0 || seg + 1 >= (int) segs.size() || (seg < (int) plain.size() && plain[(size_t) seg])) return false;
+    return segs[(size_t) seg + 1] != segs[(size_t) seg] || (seg < (int) ends.size() && ends[(size_t) seg]);
 }
+// 2.4.6: pass `seg` starts a new song block of the same riff as the pass before (it gets FILL INTO NEXT RIFF's crash)
+inline bool newBlockAt (const std::vector<bool>& ends, int seg) { return seg > 0 && seg - 1 < (int) ends.size() && ends[(size_t) seg - 1]; }
 inline bool crashAllowedAt (const std::vector<bool>& plain, int seg) { return ! (seg > 0 && seg - 1 < (int) plain.size() && plain[(size_t) seg - 1]); }
 DrumPart defaultDrums (int beatsPerBar);
 // 2.4.6: HUMANIZE: how far off the grid the drummer plays lane's hit at step k on pass `pass`, in

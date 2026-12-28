@@ -432,6 +432,7 @@ struct Project
     double songSeconds() const;
     std::vector<juce::String> songSegments() const;   // riff ids, repeats expanded
     std::vector<bool> songPlainSegments() const;      // 2.4.6: lined up with songSegments(): no fill or crash after this one (SongBlock::plain)
+    std::vector<bool> songBlockEnds() const;          // 2.4.6: lined up with songSegments(): the last pass of its song block
     // A new riff, with no layers yet (like RiffWorks: recording makes the first). With 'like', it
     // has that riff's drum and bass lane levels and tone.
     Riff makeRiff (const juce::String& name, const Riff* like = nullptr) const;

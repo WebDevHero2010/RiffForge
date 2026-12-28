@@ -1619,7 +1619,7 @@ DrumPanel::DrumPanel (AppState& s) : st (s)
     unit.setTooltip (TRANS ("How SWING moves the notes: 16th swing, or an 8th-note shuffle. Turn SWING up to hear it."));
     crash.onClick = [this] { st.riff().drums.crashOnStart = crash.getToggleState(); st.changed (0); };
     fill.onClick = [this] { st.riff().drums.fill = fill.getToggleState(); st.changed (0); };
-    songFill.setTooltip (TRANS ("In the song: a fill on the last bar before a different riff (not on every repeat), and a crash on the new riff's first beat. Right-click a riff in the song to leave one change plain"));
+    songFill.setTooltip (TRANS ("In the song: a fill on the last bar before a different riff or the next block (not on every repeat inside a block), and a crash on the first beat after it. Right-click a riff in the song to leave one change plain"));
     songFill.onClick = [this] { st.riff().drums.songFills = songFill.getToggleState(); st.changed (0); };
     reset.setTooltip (TRANS ("Undo your edits: back to the pattern as it came"));
     reset.onClick = [this]

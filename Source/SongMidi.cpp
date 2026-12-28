@@ -18,7 +18,9 @@ juce::MidiFile drums (const Project& p, const std::vector<juce::String>& segs, M
     int lastBeats = -1, lastUnit = -1, crashes = 0;
     juce::String prevRiff;
     int pass = 0;   // as the engine counts them (Transport::segIndex), so VARIATION plays the same
-    const auto plain = segs == p.songSegments() ? p.songPlainSegments() : std::vector<bool>();   // 2.4.6
+    const bool own = segs == p.songSegments();
+    const auto plain = own ? p.songPlainSegments() : std::vector<bool>();   // 2.4.6
+    const auto ends = own ? p.songBlockEnds() : std::vector<bool>();
     const bool inSong = segs.size() > 1;
     for (auto& id : segs)
     {
@@ -43,7 +45,8 @@ juce::MidiFile drums (const Project& p, const std::vector<juce::String>& segs, M
                 const double onGrid = tick + k * stepTicks + drumSwing (d, i, stepTicks);
                 for (int lane = 0; lane < Lane::count; ++lane)
                 {
-                    const auto hit = riffStep (d, r->bars, lane, k, pass, id != prevRiff && crashAllowedAt (plain, pass), inSong && songFillAt (segs, plain, pass));   // (as the engine plays it)
+                    const auto hit = riffStep (d, r->bars, lane, k, pass, (id != prevRiff || (inSong && d.songFills && newBlockAt (ends, pass))) && crashAllowedAt (plain, pass),
+                                              inSong && songFillAt (segs, plain, pass, ends));   // (as the engine plays it)
                     if (! hit.value) continue;
                     // HUMANIZE (2.4.6): off the grid as it plays (seconds to ticks at the riff's tempo, in quarters)
                     const double at = juce::jmax (0.0, onGrid + humanTiming (d, lane, k, pass) * r->bpm / 60.0 * ticksPerQuarter

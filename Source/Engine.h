@@ -95,6 +95,7 @@ struct Snapshot
     std::vector<RiffSnap> riffs;
     std::vector<int> song;   // riff indices, repeats expanded
     std::vector<bool> songPlain;   // 2.4.6: lined up with song: no fill or crash after this one
+    std::vector<bool> songEnds;    // 2.4.6: lined up with song: the last pass of its song block
     FxStrip songFx;          // 2.4.4: on everything (not on stems)
     bool songFxDrums = true, songFxBass = true;
     int fxLayers = 0;        // how many layer FX processors it needs (SongRenderer::ensureLayerFx)
@@ -702,6 +703,7 @@ private:
     int maxBlock = 512;
     std::atomic<int> deviceLatency { 0 };
     std::atomic<bool> deviceRunning { false };
+    std::atomic<bool> deviceUsable { true };   // 2.4.6: false while the device reports a nonsense sample rate (unplugged)
     // beta 4: the device's real speed (see onClockMismatch): when its first callback came, and samples since
     std::atomic<double> clockFirstMs { 0.0 };
     std::atomic<juce::int64> clockSamples { 0 };

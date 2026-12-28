@@ -178,9 +178,16 @@ std::shared_ptr<Snapshot> buildSnapshot (const Project& p, double sr, const std:
         }
         s->riffs.push_back (std::move (rs));
     }
-    const auto plainSegs = segs == p.songSegments() ? p.songPlainSegments() : std::vector<bool>();   // 2.4.6 (a list of its own: none)
+    const bool own = segs == p.songSegments();
+    const auto plainSegs = own ? p.songPlainSegments() : std::vector<bool>();   // 2.4.6 (a list of its own: none)
+    const auto endSegs = own ? p.songBlockEnds() : std::vector<bool>();
     for (size_t k = 0; k < segs.size(); ++k)
-        if (int idx = s->indexOf (segs[k]); idx >= 0) { s->song.push_back (idx); s->songPlain.push_back (k < plainSegs.size() && plainSegs[k]); }
+        if (int idx = s->indexOf (segs[k]); idx >= 0)
+        {
+            s->song.push_back (idx);
+            s->songPlain.push_back (k < plainSegs.size() && plainSegs[k]);
+            s->songEnds.push_back (k < endSegs.size() && endSegs[k]);
+        }
     if (bass != nullptr && bass->isLoaded()) s->bass = bass;
     return s;
 }
@@ -655,8 +662,9 @@ void SongRenderer::renderSegmentChunk (const Snapshot& s, Transport& t, const Ri
             {
                 // at this riff's intensity, with its fill, crash and VARIATION (the pass: segIndex)
                 const bool inSong = t.mode == PlayMode::song;   // 2.4.6: FILL INTO NEXT RIFF, and no crash after a block set not to
-                const auto hit = riffStep (d, r.bars, lane, (int) k, t.segIndex, t.prevRiff != t.curRiff && (! inSong || crashAllowedAt (s.songPlain, t.segIndex)),
-                                           inSong && songFillAt (s.song, s.songPlain, t.segIndex));
+                const bool newRiff = t.prevRiff != t.curRiff || (inSong && d.songFills && newBlockAt (s.songEnds, t.segIndex));
+                const auto hit = riffStep (d, r.bars, lane, (int) k, t.segIndex, newRiff && (! inSong || crashAllowedAt (s.songPlain, t.segIndex)),
+                                           inSong && songFillAt (s.song, s.songPlain, t.segIndex, s.songEnds));
                 if (! hit.value) continue;
                 const juce::int64 he = std::max<juce::int64> (0, e + std::llround (humanTiming (d, lane, (int) k, t.segIndex) * s.sr   // HUMANIZE
                                                                        + (feel ? d.feelAt (lane, (int) k) * stepDur : 0.0)));   // and FEEL
@@ -1669,6 +1677,23 @@ void AudioEngine::timerCallback()
 void AudioEngine::audioDeviceAboutToStart (juce::AudioIODevice* dev)
 {
     const double sr = dev->getCurrentSampleRate();
+    // 2.4.6: a device that was unplugged can still be "restarted" by its driver (ASIO's reset request) and then report
+    // a nonsense rate. Getting the drum room ready at that rate never finished, so the window froze (Marcus's iRig, the
+    // hang log's stack). Leave everything as it was, play nothing, and say the device is gone.
+    if (! std::isfinite (sr) || sr < 8000.0 || sr > 768000.0)
+    {
+        deviceUsable.store (false);
+        deviceRunning.store (false);
+        Diagnostics::log ("Audio device \"" + dev->getName() + "\" restarted at " + juce::String (sr) + " Hz, which can't be right: it was probably unplugged. Nothing plays until it's back");
+        std::weak_ptr<bool> alive = aliveToken;
+        juce::MessageManager::callAsync ([this, alive, name = dev->getName()]
+        {
+            if (! alive.expired() && onDeviceError)
+                onDeviceError (TRANS ("The audio device (DEVICE) stopped answering. Was it unplugged? Plug it back in, or pick another one in SETTINGS").replace ("DEVICE", name));
+        });
+        return;
+    }
+    deviceUsable.store (true);
     maxBlock = juce::jlimit (32, 8192, dev->getCurrentBufferSizeSamples());
     graph->setPlayConfigDetails (2, 2, sr, maxBlock);
     graph->prepareToPlay (sr, maxBlock);
@@ -1932,6 +1957,11 @@ void AudioEngine::audioDeviceIOCallbackWithContext (const float* const* in, int 
                                                     const juce::AudioIODeviceCallbackContext&)
 {
     raiseAudioThread();   // (Windows, once per thread: Pro Audio priority, no power throttling; see PowerThrottling.h)
+    if (! deviceUsable.load (std::memory_order_relaxed))
+    {   // 2.4.6: started at a nonsense rate (audioDeviceAboutToStart): silence
+        for (int ch = 0; ch < numOut; ++ch) if (out[ch] != nullptr) juce::FloatVectorOperations::clear (out[ch], n);
+        return;
+    }
     // the device's real speed: count samples from its first callback on (checked in timerCallback)
     if (clockFirstMs.load (std::memory_order_relaxed) == 0.0) clockFirstMs.store (juce::Time::getMillisecondCounterHiRes(), std::memory_order_relaxed);
     else clockSamples.fetch_add (n, std::memory_order_relaxed);
