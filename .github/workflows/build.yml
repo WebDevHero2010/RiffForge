@@ -36,7 +36,11 @@ jobs:
           # build in an ubuntu:22.04 container or raise the system requirement in the README and guide.)
           - os: ubuntu-22.04
             name: Linux
-    runs-on: ${{ matrix.os }}
+    # macOS: Marcus's own Mac (a self-hosted runner, labels self-hosted/macOS/ARM64) when the repository
+    # variable MAC_RUNNER is "self-hosted"; otherwise, or to fall back while it's off, GitHub's Mac machines.
+    # (This workflow runs only by hand or for a published release, never for pull requests, so code from a
+    # fork never runs on that Mac.)
+    runs-on: ${{ (matrix.name == 'macOS' && vars.MAC_RUNNER == 'self-hosted') && fromJSON('["self-hosted","macOS","ARM64"]') || matrix.os }}
     env:
       RELEASE_TAG: ${{ inputs.release_tag || (github.event_name == 'release' && github.event.release.tag_name) || (startsWith(github.ref, 'refs/tags/') && github.ref_name) || '' }}
     steps:
