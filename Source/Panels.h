@@ -33,6 +33,10 @@ private:
     AppState& st;
     // RE-AMP: play a layer's dry guitar through this tone (HEAR IT), then make it the take (PRINT TONE)
     juce::ComboBox reampLayer;
+    // the layer's icon beside the list (the list shows each one's too)
+    struct LayerIconView : juce::Component { juce::String icon; juce::Colour ink; void paint (juce::Graphics&) override; };
+    LayerIconView reampIcon;
+    void showReampIcon();
     juce::TextButton hearIt { "HEAR IT" }, printBtn { "PRINT TONE" };
     juce::ToggleButton withPlugins { "+ PLUGINS" };
     juce::Label reampInfo;
@@ -84,6 +88,8 @@ private:
     void openEditor (int slot);
 public:
     void showScanner();
+    // The menu of effects (+ Add plugin), at anchor; picked gets the one chosen
+    void chooseEffect (juce::Component& anchor, std::function<void (const juce::PluginDescription&)> picked);
     void openProcessorEditor (juce::AudioProcessor*);
     void closeEditorFor (juce::AudioProcessor* p) { editors.erase (p); }
 private:
@@ -183,9 +189,18 @@ private:
     void timerCallback() override;
     AppState& st;
     juce::ToggleButton muteOut { "Mute output while tuning" };
-    std::vector<float> hist = std::vector<float> (4096, 0.0f), tmp = std::vector<float> (16384);
+    // 2.4.5: tunings, A4 calibration and a strobe (saved in the app's settings)
+    juce::ComboBox tuning;
+    juce::Slider a4;                  // 430..450 Hz
+    juce::Label a4Label;
+    juce::TextButton strobeBtn { "STROBE" };
+    const Tuner::Tuning& currentTuning() const;
+    std::vector<float> hist = std::vector<float> (16384, 0.0f), tmp = std::vector<float> (16384);
     juce::String note = "-", detail = "play a string";
     int octave = 0; float cents = 0; bool has = false;
+    int stringIdx = -1;               // which string of the tuning is playing (-1: none, or Chromatic)
+    double strobePhase = 0;           // the strobe bands' position (moves at a speed set by how far off it is)
+    double lastTick = 0;
 };
 
 // ---------------------------------------------------------------- audio setup
@@ -229,7 +244,7 @@ private:
     std::vector<Card> cards;
     LedMeter liveLevel { 1, 24 };
     juce::Label liveLabel;
-    void timerCallback() override { liveLevel.push (st.meterIn); }
+    void timerCallback() override { liveLevel.push (st.meterIn); if (calWaiting && st.engine.calibrationFinished()) finishCalibration(); }
     void visibilityChanged() override { if (isVisible()) startTimerHz (25); else stopTimer(); }
     std::unique_ptr<juce::Component> cardsPainter;
     // beta 4: switching the audio device type stalls the app for a moment (the old driver closes, the new one
@@ -242,21 +257,29 @@ private:
     juce::ToggleButton monitor { "Monitor input through the amp" };
     juce::Slider offset;
     juce::Label offsetLabel;
+    // 2.4.5: latency calibration (clicks out, back in), remembered for each device
+    juce::TextButton calibrate { "CALIBRATE..." }, forgetCal { "RESET TO DEFAULT" };
+    bool calWaiting = false;
+    void startCalibration();
+    void finishCalibration();
+    void loadDeviceOffset();   // the open device's calibrated offset, if it has one, into the engine
     juce::Label updHead, updVersion;
     juce::ToggleButton autoUpdate { "Check for updates when RiffForge starts" };
     juce::TextButton checkNow { "CHECK NOW" };
     juce::Label communityHead, communityText;
-    juce::TextButton discord { "DISCORD" };
+    juce::TextButton discord { "DISCORD" }, feedbackBtn { "FEEDBACK..." };
     // foot switch (MIDI pedals)
     juce::Label footHead, footStatus;
     juce::TextButton footSetup { "FOOT SWITCH" };
     void updateFootStatus();
     // folders: where save and export dialogs start (see Folders.h)
-    juce::Label folderHead, projName, projPath, expName, expPath, recName, recPath, recNote;
-    juce::TextButton projChoose { "CHOOSE" }, projDefault { "RESET" }, expChoose { "CHOOSE" }, expDefault { "RESET" }, recChoose { "CHOOSE" }, recDefault { "RESET" };
+    juce::Label folderHead, projName, projPath, expName, expPath, recName, recPath, recNote, takName, takPath;
+    juce::TextButton projChoose { "CHOOSE" }, projDefault { "RESET" }, expChoose { "CHOOSE" }, expDefault { "RESET" }, recChoose { "CHOOSE" }, recDefault { "RESET" },
+                     takChoose { "CHOOSE" }, takDefault { "OFF" };
     std::unique_ptr<juce::FileChooser> folderChooser;
     void updateFolders();
     void chooseFolder (const char* key);
 public:
     std::function<void()> onCheckForUpdates;
+    std::function<void()> onSendFeedback;
 };

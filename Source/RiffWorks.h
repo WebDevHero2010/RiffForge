@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #pragma once
+#include "FxStrip.h"
 #include <JuceHeader.h>
 #include "Project.h"
 
@@ -52,12 +53,15 @@ namespace RiffWorks
         {
             juce::String riffId, name;
             double bpm = 120, rwBpm = 120;       // here, and as RiffWorks showed it (they differ for 7/8 and the like)
-            int beats = 4, bars = 4, layers = 0;
+            int beats = 4, unit = 4, bars = 4, layers = 0;   // (unit: the bottom number here, 2.4.5)
             juce::String rwMeter = "4/4";        // the time signature in RiffWorks
             double seconds = 0;
             Drums drums = Drums::off;
             juce::String drummer;                // InstantDrummer's drummer and part, if it had one
             juce::String pattern;                // the RiffForge pattern it plays (Drums::pattern)
+            juce::String riffFx;                 // 2.4.5: its RIFF FX from RiffWorks' riff effects ("Compressor, Reverb")
+            int layersWithFx = 0;                // 2.4.5: its layers with FX from RiffWorks
+            juce::StringArray fxDetails;         // 2.4.5: "RIFF FX: Compressor (-9 dB, 4:1)", "Bass: EQ (...)": for the summary's Effects section
         };
         std::vector<RiffInfo> riffInfo;
         // What was looked for to get InstantDrummer's real drums (the summary's Drums section)
@@ -70,8 +74,13 @@ namespace RiffWorks
         int takesTotal = 0, takesMissing = 0;   // takes in the song, and ones missing or unreadable
         int tempoRounded = 0;              // riffs whose tempo had to change (outside 40-300 BPM)
         bool tooManyLayers = false;
-        // How well it came across, out of 100: the takes (40), the drums (40) and the timing (20).
-        struct Grade { int percent = 100, takes = 100, drums = 100, timing = 100; juce::String letter; };
+        // 2.4.5: RiffWorks' effects that were on (riff and layer), and how well they came across: 1 each
+        // when exact, less when read by the manual's names or set differently (see effectsFrom)
+        int fxEffects = 0;
+        double fxPoints = 0;
+        // How well it came across, out of 100: the takes (35), the drums (35), the timing (15) and, 2.4.5, the
+        // effects (15; a song without any loses nothing). (Before 2.4.5: takes 40, drums 40, timing 20.)
+        struct Grade { int percent = 100, takes = 100, drums = 100, timing = 100, fx = 100; juce::String letter; };
         Grade grade() const;
         std::vector<std::pair<juce::String, double>> songMap;   // the arrangement: riff id and seconds, block by block
         // Everything the import read and decided, for a bug report (settings and file names only,
@@ -103,6 +112,16 @@ namespace RiffWorks
     void setLogFolderForTesting (const juce::File&);
 
     // ---- the pieces (for tests)
+    // 2.4.5: RiffWorks' effects on a riff or a layer as a RiffForge FX strip. fx: the riff's "rifffx." or a
+    // layer's "layerN." keys, without that ("Compressor.threshold" -> "10.0"). What doesn't come across
+    // exactly goes in notes (for the import log).
+    FxStrip effectsFrom (const std::map<juce::String, juce::String>& fx, juce::StringArray& notes);
+    // 2.4.5: the effects that are on, with their main settings, in words: "Compressor (-15 dB, 4:1), Reverb (shiny, 95% size, 9% mix)"
+    juce::String describeFx (const FxStrip&);
+    // 2.4.5: the import report card, kept with the song as project.importedFrom.report (CloudForge shows it):
+    // grade, counts, drums, a row per riff and the notes. No file names or paths (notes that look like one are left out).
+    juce::var reportVar (const Import&);
+    void attachReport (Import&);   // (done at the end of every import)
     // "key":value lines (values unquoted).
     std::map<juce::String, juce::String> readKeys (const juce::String& text);
     // The RiffForge pattern closest to an InstantDrummer drummer and part ("rf:metal"), in a

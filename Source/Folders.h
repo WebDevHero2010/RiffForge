@@ -11,6 +11,8 @@
 //             Default: Documents/RiffForge.
 //   Exports:  audio exports, stems and MIDI exports (drum patterns, bass). Default: the projects folder.
 //   Crash recovery: where the copy of unsaved work goes (Recovery.h). Default: <app data>/RiffForge/Recovery.
+//   Recordings (2.4.5): where every take is also written as a WAV while it's recorded (a scratch disk, e.g. an
+//             external drive). Default: none (takes are kept in the song only, as before).
 // A chosen folder that can't be found (a drive that's unplugged, say) falls back to the default
 // without forgetting the choice, so it's used again once the folder is back.
 namespace Folders
@@ -18,6 +20,7 @@ namespace Folders
     inline const char* projectsKey = "projectsFolder";
     inline const char* exportsKey = "exportsFolder";
     inline const char* recoveryKey = "recoveryFolder";
+    inline const char* recordingsKey = "recordingsFolder";
 
     inline juce::File defaultRecovery()
     {

@@ -116,7 +116,7 @@ void AiDrummerBox::write()
     const int beats = r.beatsPerBar, bars = r.bars;
     const int useBars = juce::jmin (bars, 4);
     const int steps = beats * 4 * useBars;
-    const double stepSeconds = 60.0 / juce::jmax (1.0, r.bpm) / 4.0;
+    const double stepSeconds = 60.0 / juce::jmax (1.0, r.beatBpm()) / 4.0;
     std::vector<std::pair<std::shared_ptr<const juce::AudioBuffer<float>>, double>> audio;
     for (int i = 0; i < (int) r.takes.size(); ++i)
     {

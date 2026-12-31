@@ -55,7 +55,7 @@ static inline int16_t toS16 (float v)
 }
 
 // ---------------------------------------------------------------- JUCE-native formats
-static bool writeJuce (const juce::AudioBuffer<float>& b, double sr, const juce::File& f, Format fmt, juce::String& err)
+static bool writeJuce (const juce::AudioBuffer<float>& b, double sr, const juce::File& f, Format fmt, juce::String& err, int oggKbps = 0)
 {
     std::unique_ptr<juce::AudioFormat> format;
     if (fmt == Format::flac) format = std::make_unique<juce::FlacAudioFormat>();
@@ -67,7 +67,15 @@ static bool writeJuce (const juce::AudioBuffer<float>& b, double sr, const juce:
     auto opts = juce::AudioFormatWriterOptions().withSampleRate (sr).withNumChannels (2)
                                                 .withBitsPerSample (fmt == Format::wav16 || fmt == Format::ogg ? 16 : fmt == Format::wav32 ? 32 : 24);
     if (fmt == Format::wav32) opts = opts.withSampleFormat (juce::AudioFormatWriterOptions::SampleFormat::floatingPoint);
-    if (fmt == Format::ogg) opts = opts.withQualityOptionIndex (juce::jmax (0, format->getQualityOptions().size() - 3));
+    if (fmt == Format::ogg)
+    {
+        const auto q = format->getQualityOptions();
+        int index = juce::jmax (0, q.size() - 3);
+        if (oggKbps > 0)   // the option nearest that bit rate ("160 kbps")
+            for (int i = 0; i < q.size(); ++i)
+                if (std::abs (q[i].getIntValue() - oggKbps) < std::abs (q[index].getIntValue() - oggKbps)) index = i;
+        opts = opts.withQualityOptionIndex (index);
+    }
     auto w = format->createWriterFor (os, opts);
     if (! w) { err = "Couldn't create the " + format->getFormatName() + " writer"; return false; }
     return w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
@@ -164,6 +172,50 @@ bool write (const juce::AudioBuffer<float>& b, double sr, const juce::File& f, F
         default: return writeJuce (b, sr, f, fmt, err);
     }
 }
+
+bool writeOgg (const juce::AudioBuffer<float>& b, double sr, const juce::File& f, int kbps, juce::String& err)
+{
+    return writeJuce (b, sr, f, Format::ogg, err, kbps);
+}
+
+const juce::StringArray& endingNames()
+{
+    static const juce::StringArray n { "Exact length (ends on the last bar)", "Let it ring out (up to 2 s)" };
+    return n;
+}
+
+int endingLength (const juce::AudioBuffer<float>& b, double sr, juce::int64 musicEnds, Ending e)
+{
+    if (e == Ending::exactLength) return (int) juce::jlimit<juce::int64> (1, b.getNumSamples(), musicEnds);
+    return soundEnds (b, sr, musicEnds);
+}
+
+int soundEnds (const juce::AudioBuffer<float>& b, double sr, juce::int64 musicEnds, double room)
+{
+    const int n = b.getNumSamples();
+    const float silent = juce::Decibels::decibelsToGain (tailSilenceDb);
+    int last = (int) juce::jlimit<juce::int64> (0, n, musicEnds);
+    for (int ch = 0; ch < b.getNumChannels(); ++ch)
+        for (int i = n; --i >= last;)
+            if (std::abs (b.getSample (ch, i)) > silent) { last = i + 1; break; }
+    return juce::jmin (n, last + (int) (room * sr));
+}
+
+void cutTo (juce::AudioBuffer<float>& b, int length, double sr, bool fade)
+{
+    length = juce::jlimit (1, juce::jmax (1, b.getNumSamples()), length);
+    if (length < b.getNumSamples()) b.setSize (b.getNumChannels(), length, true);
+    if (fade)
+    {
+        const int f = juce::jmin (length, (int) (tailFadeSeconds * sr));
+        for (int ch = 0; ch < b.getNumChannels() && f > 1; ++ch)
+        {
+            b.applyGainRamp (ch, length - f, f - 1, 1.0f, 0.0f);
+            b.setSample (ch, length - 1, 0.0f);   // (the very last sample is silent)
+        }
+    }
+}
+
 }
 
 #if ! (JUCE_MAC || JUCE_WINDOWS)

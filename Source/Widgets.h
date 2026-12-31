@@ -5,6 +5,7 @@
 #pragma once
 #include <optional>
 #include <JuceHeader.h>
+#include "Brand.h"
 
 // =====================================================================================
 // Hardware-style skin: brushed metal, wood/leather trim, chrome knobs, cream keycaps,
@@ -16,7 +17,7 @@ namespace Theme
     // flat palette (see apply()). modern() means "draw flat" and is true for all of them.
     enum class Style { og = 1, modernDark = 2, dracula = 3, neonTide = 4, neonArcade = 5, night = 6, light = 7, cherryBlossom = 8, snow = 9, fire = 10,
                        gardenOfWords = 11, godOfThunder = 12, fiveCm = 13, september = 14, stayAtYourHouse = 15, edgerunner = 16,
-                       starryNight = 17, bloom = 18 };
+                       starryNight = 17, bloom = 18, northernLights = 19, synthwave = 20 };
     inline Style style = Style::og;
     inline int version = 0;                    // bumps on every theme change (invalidates caches)
     inline bool modern() { return style != Style::og; }
@@ -26,7 +27,8 @@ namespace Theme
     // Snow and Fire animate the window background.
     inline bool animated() { return style == Style::snow || style == Style::fire || style == Style::gardenOfWords
                                     || style == Style::godOfThunder || style == Style::fiveCm || style == Style::september
-                                    || style == Style::stayAtYourHouse || style == Style::edgerunner || style == Style::starryNight; }
+                                    || style == Style::stayAtYourHouse || style == Style::edgerunner || style == Style::starryNight
+                                    || style == Style::northernLights || style == Style::synthwave; }
 
     // Panel style for the flat themes: solid, see-through glass, or frosted (blurred) glass.
     enum class PanelStyle { solid = 0, glass = 1, frosted = 2 };
@@ -73,8 +75,8 @@ namespace Theme
         return std::nullopt;
     }
 
-    // 2.4.4: FX4ALL (the song's FX) has a colour of its own: its button, and every FX button while it's on.
-    // Beta 3: a hotter orange, and LAYER FX (a riff's FX on all its layers) gets its own cyan, so the two never look alike
+    // 2.4.4: MASTER FX (the song's FX) has a colour of its own: its button, and every FX button while it's on.
+    // Beta 3: a hotter orange, and RIFF FX (a riff's FX on all its layers) gets its own cyan, so the two never look alike
     inline const juce::Colour fx4all { 0xffff5a00 };
     inline const juce::Colour layerFx { 0xff1fd2ff };
     inline bool fx4allOn = false;
@@ -103,6 +105,20 @@ namespace Theme
     enum class RiffLabel { name = 0, bars = 1, time = 2 };
     inline RiffLabel riffLabel = RiffLabel::name;
     inline bool riffArrows = false;                             // page arrows instead of the SCROLL dial
+    // The LEVELS meter (LOOK window): how its LEDs are laid out, and how fast the level and the held peak fall.
+    // Classic is the meter as it always was (18 LEDs, falls at 63 dB/s, no peak mark), so the speeds don't touch it.
+    // Bloom in the Window keeps its own fine bars.
+    enum class MeterStyle { classic = 0, fine = 1, desk = 2, thin = 3, peakRms = 4, smooth = 5 };
+    inline MeterStyle meterStyle = MeterStyle::classic;
+    inline float meterFall = 20.0f;       // dB per second the level falls
+    inline float meterHold = 1.5f;        // seconds the peak mark stays up (0 = no peak mark)
+    inline float meterPeakFall = 15.0f;   // dB per second the peak mark falls after that
+    // 2.4.5: FX FRAME (LOOK window): a light around the layers while RIFF FX and/or MASTER FX are on (FxFrame.h)
+    enum class FrameStyle { off = 0, halo = 1, rails = 2, electric = 3, patrol = 4 };
+    inline FrameStyle frameStyle = FrameStyle::halo;
+    inline bool frameRiff = true, frameMaster = true;   // which of the two it shows
+    inline bool framePulse = true;                      // pulse to the tempo while playing
+    inline int frameStrength = 5;                       // 1 .. 10
     // For the diagnostic log: the theme, panels and glow, e.g. "Modern Dark, frosted panels (55% see-through), glow 5"
     inline juce::String nameOf (Style s);
     inline juce::String describe()
@@ -133,6 +149,8 @@ namespace Theme
             case Style::stayAtYourHouse: return "I really want to stay at your house";
             case Style::edgerunner:    return "The Edgerunner";
             case Style::starryNight:   return "Starry Night";
+            case Style::northernLights: return "Northern Lights";
+            case Style::synthwave:     return "Synthwave Sunset";
             case Style::og:
             default:                return "THE OG THEME";
         }
@@ -141,7 +159,8 @@ namespace Theme
     {
         static const std::vector<Style> v { Style::og, Style::modernDark, Style::dracula, Style::neonTide, Style::neonArcade, Style::night, Style::cherryBlossom, Style::snow, Style::fire,
                                                      Style::gardenOfWords, Style::godOfThunder, Style::fiveCm, Style::september,
-                                                     Style::stayAtYourHouse, Style::edgerunner, Style::starryNight, Style::light, Style::bloom };
+                                                     Style::stayAtYourHouse, Style::edgerunner, Style::starryNight, Style::northernLights, Style::synthwave,
+                                                     Style::light, Style::bloom };
         return v;
     }
 
@@ -284,6 +303,14 @@ namespace Theme
                 return { 0xff04070f, 0xff0b132b, 0xff141d38, 0xff1c2541, 0xff3a506b, 0xffeef4f8, 0xff8ea3b8, 0xff5bc0be, 0xffcfe8ef,
                          0xffff5d73, 0xff3ddc97, 0xff5bc0be, false,
                          { 0xff5bc0be, 0xffcfe8ef, 0xffffd166, 0xffef476f, 0xff9b8cff, 0xffff9f1c, 0xff3ddc97, 0xff7fa7d9 } };
+            case Style::northernLights:  // auroras over a frozen lake: night navy, aurora green and violet
+                return { 0xff040a14, 0xff0a1622, 0xff0f1e2c, 0xff162a3a, 0xff28465a, 0xffe9f7f3, 0xff8fb2ae, 0xff4ef0a5, 0xffb69cff,
+                         0xffff5d73, 0xff7ee0b8, 0xff6fd6ff, false,
+                         { 0xff4ef0a5, 0xffb69cff, 0xff6fd6ff, 0xffffd479, 0xffff8fb1, 0xff9fe870, 0xffff9f5a, 0xffe9f7f3 } };
+            case Style::synthwave:       // retro sunset: deep purple, neon magenta and cyan, sunset orange
+                return { 0xff0d0420, 0xff160930, 0xff1e0d3d, 0xff2c1552, 0xff4a2478, 0xfffbeeff, 0xffb7a3cc, 0xffff3bd4, 0xff2ee6ff,
+                         0xffff4f5e, 0xff5effb0, 0xffffb347, false,
+                         { 0xffff3bd4, 0xff2ee6ff, 0xffffb347, 0xffffe66b, 0xffb98cff, 0xffff6b8b, 0xff5effb0, 0xfffbeeff } };
             case Style::light:
                 return { 0xfff3f4f7, 0xffffffff, 0xffeef0f4, 0xffe1e4ea, 0xffc9ced8, 0xff1f2430, 0xff6b7280, 0xff2563eb, 0xffd97706,
                          0xffdc2626, 0xff16a34a, 0xff2563eb, true,
@@ -444,6 +471,8 @@ namespace Skin
             m["save"]    = line ("M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2zM17 21v-8H7v8M7 3v5h8");
             m["saveAs"]  = line ("M12 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v2M7 3v5h8M7 21v-8h5M19.5 13.5a1.6 1.6 0 0 1 2.3 2.3L16.5 21H14v-2.5z");
             m["mixDown"] = line ("M4 7v2M7.5 5v5M16.5 5v5M20 7v2M12 3v11M8.5 10.5L12 14l3.5-3.5M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2");
+            m["reference"] = line ("M3 18v-6a9 9 0 0 1 18 0v6M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z");   // headphones
+            m["versions"] = line ("M2.55 3.25v7.5l6-3.75zM4.2 5.9v2.2l1.8-1.1zM12.75 7h9M3 14.5h18.75M3 20.9h18.75");   // a list with a play mark (the small triangle inside fills it): song versions
             m["help"]    = line ("M8.5 8.5a3.6 3.6 0 0 1 7 1.2c0 2.4-3.5 3-3.5 5M12 19.2h.01");
             m["guide"]   = line ("M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2zM22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z");   // an open book
             // the Discord mark (Simple Icons, CC0)
@@ -474,6 +503,67 @@ namespace Skin
         g.setColour (c);
         if (icon.filled) g.fillPath (p);
         else g.strokePath (p, juce::PathStrokeType (juce::jmax (1.1f, s * 2.2f / 24.0f), juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
+
+    // ---- Messages. One look for all of them (a short note, a note with a key, loading, a question, an error):
+    // a dark card with a round badge that says what it is, as the update window has. Toast, BusyNote and the
+    // alert windows (RFLook::drawAlertBox) draw themselves with these.
+    enum class Message { done = 0, working, ask, error, info };
+    inline juce::Colour messageColour (Message m)
+    {
+        if (m == Message::error) return Theme::modern() ? Theme::rec : juce::Colour (0xffff8a70);
+        return Theme::modern() ? Theme::accent : Theme::lcd;
+    }
+    inline juce::Colour messageFill() { return Theme::modern() ? Theme::panel2.withAlpha (1.0f) : juce::Colour (0xff23252e); }
+    inline juce::Colour messageOutline (Message m) { return m == Message::error ? messageColour (m) : Theme::modern() ? Theme::line2 : juce::Colour (0xff565c7c); }
+    inline const juce::Path& messageIcon (Message m)
+    {
+        static const std::array<juce::Path, 5> icons {
+            juce::Drawable::parseSVGPath ("M5 12.5l4.5 4.5L19 7.5"),                                              // done: a tick
+            juce::Drawable::parseSVGPath ("M12 3a9 9 0 1 0 9 9"),                                                 // working: most of a circle
+            juce::Drawable::parseSVGPath ("M9 9a3.2 3.2 0 0 1 6.2 1.1c0 2.2 -3.2 2.7 -3.2 4.6M12 18.5h.01"),      // ask: ?
+            juce::Drawable::parseSVGPath ("M12 6.5v7M12 17.5h.01"),                                               // error: !
+            juce::Drawable::parseSVGPath ("M12 11v6.5M12 7h.01") };                                               // info: i
+        return icons[(size_t) m];
+    }
+    inline void messageBadge (juce::Graphics& g, juce::Rectangle<float> box, Message m)
+    {
+        const float d = juce::jmin (box.getWidth(), box.getHeight());
+        const auto circle = box.withSizeKeepingCentre (d, d);
+        g.setColour (messageColour (m));
+        g.drawEllipse (circle.reduced (1.0f), 2.0f);
+        drawKeyIcon (g, { messageIcon (m), false }, circle.reduced (d * 0.19f), messageColour (m));
+    }
+    // The busy note's badge: RiffForge's pick and its wave in outline, as in the mark at the top left of the window,
+    // with a spark running along the wave (phase 0 .. 1: how far along it is; the note repaints with the time).
+    inline void messagePick (juce::Graphics& g, juce::Rectangle<float> box, float phase)
+    {
+        const float d = juce::jmin (box.getWidth(), box.getHeight());
+        const auto place = juce::AffineTransform::translation (-512.0f, -497.0f).scaled (d / 585.0f).translated (box.getCentreX(), box.getCentreY());
+        auto pick = Brand::pick(), wave = Brand::wave();
+        pick.applyTransform (place); wave.applyTransform (place);
+        const auto colour = messageColour (Message::working);
+        const juce::PathStrokeType line (juce::jmax (1.6f, d * 0.056f), juce::PathStrokeType::curved, juce::PathStrokeType::rounded);
+        g.setColour (colour); g.strokePath (pick, line);
+        g.setColour (colour.withAlpha (0.35f)); g.strokePath (wave, line);
+        // the spark: a third of the wave, running in at the left and out at the right
+        const float len = wave.getLength(), from = (juce::jlimit (0.0f, 1.0f, phase) * 1.35f - 0.35f) * len, to = from + 0.35f * len;
+        juce::Path spark;
+        bool started = false;
+        for (float at = juce::jmax (0.0f, from); at <= juce::jmin (len, to); at += 0.75f)
+        {
+            const auto point = wave.getPointAlongPath (at);
+            if (std::exchange (started, true)) spark.lineTo (point); else spark.startNewSubPath (point);
+        }
+        g.setColour (colour); g.strokePath (spark, line);
+    }
+    // The card itself: a shadow, the fill and a hairline (red for an error)
+    inline void messageCard (juce::Graphics& g, juce::Rectangle<float> r, Message m)
+    {
+        const float rad = Theme::soft() ? 6.0f : 10.0f;
+        g.setColour (juce::Colours::black.withAlpha (Theme::isLight ? 0.18f : 0.4f)); g.fillRoundedRectangle (r.translated (0, 3.0f), rad);
+        g.setColour (messageFill()); g.fillRoundedRectangle (r, rad);
+        g.setColour (messageOutline (m)); g.drawRoundedRectangle (r.reduced (0.5f), rad, 1.0f);
     }
 
     // Brushed texture between two colours. Cached by the caller (see Texture).
@@ -891,7 +981,7 @@ public:
         g.setColour (b.isEnabled() ? col : col.withAlpha (0.4f));
         g.setFont (tab ? Skin::ui (14.0f, on) : Skin::ui (juce::jmin (13.0f, (float) b.getHeight() * 0.62f), p["bold"]));
         auto area = b.getLocalBounds().reduced (4, 0);
-        if (tab) area.removeFromRight (16);
+        if (tab || p["lamp"]) area.removeFromRight (16);   // (a tab, or a key with a tab light: MASTER FX, RIFF FX)
         if (p.contains ("icon")) { iconAndText (g, b, area, Theme::label (b.getButtonText()), b.isEnabled() ? col : col.withAlpha (0.4f)); return; }
         g.drawFittedText (Theme::label (b.getButtonText(), tab), area, juce::Justification::centred, 1);
     }
@@ -913,7 +1003,7 @@ public:
             g.setColour (col);
             g.setFont (juce::FontOptions (tab ? 14.0f : (float) juce::jmin (13, b.getHeight() - 8), juce::Font::bold));
             if (p.contains ("icon")) { iconAndText (g, b, b.getLocalBounds().reduced (4, 0), b.getButtonText(), col); return; }
-            g.drawFittedText (b.getButtonText(), tab ? b.getLocalBounds().reduced (4, 0).withTrimmedRight (16) : b.getLocalBounds().reduced (4, 0), juce::Justification::centred, 1);
+            g.drawFittedText (b.getButtonText(), tab || p["lamp"] ? b.getLocalBounds().reduced (4, 0).withTrimmedRight (16) : b.getLocalBounds().reduced (4, 0), juce::Justification::centred, 1);
             return;
         }
         if (p.contains ("textColour") && ! b.getToggleState()) col = juce::Colour ((juce::uint32) (juce::int64) p["textColour"]);
@@ -930,7 +1020,8 @@ public:
     // A key with an icon (the file keys): the icon in the text's colour left of the words, the two centred together.
     // The keys' "fontSize" property sets the words' size (the layout makes it smaller when the row is short of room).
     // An "iconOnly" key (HELP / SUPPORT) shows just its icon, with "menuArrow" a small arrow after it; its name stays
-    // for the tooltip and screen readers.
+    // for the tooltip and screen readers. "menuArrow" on a key with words puts the arrow at its right-hand end, and
+    // "leftAligned" starts the icon at the left edge, so the icons of keys in a column line up (REF, VERSION).
     static juce::Font iconKeyFont (float size)
     {
         if (Theme::soft()) return Skin::ui (size);
@@ -947,6 +1038,13 @@ public:
         const auto words = juce::GlyphArrangement::getStringWidth (iconKeyFont (fontSize), Theme::label (b.getButtonText()));
         return (int) std::ceil (iconKeyIcon (fontSize) + iconKeyGap (fontSize) + words * narrow + fontSize * 0.9f);
     }
+    static void menuArrow (juce::Graphics& g, juce::Point<float> c, juce::Colour col)
+    {
+        juce::Path tri;
+        tri.addTriangle (c.x - 3.5f, c.y - 1.5f, c.x + 3.5f, c.y - 1.5f, c.x, c.y + 2.5f);
+        g.setColour (col);
+        g.fillPath (tri);
+    }
     static void iconAndText (juce::Graphics& g, juce::TextButton& b, juce::Rectangle<int> area, const juce::String& text, juce::Colour col)
     {
         auto& p = b.getProperties();
@@ -957,23 +1055,20 @@ public:
             auto r = b.getLocalBounds().toFloat();
             if (p["menuArrow"])
             {   // a key that opens a menu: the icon, then a small arrow pointing down
-                auto arrow = r.removeFromRight (r.getWidth() * 0.38f).withTrimmedRight (6.0f);
-                juce::Path tri;
-                const auto c = arrow.getCentre();
-                tri.addTriangle (c.x - 3.5f, c.y - 1.5f, c.x + 3.5f, c.y - 1.5f, c.x, c.y + 2.5f);
-                g.setColour (col);
-                g.fillPath (tri);
+                menuArrow (g, r.removeFromRight (r.getWidth() * 0.38f).withTrimmedRight (6.0f).getCentre(), col);
                 r.removeFromLeft (3.0f);
             }
+            if (p["led"] && ! Theme::modern()) r.removeFromRight (10.0f);   // (the lamp at its right-hand end)
             Skin::drawKeyIcon (g, icon, juce::Rectangle<float> (s, s).withCentre (r.getCentre()), col);
             return;
         }
         const float size = juce::jmin ((float) p.getWithDefault ("fontSize", 13.0f), (float) b.getHeight() - 8.0f);
         const auto f = iconKeyFont (size);
         const float s = juce::jmin (iconKeyIcon (size), (float) b.getHeight() - 6.0f), gap = iconKeyGap (size);
+        if (p["menuArrow"]) menuArrow (g, area.removeFromRight (14).toFloat().getCentre(), col);
         const auto a = area.toFloat();
         const float total = s + gap + juce::GlyphArrangement::getStringWidth (f, text);
-        const float x = juce::jmax (a.getX(), std::round (a.getCentreX() - total * 0.5f));
+        const float x = p["leftAligned"] ? a.getX() + 3.0f : juce::jmax (a.getX(), std::round (a.getCentreX() - total * 0.5f));
         Skin::drawKeyIcon (g, icon, { x, a.getCentreY() - s * 0.5f, s, s }, col);
         g.setColour (col);
         g.setFont (f);
@@ -1010,6 +1105,47 @@ public:
 
     juce::Font getTextButtonFont (juce::TextButton&, int h) override { return juce::FontOptions ((float) juce::jmin (13, h - 7), juce::Font::bold); }
 
+    // Questions and warnings (juce::AlertWindow) are the message card too: the badge says which it is
+    void drawAlertBox (juce::Graphics& g, juce::AlertWindow& alert, const juce::Rectangle<int>&, juce::TextLayout& textLayout) override
+    {
+        const auto type = alert.getAlertType();
+        const auto kind = type == juce::MessageBoxIconType::WarningIcon ? Skin::Message::error
+                        : type == juce::MessageBoxIconType::InfoIcon ? Skin::Message::info : Skin::Message::ask;
+        g.fillAll (Skin::messageFill());
+        g.setColour (Skin::messageOutline (Skin::Message::ask)); g.drawRect (alert.getLocalBounds().toFloat(), 1.0f);
+        int textX = 1;
+        if (type != juce::MessageBoxIconType::NoIcon)
+        {
+            Skin::messageBadge (g, juce::Rectangle<float> (22.0f, 22.0f, 40.0f, 40.0f), kind);
+            textX += 80;   // (what juce::AlertWindow leaves for its icon)
+        }
+        g.setColour (alert.findColour (juce::AlertWindow::textColourId));
+        textLayout.draw (g, juce::Rectangle<int> (textX, 30, alert.getWidth() - 2, alert.getHeight() - getAlertWindowButtonHeight() - 20).toFloat());
+    }
+    juce::Font getAlertWindowTitleFont() override { return juce::FontOptions (16.0f, juce::Font::bold); }
+    juce::Font getAlertWindowMessageFont() override { return juce::FontOptions (13.5f); }
+    int getAlertWindowButtonHeight() override { return 30; }
+    // The key that goes ahead (the first of two or three) stands out: red when it takes something away, else in the accent colour
+    juce::AlertWindow* createAlertWindow (const juce::String& title, const juce::String& message, const juce::String& button1, const juce::String& button2,
+                                          const juce::String& button3, juce::MessageBoxIconType iconType, int numButtons, juce::Component* associated) override
+    {
+        auto* aw = juce::LookAndFeel_V4::createAlertWindow (title, message, button1, button2, button3, iconType, numButtons, associated);
+        if (numButtons >= 2)
+            for (auto* child : aw->getChildren())
+                if (auto* first = dynamic_cast<juce::TextButton*> (child); first != nullptr && first->getButtonText() == button1)
+                {
+                    first->getProperties().set ("hot", true);
+                    if (takesAway (button1)) first->getProperties().set ("onColour", (juce::int64) juce::Colour (0xffe2492f).getARGB());
+                    break;
+                }
+        return aw;
+    }
+    static bool takesAway (const juce::String& key)
+    {
+        for (auto* word : { "delete", "discard", "remove", "replace", "clear", "reset", "overwrite", "don't save" }) if (key.startsWithIgnoreCase (word)) return true;
+        return false;
+    }
+
     void drawToggleButton (juce::Graphics& g, juce::ToggleButton& b, bool over, bool) override
     {
         auto box = juce::Rectangle<float> (2, (b.getHeight() - 14) / 2.0f, 14, 14);
@@ -1021,11 +1157,39 @@ public:
         g.drawFittedText (Theme::label (b.getButtonText()), b.getLocalBounds().withTrimmedLeft (22), juce::Justification::centredLeft, 1);
     }
 
-    // Knob styles via slider property "knob": chrome (default), red, black
+    // Knob styles via slider property "knob": chrome (default), red, black, satin
     void drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h, float pos, float a0, float a1, juce::Slider& s) override
     {
         const auto style = s.getProperties()["knob"].toString();
         auto area = juce::Rectangle<float> ((float) x, (float) y, (float) w, (float) h);
+        if (style == "satin")
+        {   // The layers' FX devices, on every theme: light, smooth aluminium with a ring of light for the value
+            const float size = juce::jmin (area.getWidth(), area.getHeight()) - 2.0f, ang = a0 + pos * (a1 - a0);
+            const auto ring = area.withSizeKeepingCentre (size, size);
+            const auto c = ring.getCentre();
+            const float rr = size * 0.5f - 2.0f;
+            const juce::PathStrokeType stroke (3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded);
+            juce::Path track, val;
+            track.addCentredArc (c.x, c.y, rr, rr, 0, a0, a1, true);
+            g.setColour (juce::Colours::black.withAlpha (0.38f)); g.strokePath (track, stroke);
+            if (pos > 0.001f)
+            {
+                val.addCentredArc (c.x, c.y, rr, rr, 0, a0, ang, true);
+                g.setColour (juce::Colours::white.withAlpha (s.isEnabled() ? 0.95f : 0.4f)); g.strokePath (val, stroke);
+            }
+            const float kr = rr * 0.72f;
+            const auto cap = juce::Rectangle<float> (kr * 2, kr * 2).withCentre (c);
+            g.setColour (juce::Colours::black.withAlpha (0.45f)); g.fillEllipse (cap.translated (0, kr * 0.22f).expanded (1.0f));   // its shadow
+            g.setGradientFill (juce::ColourGradient (juce::Colours::white, c.x, cap.getY(), juce::Colour (0xff868b96), c.x, cap.getBottom(), false));
+            g.fillEllipse (cap);
+            g.setGradientFill (juce::ColourGradient (juce::Colour (0xfff7f8fa), cap.getX(), cap.getY(), juce::Colour (0xffb4b9c2), cap.getRight(), cap.getBottom(), false));
+            g.fillEllipse (cap.reduced (2.0f));
+            juce::Path pointer;
+            pointer.addRoundedRectangle (-1.3f, -kr + 4.0f, 2.6f, kr * 0.5f, 1.3f);
+            g.setColour (juce::Colour (0xff1a1c21));
+            g.fillPath (pointer, juce::AffineTransform::rotation (ang).translated (c.x, c.y));
+            return;
+        }
         if (Theme::soft())
         {
             const float size = juce::jmin (area.getWidth(), area.getHeight()) - 6.0f, ang = a0 + pos * (a1 - a0);
@@ -1206,7 +1370,10 @@ public:
     {
         label.setBounds (6, 1, box.getWidth() - 22, box.getHeight() - 2);
         label.setFont (getComboBoxFont (box));
-        label.setColour (juce::Label::textColourId, box.getProperties()["lcd"] ? Theme::lcdText : Theme::text);
+        // (a box given its own text colour keeps it: the OG FX drawer's yellow menus have dark text)
+        label.setColour (juce::Label::textColourId, box.getProperties()["lcd"] ? Theme::lcdText
+                                                    : box.isColourSpecified (juce::ComboBox::textColourId) ? box.findColour (juce::ComboBox::textColourId)
+                                                    : Theme::text);
     }
     void drawComboBoxTextWhenNothingSelected (juce::Graphics& g, juce::ComboBox& box, juce::Label& label) override
     {
@@ -1258,10 +1425,21 @@ public:
     }
 };
 
+// 2.4.5: a slider that a right-click doesn't move (the right-click is for its menu: MIDI learn)
+class MenuSafeSlider : public juce::Slider
+{
+public:
+    void mouseDown (const juce::MouseEvent& e) override { rightClick = e.mods.isPopupMenu(); if (! rightClick) juce::Slider::mouseDown (e); }
+    void mouseDrag (const juce::MouseEvent& e) override { if (! rightClick) juce::Slider::mouseDrag (e); }
+    void mouseUp (const juce::MouseEvent& e) override { if (! rightClick) juce::Slider::mouseUp (e); rightClick = false; }
+private:
+    bool rightClick = false;
+};
+
 // ---------------------------------------------------------------- knob with label + value
 // 2.4.4: a lane's volume or pan slider that shows its value under the track ("-1.9 dB", "L 30", "C"),
 // so layers can be balanced by number. Give it the whole row's height: the track stays in the middle.
-class ValueSlider : public juce::Slider
+class ValueSlider : public MenuSafeSlider
 {
 public:
     enum Shows { volume, pan };
@@ -1277,6 +1455,8 @@ public:
         const int pc = juce::roundToInt (std::abs (p) * 100.0);
         return pc == 0 ? juce::String ("C") : juce::String (p < 0 ? "L " : "R ") + juce::String (pc);
     }
+    // the pan as a lane shows it under its knob, so it says what the knob is for: "PAN C", "PAN L30", "PAN R100"
+    static juce::String panLabel (double p) { return "PAN " + panText (p).removeCharacters (" "); }
     juce::String valueText() const { return shows == volume ? volumeText (getValue()) : panText (getValue()); }
     void paint (juce::Graphics& g) override
     {
@@ -1322,6 +1502,7 @@ public:
         updateText();
     }
     void setValue (double v) { slider.setValue (v, juce::dontSendNotification); updateText(); }
+    juce::Slider& getSlider() { return slider; }   // (MIDI learn)
     double getValue() const { return slider.getValue(); }
     void lookAndFeelChanged() override
     {
@@ -1353,7 +1534,7 @@ public:
         value.setBounds (r.removeFromTop (12));
     }
     std::function<void (double)> onChange;
-    juce::Slider slider;
+    MenuSafeSlider slider;
 private:
     void updateText() { value.setText (formatter ? formatter (slider.getValue()) : juce::String (slider.getValue(), 1), juce::dontSendNotification); }
     std::function<juce::String (double)> formatter;
@@ -1404,18 +1585,28 @@ public:
     explicit LedMeter (int channels = 1, int segs = 20) : nch (channels), segments (segs)
     {
         levels.resize ((size_t) channels, 0.0f); holds.resize ((size_t) channels, 0.0f); holdFor.resize ((size_t) channels, 0);
+        meanSquares.resize ((size_t) channels, 0.0f);
     }
     juce::String title;   // Bloom in the Window: a name and the last peak in dB to the left of the bars ("" = just the bars)
-    void push (float peak, int ch = 0)
+    bool followsLook = false;   // drawn and moving as the LOOK window's LEVELS METER settings say (the LEVELS meter)
+    // Once per frame (30 a second). meanSquare: the signal's mean square since the last frame, for the
+    // Peak + RMS style (-1: not known, then it follows the peaks).
+    void push (float peak, int ch = 0, float meanSquare = -1.0f)
     {
         const float db = 20.0f * std::log10 (juce::jmax (peak, 1.0e-5f));
         const float v = juce::jlimit (0.0f, 1.0f, (db + 60.0f) / 60.0f);
         const auto i = (size_t) juce::jlimit (0, nch - 1, ch);
         auto& l = levels[i];
-        l = juce::jmax (v, l - 0.035f);
-        // the last peak stays up for 1.5 seconds, then falls back (Bloom in the Window shows it)
-        if (v >= holds[i]) { holds[i] = v; holdFor[i] = 45; }
-        else if (--holdFor[i] < 0) holds[i] = juce::jmax (l, holds[i] - 0.02f);
+        const bool styled = styledNow();
+        constexpr float frames = 30.0f, range = 60.0f;   // (levels are 0..1 for -60..0 dB)
+        l = juce::jmax (v, l - (styled ? Theme::meterFall / range / frames : 0.035f));
+        // the last peak stays up for 1.5 seconds, then falls back (Bloom in the Window shows it; the styled LEVELS
+        // meter as long and as fast as the LOOK window says)
+        if (v >= holds[i]) { holds[i] = v; holdFor[i] = styled ? juce::roundToInt (Theme::meterHold * frames) : 45; }
+        else if (--holdFor[i] < 0) holds[i] = juce::jmax (l, holds[i] - (styled ? Theme::meterPeakFall / range / frames : 0.02f));
+        // loudness: the mean square, averaged over about 300 ms
+        const float ms = meanSquare >= 0.0f ? meanSquare : peak * peak * 0.2f;
+        meanSquares[i] += (1.0f - std::exp (-1.0f / (0.3f * frames))) * (ms - meanSquares[i]);
         limitFor = peak > 0.89f ? 45 * nch : juce::jmax (0, limitFor - 1);   // at the master limiter's ceiling, like the VU meters' lamp
         repaint();
     }
@@ -1429,6 +1620,7 @@ public:
     void paint (juce::Graphics& g) override
     {
         if (Theme::soft()) { paintBars (g); return; }
+        if (styledNow()) { paintStyled (g); return; }
         auto r = getLocalBounds().toFloat();
         g.setColour (Theme::modern() ? Theme::meterBg : juce::Colour (0xff0a0b0d)); g.fillRoundedRectangle (r, 3);
         g.setColour (juce::Colour (0xff3a3a3e)); g.drawRoundedRectangle (r.reduced (0.5f), 3, 1);
@@ -1450,6 +1642,81 @@ public:
     float level() const { float m = 0; for (auto l : levels) m = juce::jmax (m, l); return m; }   // 0..1
     juce::Colour levelColour() const { const float l = level(); return l > 0.92f ? Theme::rec : l > 0.75f ? juce::Colour (0xfff5c518) : Theme::ok; }
 private:
+    bool styledNow() const { return followsLook && ! Theme::soft() && Theme::meterStyle != Theme::MeterStyle::classic; }
+    // Where a level sits along the meter, 0..1: straight in dB, or on the IEC 60268-18 scale of mixing desks,
+    // which gives the top 20 dB half of the meter
+    static float scalePos (float db, bool iec)
+    {
+        if (! iec) return juce::jlimit (0.0f, 1.0f, (db + 60.0f) / 60.0f);
+        const float d = db < -60.0f ? 0.0f : db < -50.0f ? (db + 60.0f) * 0.5f + 2.5f : db < -40.0f ? (db + 50.0f) * 0.75f + 7.5f
+                      : db < -30.0f ? (db + 40.0f) * 1.5f + 15.0f : db < -20.0f ? (db + 30.0f) * 2.0f + 30.0f : db < 0.0f ? (db + 20.0f) * 2.5f + 50.0f : 100.0f;
+        return juce::jlimit (0.0f, 1.0f, (d - 2.5f) / 97.5f);
+    }
+    static float dbAt (float pos, bool iec)   // (the other way round)
+    {
+        float lo = -60.0f, hi = 0.0f;
+        for (int k = 0; k < 24; ++k) { const float m = (lo + hi) * 0.5f; (scalePos (m, iec) < pos ? lo : hi) = m; }
+        return (lo + hi) * 0.5f;
+    }
+    // The LEVELS meter in the style the LOOK window picked:
+    //   Fine        36 LEDs of 1.7 dB
+    //   Desk        48 LEDs on the mixing-desk scale (the top 20 dB in 0.8 dB steps), the peak in dB and a limit lamp
+    //   Thin        thin LEDs of about half a dB, as many as fit
+    //   Peak + RMS  bright up to the loudness (RMS over 300 ms), dimmed from there up to the peak; desk scale, peak in dB
+    //   Smooth      24 LEDs, the top one lit only as far as the level reaches
+    // and in all of them the peak held as one lit LED (unless the hold time is 0).
+    void paintStyled (juce::Graphics& g)
+    {
+        using S = Theme::MeterStyle;
+        const auto style = Theme::meterStyle;
+        const bool iec = style == S::desk || style == S::peakRms;
+        auto r = getLocalBounds().toFloat();
+        if (iec && r.getWidth() > 240.0f) paintReadout (g, r.removeFromRight (66.0f));
+        g.setColour (Theme::modern() ? Theme::meterBg : juce::Colour (0xff0a0b0d)); g.fillRoundedRectangle (r, 3);
+        g.setColour (juce::Colour (0xff3a3a3e)); g.drawRoundedRectangle (r.reduced (0.5f), 3, 1);
+        const auto in = r.reduced (3);
+        const int n = style == S::fine ? 36 : style == S::smooth ? 24 : style == S::thin ? juce::jlimit (48, 160, (int) (in.getWidth() / 8.0f)) : 48;
+        const float segW = in.getWidth() / (float) n, rowH = in.getHeight() / (float) nch, gap = style == S::thin ? 2.4f : 1.6f;
+        std::vector<juce::Colour> cols ((size_t) n);
+        for (int s = 0; s < n; ++s)
+        {
+            const float top = dbAt (((float) s + 1.0f) / (float) n, iec);   // (the same colours as Classic: yellow from -15 dB, red from -4.8 dB)
+            cols[(size_t) s] = top > -4.8f ? Theme::rec : top > -15.0f ? juce::Colour (0xfff5c518) : Theme::ok;
+        }
+        for (int c = 0; c < nch; ++c)
+        {
+            const float now = levels[(size_t) c] > 0.0f ? scalePos (levels[(size_t) c] * 60.0f - 60.0f, iec) : 0.0f;
+            const float rms = scalePos (10.0f * std::log10 (juce::jmax (meanSquares[(size_t) c], 1.0e-10f)), iec);
+            const float hold = holds[(size_t) c];
+            const int holdAt = Theme::meterHold > 0.0f && hold > 0.0f ? juce::jlimit (0, n - 1, (int) std::ceil (scalePos (hold * 60.0f - 60.0f, iec) * (float) n) - 1) : -1;
+            for (int s = 0; s < n; ++s)
+            {
+                const float mid = ((float) s + 0.5f) / (float) n;
+                float f = style == S::smooth  ? juce::jlimit (0.0f, 1.0f, now * (float) n - (float) s)
+                        : style == S::peakRms ? (rms >= mid ? 1.0f : now >= mid ? 0.55f : 0.0f)
+                                              : (now >= mid ? 1.0f : 0.0f);
+                if (s == holdAt) f = 1.0f;
+                const auto col = cols[(size_t) s], off = col.darker (0.9f).withSaturation (0.35f);
+                juce::Rectangle<float> seg (in.getX() + (float) s * segW + gap * 0.5f, in.getY() + (float) c * rowH + 0.8f, segW - gap, rowH - 1.6f);
+                if (f > 0.99f && Theme::glow() > 0) { g.setColour (col.withAlpha (0.28f * Theme::glow())); g.fillRoundedRectangle (seg.expanded (1.2f), 2.0f); }
+                g.setColour (f <= 0.01f ? off : off.interpolatedWith (col, f));
+                g.fillRoundedRectangle (seg, 1.0f);
+            }
+        }
+    }
+    // Right of the Desk and Peak + RMS meters: the limit lamp and the highest held peak in dB
+    void paintReadout (juce::Graphics& g, juce::Rectangle<float> r)
+    {
+        r.removeFromLeft (9.0f);
+        float top = 0;
+        for (auto h : holds) top = juce::jmax (top, h);
+        const bool lit = limitFor > 0;
+        const auto lamp = juce::Rectangle<float> (7.0f, 7.0f).withCentre ({ r.getX() + 4.0f, r.getCentreY() });
+        if (lit && Theme::glow() > 0) { g.setColour (Theme::rec.withAlpha (0.35f)); g.fillEllipse (lamp.expanded (2.5f)); }
+        g.setColour (lit ? Theme::rec : Theme::rec.darker (0.9f).withSaturation (0.35f)); g.fillEllipse (lamp);
+        g.setColour (Theme::text); g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
+        g.drawText (top > 0.0f ? juce::String (top * 60.0f - 60.0f, 1) : juce::String ("-inf"), r.withTrimmedLeft (13.0f), juce::Justification::centredLeft, false);
+    }
     // Bloom in the Window: fine bars like the layers' waveforms, with the last peak held and a dB scale underneath.
     void paintBars (juce::Graphics& g)
     {
@@ -1507,7 +1774,7 @@ private:
         }
     }
     int nch, segments, limitFor = 0;
-    std::vector<float> levels, holds;
+    std::vector<float> levels, holds, meanSquares;
     std::vector<int> holdFor;
 };
 
@@ -1731,30 +1998,55 @@ private:
 // ---------------------------------------------------------------- toast
 // beta 4: "this takes a moment" on top of a window, for work that holds up the message thread
 // (switching the audio device type, opening a big song). Show it, let it draw, then start the work.
-struct BusyNote : juce::Component
+// A note that stays while RiffForge is busy and its window can't answer (opening a big song, loading plugins): the
+// message card at the foot of the window, with a bar when it's known how far it is. It covers what it's shown
+// over, so clicks don't get through meanwhile.
+struct BusyNote : juce::Component, private juce::Timer
 {
-    juce::String text, detail = "This can take a few seconds. RiffForge isn't frozen.";
+    juce::String text, detail = "This can take a few seconds. RiffForge isn't frozen.", howFar;
+    float progress = -1.0f;   // 0 .. 1, or -1: not known (no bar)
     BusyNote() { setInterceptsMouseClicks (true, true); setAlwaysOnTop (true); }
-    void show (juce::Component& over, const juce::String& what, const juce::String& more = {})
+    // done (0 .. 1) and count ("3 of 23"): how far it is, when that's known
+    void show (juce::Component& over, const juce::String& what, const juce::String& more = {}, float done = -1.0f, const juce::String& count = {})
     {
         text = what;
         if (more.isNotEmpty()) detail = more;
+        progress = done; howFar = count;
         if (getParentComponent() != &over) over.addChildComponent (*this);
         setBounds (over.getLocalBounds());
         setVisible (true);
         toFront (false);
         repaint();
     }
+    // The badge is RiffForge's pick with a spark running along its wave. It moves whenever the window gets to draw:
+    // smoothly while RiffForge is only waiting, and a step at a time while it's too busy to (between two plugins).
+    void visibilityChanged() override { if (isVisible()) startTimerHz (30); else stopTimer(); }
+    void timerCallback() override { repaint (card().getSmallestIntegerContainer()); }
+    juce::Rectangle<float> card() const
+    {
+        const float w = juce::jmin (470.0f, (float) getWidth() - 20.0f), h = progress >= 0 ? 88.0f : 74.0f;
+        return { ((float) getWidth() - w) * 0.5f, juce::jmax (8.0f, (float) getHeight() - 110.0f - h * 0.5f), w, h };
+    }
     void paint (juce::Graphics& g) override
     {
-        g.fillAll (juce::Colours::black.withAlpha (0.45f));
-        auto box = getLocalBounds().toFloat().withSizeKeepingCentre (juce::jmin (460.0f, (float) getWidth() - 20.0f), 84.0f);
-        g.setColour (Theme::panel2.withAlpha (1.0f)); g.fillRoundedRectangle (box, 10.0f);
-        g.setColour (Theme::accent); g.drawRoundedRectangle (box.reduced (0.5f), 10.0f, 1.5f);
-        g.setColour (Theme::text); g.setFont (juce::FontOptions (17.0f, juce::Font::bold));
-        g.drawFittedText (text, box.removeFromTop (50).withTrimmedTop (10).reduced (12, 0).toNearestInt(), juce::Justification::centred, 1);
-        g.setColour (Theme::muted); g.setFont (juce::FontOptions (12.5f));
-        g.drawFittedText (detail, box.withTrimmedBottom (10).reduced (12, 0).toNearestInt(), juce::Justification::centred, 2);
+        auto box = card();
+        Skin::messageCard (g, box, Skin::Message::working);
+        box = box.reduced (12.0f, 10.0f);
+        Skin::messagePick (g, box.removeFromLeft (36.0f), (float) std::fmod (juce::Time::getMillisecondCounterHiRes() / 1300.0, 1.0));
+        box.removeFromLeft (12.0f);
+        auto top = box.removeFromTop (20.0f);
+        g.setColour (Theme::text); g.setFont (juce::FontOptions (14.0f, juce::Font::bold));
+        if (howFar.isNotEmpty()) g.drawText (howFar, top.removeFromRight (96.0f), juce::Justification::centredRight);
+        g.drawFittedText (text, top.toNearestInt(), juce::Justification::centredLeft, 1);
+        if (progress >= 0)
+        {
+            const auto bar = box.removeFromTop (14.0f).withSizeKeepingCentre (box.getWidth(), 6.0f);
+            g.setColour (Theme::modern() ? Theme::fieldBg : juce::Colour (0xff14161f)); g.fillRoundedRectangle (bar, 3.0f);
+            g.setColour (Skin::messageColour (Skin::Message::working));
+            g.fillRoundedRectangle (bar.withWidth (juce::jmax (6.0f, bar.getWidth() * juce::jlimit (0.0f, 1.0f, progress))), 3.0f);
+        }
+        g.setColour (Theme::muted); g.setFont (juce::FontOptions (12.0f));
+        g.drawFittedText (detail, box.toNearestInt(), juce::Justification::centredLeft, 2);
     }
 };
 
@@ -1766,7 +2058,7 @@ public:
         addAndMakeVisible (label);
         addChildComponent (action);
         addChildComponent (action2);
-        label.setColour (juce::Label::textColourId, Theme::lcdText);
+        label.setColour (juce::Label::textColourId, Theme::text);
         label.setFont (juce::FontOptions (14.0f, juce::Font::bold));
         action.onClick = [this] { auto f = fn; setVisible (false); if (f) f(); };
         action2.onClick = [this] { auto f = fn2; setVisible (false); if (f) f(); };
@@ -1778,38 +2070,53 @@ public:
     {
         show (msg, actionLabel, std::move (f), {}, {});
     }
-    // two buttons: the first is the main one (bold); a toast with buttons stays longer
-    void show (const juce::String& msg, const juce::String& actionLabel, std::function<void()> f,
+    // What a message is, from its words: RiffForge's errors say that something couldn't be done or failed
+    // ("Couldn't save: ...", "Export failed: ...", "...so RiffForge can't hear your guitar").
+    static Skin::Message kindOf (const juce::String& msg)
+    {
+        for (auto* word : { "couldn't", "failed", "can't" }) if (msg.containsIgnoreCase (word)) return Skin::Message::error;
+        return Skin::Message::done;
+    }
+    Skin::Message kind() const { return shownKind; }
+    bool staysUntilAnswered() const { return isVisible() && ! isTimerRunning(); }
+    // two buttons: the first is the main one (bold); a toast with buttons stays longer. An error has a red badge
+    // and stays until it's answered: with OK, if it has no key of its own.
+    void show (const juce::String& msg, const juce::String& actionLabelIn, std::function<void()> f,
                const juce::String& action2Label, std::function<void()> f2, int showForMs = 0)
     {
+        shownKind = kindOf (msg);
+        const bool error = shownKind == Skin::Message::error;
+        const auto actionLabel = error && actionLabelIn.isEmpty() ? juce::String ("OK") : actionLabelIn;
         label.setText (msg, juce::dontSendNotification);
-        label.setColour (juce::Label::textColourId, Theme::lcdText);
+        label.setColour (juce::Label::textColourId, Theme::text);
         fn = std::move (f); fn2 = std::move (f2);
         action.setButtonText (actionLabel.toUpperCase());
         action.setVisible (actionLabel.isNotEmpty());
         action2.setButtonText (action2Label.toUpperCase());
         action2.setVisible (action2Label.isNotEmpty());
         const int buttons = (actionLabel.isNotEmpty() ? 84 : 0) + (action2Label.isNotEmpty() ? 84 : 0);
-        const int tw = juce::GlyphArrangement::getStringWidthInt (juce::FontOptions (14.0f, juce::Font::bold), msg) + 34;
+        const int tw = juce::GlyphArrangement::getStringWidthInt (juce::FontOptions (14.0f, juce::Font::bold), msg) + 34 + badge + 10;
         int maxW = 1400;
         if (auto* p = getParentComponent()) maxW = p->getWidth() - 40;
-        setSize (juce::jmin (maxW, tw + buttons), 42);
+        setSize (juce::jmin (maxW, tw + buttons), 52);
         if (auto* p = getParentComponent()) setCentrePosition (p->getWidth() / 2, p->getHeight() - 110);
         setVisible (true); toFront (false);
-        startTimer (showForMs > 0 ? showForMs : buttons > 0 ? 6000 : 3200);
+        if (error) stopTimer(); else startTimer (showForMs > 0 ? showForMs : buttons > 0 ? 6000 : 3200);
+        resized(); repaint();
         ++shown;
     }
     int message() const { return isVisible() ? shown : 0; }   // which message is up (0: none)
     void hide() { stopTimer(); setVisible (false); }
     void paint (juce::Graphics& g) override
     {
-        auto r = getLocalBounds().toFloat().reduced (1);
-        g.setColour (juce::Colours::black.withAlpha (0.5f)); g.fillRoundedRectangle (r.translated (0, 2), 6);
-        Skin::lcdBox (g, r);
+        const auto r = getLocalBounds().toFloat().reduced (1.0f).withTrimmedBottom (3.0f);   // (room for the card's shadow)
+        Skin::messageCard (g, r, shownKind);
+        Skin::messageBadge (g, r.reduced (9.0f).removeFromLeft ((float) badge), shownKind);
     }
     void resized() override
     {
-        auto r = getLocalBounds().reduced (14, 7);
+        auto r = getLocalBounds().withTrimmedBottom (4).reduced (12, 9);
+        r.removeFromLeft (badge + 8);
         if (action2.isVisible()) { action2.setBounds (r.removeFromRight (74).reduced (0, 1)); r.removeFromRight (10); }
         if (action.isVisible()) action.setBounds (r.removeFromRight (74).reduced (0, 1));
         label.setBounds (r);
@@ -1818,17 +2125,21 @@ private:
     void timerCallback() override { stopTimer(); setVisible (false); }
     juce::Label label; juce::TextButton action, action2; std::function<void()> fn, fn2;
     int shown = 0;
+    Skin::Message shownKind = Skin::Message::done;
+    static constexpr int badge = 30;
 };
 
 // ---------------------------------------------------------------- tuner pitch detection (YIN-style)
 namespace Tuner
 {
-    inline float detect (const float* buf, int n, double sr)
+    // lowestHz: the lowest pitch looked for (60 for guitar; 2.4.5: lower for a bass or a 7-string tuning, which needs
+    // a longer buffer, about four of its periods)
+    inline float detect (const float* buf, int n, double sr, double lowestHz = 60.0)
     {
         double rms = 0;
         for (int i = 0; i < n; ++i) rms += buf[i] * buf[i];
         if (std::sqrt (rms / n) < 0.008) return 0;
-        const int minLag = (int) (sr / 1400), maxLag = (int) (sr / 60), W = n - maxLag;
+        const int minLag = (int) (sr / 1400), maxLag = (int) (sr / juce::jmax (20.0, lowestHz)), W = n - maxLag;
         if (W <= 0) return 0;
         std::vector<float> cm ((size_t) maxLag + 2, 1.0f);
         double running = 0;
@@ -1853,11 +2164,59 @@ namespace Tuner
         return (float) (sr / (tau + shift));
     }
     struct Note { juce::String name; int octave; int cents; };
-    inline Note noteFor (float f)
+    inline juce::String noteName (int midi)
     {
         static const char* names[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
-        const double midi = 69 + 12 * std::log2 (f / 440.0);
+        return names[((midi % 12) + 12) % 12];
+    }
+    // a4: the pitch A4 is tuned to (2.4.5: 430 to 450 Hz; 440 is standard)
+    inline double midiOf (double f, double a4 = 440.0) { return 69 + 12 * std::log2 (f / a4); }
+    inline Note noteFor (float f, double a4 = 440.0)
+    {
+        const double midi = midiOf (f, a4);
         const int nearest = (int) std::lround (midi);
-        return { names[((nearest % 12) + 12) % 12], nearest / 12 - 1, (int) std::lround ((midi - nearest) * 100) };
+        return { noteName (nearest), nearest / 12 - 1, (int) std::lround ((midi - nearest) * 100) };
+    }
+
+    // 2.4.5: tunings. Each string's note (MIDI numbers, lowest string first); Chromatic has none: any note.
+    struct Tuning { const char* name; std::vector<int> strings; };
+    inline const std::vector<Tuning>& tunings()
+    {
+        static const std::vector<Tuning> t {
+            { "Chromatic", {} },
+            { "Standard (E A D G B E)",             { 40, 45, 50, 55, 59, 64 } },
+            { "Drop D (D A D G B E)",               { 38, 45, 50, 55, 59, 64 } },
+            { "Half step down (Eb Ab Db Gb Bb Eb)", { 39, 44, 49, 54, 58, 63 } },
+            { "Whole step down (D G C F A D)",      { 38, 43, 48, 53, 57, 62 } },
+            { "Drop C# (C# G# C# F# A# D#)",        { 37, 44, 49, 54, 58, 63 } },
+            { "Drop C (C G C F A D)",               { 36, 43, 48, 53, 57, 62 } },
+            { "Drop B (B F# B E G# C#)",            { 35, 42, 47, 52, 56, 61 } },
+            { "DADGAD",                             { 38, 45, 50, 55, 57, 62 } },
+            { "Open D (D A D F# A D)",              { 38, 45, 50, 54, 57, 62 } },
+            { "Open G (D G D G B D)",               { 38, 43, 50, 55, 59, 62 } },
+            { "Open E (E B E G# B E)",              { 40, 47, 52, 56, 59, 64 } },
+            { "7-string (B E A D G B E)",           { 35, 40, 45, 50, 55, 59, 64 } },
+            { "Bass (E A D G)",                     { 28, 33, 38, 43 } },
+            { "5-string bass (B E A D G)",          { 23, 28, 33, 38, 43 } },
+        };
+        return t;
+    }
+    // Which string of the tuning a pitch is for (the nearest, by pitch), and how far off it is in cents. -1: Chromatic.
+    struct StringMatch { int string = -1; int target = 0; double cents = 0; };
+    inline StringMatch matchString (const Tuning& t, double f, double a4 = 440.0)
+    {
+        StringMatch m;
+        if (t.strings.empty() || f <= 0) return m;
+        const double midi = midiOf (f, a4);
+        for (int i = 0; i < (int) t.strings.size(); ++i)
+            if (m.string < 0 || std::abs (midi - t.strings[(size_t) i]) < std::abs (midi - m.target)) { m.string = i; m.target = t.strings[(size_t) i]; }
+        m.cents = (midi - m.target) * 100.0;
+        return m;
+    }
+    inline double lowestHz (const Tuning& t, double a4 = 440.0)
+    {
+        if (t.strings.empty()) return 60.0;
+        const double f = a4 * std::pow (2.0, (t.strings.front() - 69) / 12.0);
+        return juce::jmin (60.0, f * 0.85);
     }
 }

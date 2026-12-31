@@ -792,7 +792,8 @@ void AmpRackProcessor::processChorus (float* L, float* R, int n)
             float pos = (float) chPos - delaySamples;
             while (pos < 0) pos += (float) chLen;
             const int i0 = (int) pos; const float fr = pos - (float) i0;
-            return chBuf[(size_t) i0] * (1 - fr) + chBuf[(size_t) ((i0 + 1) % chLen)] * fr;
+            // (i0 % chLen: a pos just under 0 plus chLen can round up to chLen itself, one past the buffer)
+            return chBuf[(size_t) (i0 % chLen)] * (1 - fr) + chBuf[(size_t) ((i0 + 1) % chLen)] * fr;
         };
         const float base = (float) sr * 0.012f;
         L[i] += tap (base + chDepth * lfo) * chMix;
@@ -810,7 +811,9 @@ void AmpRackProcessor::processDelay (float* L, float* R, int n, bool classicOn)
         float pos = (float) dlPos - dt;
         while (pos < 0) pos += (float) dlLen;
         const int i0 = (int) pos; const float fr = pos - (float) i0;
-        const float echo = dlBuf[(size_t) i0] * (1 - fr) + dlBuf[(size_t) ((i0 + 1) % dlLen)] * fr;
+        // (i0 % dlLen: a pos just under 0 plus dlLen can round up to dlLen itself, as a float near 124,804 moves in
+        // steps of 1/128: that read one sample past the buffer, and played whatever lay there as the echo)
+        const float echo = dlBuf[(size_t) (i0 % dlLen)] * (1 - fr) + dlBuf[(size_t) ((i0 + 1) % dlLen)] * fr;
         dlLp += dlLpCoef * (echo - dlLp);
         dlBuf[(size_t) dlPos] = (classicOn ? (L[i] + R[i]) * 0.5f : 0.0f) + dlLp * dlFb;
         dlPos = (dlPos + 1) % dlLen;

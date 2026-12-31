@@ -42,6 +42,8 @@ public:
     Action handle (const juce::MidiMessage&);
 
     std::function<void (Action)> onAction;       // message thread
+    // 2.4.5: a CC goes here first (MIDI learn); true: it was used there, so it isn't a pedal press
+    std::function<bool (const juce::MidiMessage&)> onControl;
     std::function<void()> onLearned, onMessage;  // a binding was learned; any message came in
     juce::String lastMessage() const { return last; }
 

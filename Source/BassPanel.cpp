@@ -222,7 +222,7 @@ void BassPanel::write()
     const int layer = listen.getSelectedId() - 2;
     const int beats = r.beatsPerBar, bars = r.bars;
     const int steps = beats * 4 * juce::jmin (bars, 8);
-    const double stepSeconds = 60.0 / juce::jmax (1.0, r.bpm) / 4.0;
+    const double stepSeconds = 60.0 / juce::jmax (1.0, r.beatBpm()) / 4.0;
     std::vector<std::pair<std::shared_ptr<const juce::AudioBuffer<float>>, double>> audio;
     for (int i = 0; i < (int) r.takes.size(); ++i)
     {
@@ -279,18 +279,19 @@ void BassPanel::exportMidi()
     if (b.notes.empty()) return;
     chooser = std::make_unique<juce::FileChooser> ("Save the bass line as MIDI",
         Folders::exports (st.props.getUserSettings()).getChildFile (juce::File::createLegalFileName (r.name + " bass.mid")), "*.mid");
-    const double bpm = r.bpm;
-    const int beats = r.beatsPerBar;
+    const double bpm = r.bpm;   // (quarter notes)
+    const int beats = r.beatsPerBar, unit = r.beatUnit;
     chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::warnAboutOverwriting,
-        [this, b, bpm, beats] (const juce::FileChooser& fc)
+        [this, b, bpm, beats, unit] (const juce::FileChooser& fc)
         {
             auto f = fc.getResult();
             if (f == juce::File()) return;
             if (! f.hasFileExtension ("mid")) f = f.withFileExtension ("mid");
             juce::MidiMessageSequence seq;
-            constexpr int tpq = 480, perStep = tpq / 4;
+            constexpr int tpq = 480;
+            const int perStep = tpq / unit;   // (a step is a 16th of a /4 beat, a 32nd of a /8 one)
             seq.addEvent (juce::MidiMessage::tempoMetaEvent ((int) std::lround (60'000'000.0 / bpm)), 0);
-            seq.addEvent (juce::MidiMessage::timeSignatureMetaEvent (beats, 4), 0);
+            seq.addEvent (juce::MidiMessage::timeSignatureMetaEvent (beats, unit), 0);
             seq.addEvent (juce::MidiMessage::textMetaEvent (3, "Bass"), 0);
             seq.addEvent (juce::MidiMessage::programChange (1, 33), 0);   // General MIDI: Electric Bass (finger)
             for (auto& n : b.notes)

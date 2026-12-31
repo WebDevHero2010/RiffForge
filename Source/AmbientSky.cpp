@@ -2,10 +2,12 @@
 // Copyright (C) 2026 Marcus Elliott
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The three sky scenes of the animated backgrounds:
+// The sky scenes of the animated backgrounds:
 //   moon    - "I really want to stay at your house": the Earth turning slowly above the Moon
 //   city    - "The Edgerunner": a neon city at night, flying cars, flickering windows, light rain
 //   meteors - "Starry Night": a black, starry sky over dark hills, with meteors and the odd shower
+//   aurora  - "Northern Lights": green and violet auroras over snowy pines and a frozen lake, light snow
+//   synthwave - "Synthwave Sunset": a striped retro sun behind neon-edged mountains, a grid rolling toward you
 // Each draws a still foreground strip once per window size (ground, skyline or hills) and
 // animates the rest.
 
@@ -71,6 +73,18 @@ void Ambient::buildSky()
         buildHills();
         nextMeteor = 1.5f + rng.nextFloat() * 3.0f;
         nextShower = 9.0f + rng.nextFloat() * 8.0f;
+    }
+    else if (kind == Kind::aurora)
+    {
+        makeStars (juce::jlimit (160, 700, area / 2400), (float) height * 0.66f, 3.6f);
+        buildLakeScene();
+        parts.resize ((size_t) juce::jlimit (30, 140, area / 11000));     // light snow
+        for (auto& p : parts) spawnSnow (p, true);
+    }
+    else if (kind == Kind::synthwave)
+    {
+        makeStars (juce::jlimit (60, 260, area / 6000), (float) height * 0.42f, 4.0f);
+        buildSynthScene();
     }
     else if (kind == Kind::city)
     {
@@ -198,6 +212,136 @@ void Ambient::buildHills()
             }
         }
     }
+}
+
+void Ambient::buildLakeScene()
+{
+    // Northern Lights: a far shore of pines on snow, then the frozen lake. The lake is see-through
+    // so the auroras' reflection (in the soft layer) shows in it.
+    const float w = (float) width, h = (float) height;
+    stripY = h * 0.66f;
+    const int sh = juce::jmax (1, height - (int) stripY);
+    lakeY = stripY + (float) sh * 0.42f;
+    const float shore = lakeY - stripY;
+    strip = juce::Image (juce::Image::ARGB, width, sh, true);
+    juce::Graphics g (strip);
+    auto pine = [&g] (float x, float base, float th)
+    {
+        const float tw = th * 0.3f;
+        juce::Path tree;
+        for (int k = 0; k < 4; ++k)
+        {
+            const float y0 = base - th * (0.28f + 0.22f * (float) k), wk = tw * (1.0f - 0.2f * (float) k);
+            tree.addTriangle (x - wk, y0 + th * 0.3f, x + wk, y0 + th * 0.3f, x, y0 - th * 0.06f);
+        }
+        tree.addRectangle (x - 1.0f, base - th * 0.08f, 2.0f, th * 0.1f);
+        g.fillPath (tree);
+    };
+    // far row (lit a little by the sky), then the near row
+    g.setColour (C (0xff0d1b29));
+    for (float x = -8.0f; x < w + 10.0f; x += 7.0f + rng.nextFloat() * 12.0f)
+        pine (x, shore - 1.0f, shore * (0.35f + rng.nextFloat() * 0.35f));
+    g.setColour (C (0xff04090f));
+    for (float x = -8.0f; x < w + 10.0f; x += 10.0f + rng.nextFloat() * 22.0f)
+        if (rng.nextFloat() < 0.75f) pine (x, shore + 1.0f, shore * (0.5f + rng.nextFloat() * 0.48f));
+    // snow along the shore
+    g.setColour (C (0xff1d3142));
+    g.fillRect (0.0f, shore - 1.0f, w, 3.0f);
+    g.setColour (C (0xff3c5a6e).withAlpha (0.7f));
+    g.fillRect (0.0f, shore - 1.0f, w, 1.0f);
+    // the lake: dark ice, see-through, with faint streaks
+    juce::ColourGradient ice (C (0xff07131f).withAlpha (0.62f), 0.0f, shore + 2.0f, C (0xff030810).withAlpha (0.9f), 0.0f, (float) sh, false);
+    g.setGradientFill (ice);
+    g.fillRect (0.0f, shore + 2.0f, w, (float) sh - shore - 2.0f);
+    for (int i = 0; i < 9; ++i)
+    {
+        const float y = shore + 6.0f + ((float) sh - shore - 8.0f) * (float) i / 9.0f + rng.nextFloat() * 4.0f;
+        const float x0 = rng.nextFloat() * w * 0.6f, len = w * (0.15f + rng.nextFloat() * 0.4f);
+        g.setColour (C (0xffb8e0ff).withAlpha (0.04f + rng.nextFloat() * 0.05f));
+        g.fillRect (x0, y, len, 1.0f);
+    }
+}
+
+void Ambient::buildSynthScene()
+{
+    // Synthwave Sunset: mountains with neon edges on the horizon, and the ground the grid runs over
+    const float w = (float) width, h = (float) height;
+    horizonY = h * 0.62f;
+    sunR = juce::jmin (w, h) * 0.2f;
+    sunC = { w * 0.5f, horizonY - sunR * 0.55f };
+    const float mh = h * 0.2f;
+    stripY = horizonY - mh;
+    const int sh = juce::jmax (1, height - (int) stripY);
+    strip = juce::Image (juce::Image::ARGB, width, sh, true);
+    juce::Graphics g (strip);
+    // ridge: peaks either side, low in the middle so the sun shows
+    std::vector<juce::Point<float>> ridge;
+    for (float x = 0; x <= w + 1.0f; x += w / 16.0f)
+    {
+        const float mid = std::abs (x / w - 0.5f) * 2.0f;               // 0 in the middle, 1 at the edges
+        const float hgt = mh * (0.12f + 0.75f * std::pow (mid, 0.8f)) * (0.55f + rng.nextFloat() * 0.45f);
+        ridge.push_back ({ x, mh - hgt });
+    }
+    juce::Path m; m.startNewSubPath (0.0f, mh);
+    for (auto& q : ridge) m.lineTo (q);
+    m.lineTo (w + 1.0f, mh); m.closeSubPath();
+    g.setColour (C (0xff1c0333));
+    g.fillPath (m);
+    juce::Path edge; edge.startNewSubPath (ridge[0]);
+    for (auto& q : ridge) edge.lineTo (q);
+    g.setColour (C (0xff2ee6ff).withAlpha (0.25f));
+    g.strokePath (edge, juce::PathStrokeType (4.0f, juce::PathStrokeType::mitered));
+    g.setColour (C (0xff2ee6ff).withAlpha (0.75f));
+    g.strokePath (edge, juce::PathStrokeType (1.4f, juce::PathStrokeType::mitered));
+    // the ground below the horizon
+    juce::ColourGradient ground (C (0xff2a0045), 0.0f, mh, C (0xff06000e), 0.0f, (float) sh, false);
+    g.setGradientFill (ground);
+    g.fillRect (0.0f, mh, w, (float) sh - mh);
+    g.setColour (C (0xff2ee6ff).withAlpha (0.35f));
+    g.fillRect (0.0f, mh - 0.5f, w, 1.5f);
+}
+
+juce::Colour Ambient::synthSky (float y) const
+{
+    // deep purple at the top, magenta, then sunset pink at the horizon
+    const float t = juce::jlimit (0.0f, 1.0f, y / juce::jmax (1.0f, horizonY));
+    if (t < 0.55f) return C (0xff10012a).interpolatedWith (C (0xff4a0a5e), t / 0.55f);
+    return C (0xff4a0a5e).interpolatedWith (C (0xffff4f8b), (t - 0.55f) / 0.45f);
+}
+
+void Ambient::addAurora (bool frosted)
+{
+    // Curtains of light: for each column, a band that fades in from above, peaks at its lower edge and
+    // drops off fast below, waving slowly. The lake below mirrors it, dimmer.
+    struct Band { float r, g, b, y, a, f; };
+    static const Band bands[] = { { 0.24f, 1.0f, 0.6f, 0.25f, 0.85f, 0.9f }, { 0.35f, 0.78f, 1.0f, 0.33f, 0.4f, 1.3f }, { 0.72f, 0.38f, 1.0f, 0.19f, 0.5f, 0.7f } };
+    const float s = loScale, h = (float) height;
+    const float boost = frosted ? 1.2f : 1.0f;
+    const int lake = (int) (lakeY * s);
+    for (const auto& b : bands)
+        for (int x = 0; x < loW; ++x)
+        {
+            const float X = (float) x / s;
+            const float wave = std::sin (X * 0.008f * 480.0f / h + time * b.f) * h * 0.07f + std::sin (X * 0.021f * 480.0f / h - time * b.f * 1.7f) * h * 0.03f;
+            const float lower = (b.y * h + wave) * s;
+            const float len = (h * (0.23f + 0.1f * std::sin (X * 0.013f * 480.0f / h + time))) * s;
+            const float inten = b.a * (0.55f + 0.45f * std::sin (X * 0.03f * 480.0f / h + time * 2.2f * b.f)) * 0.75f * boost;
+            const int y0 = juce::jmax (0, (int) (lower - len)), y1 = juce::jmin (loH - 1, (int) (lower + 6.0f * s + 2.0f));
+            for (int y = y0; y <= y1; ++y)
+            {
+                const float fy = (float) y;
+                const float k = fy <= lower ? std::pow ((fy - (lower - len)) / len, 2.2f) : juce::jmax (0.0f, 1.0f - (fy - lower) / (6.0f * s + 2.0f));
+                const float a = inten * k;
+                float* px = acc.data() + (size_t) (y * loW + x) * 3;
+                px[0] += b.r * a; px[1] += b.g * a; px[2] += b.b * a;
+                const int ry = 2 * lake - y;                       // its reflection in the ice
+                if (ry > lake && ry < loH)
+                {
+                    float* rp = acc.data() + (size_t) (ry * loW + x) * 3;
+                    rp[0] += b.r * a * 0.3f; rp[1] += b.g * a * 0.3f; rp[2] += b.b * a * 0.3f;
+                }
+            }
+        }
 }
 
 void Ambient::buildCityScene()
@@ -456,6 +600,43 @@ void Ambient::drawCityLife (juce::Graphics& g)
     }
 }
 
+void Ambient::drawSun (juce::Graphics& g)
+{
+    // a striped sun: the stripes drift down and grow thicker toward the horizon
+    juce::Graphics::ScopedSaveState ss (g);
+    const float gap = sunR * 0.13f, drift = std::fmod (time * sunR * 0.11f, gap);
+    for (int i = 0; i < 8; ++i)
+    {
+        const float y = sunC.y + sunR * 0.02f + (float) i * gap + drift, th = sunR * (0.012f + 0.011f * (float) i);
+        g.excludeClipRegion (juce::Rectangle<float> (sunC.x - sunR - 2.0f, y, sunR * 2.0f + 4.0f, th).getSmallestIntegerContainer());
+    }
+    juce::Path disc; disc.addEllipse (sunC.x - sunR, sunC.y - sunR, sunR * 2.0f, sunR * 2.0f);
+    juce::ColourGradient sun (C (0xffffe66b), 0.0f, sunC.y - sunR, C (0xffff2f7a), 0.0f, sunC.y + sunR, false);
+    sun.addColour (0.5, C (0xffff9a3c));
+    g.setGradientFill (sun);
+    g.fillPath (disc);
+}
+
+void Ambient::drawGrid (juce::Graphics& g)
+{
+    const float w = (float) width, h = (float) height, gh = h - horizonY;
+    const C neon (0xffff3bd4);
+    auto glowLine = [&] (juce::Line<float> l, float a)
+    {
+        g.setColour (neon.withAlpha (0.14f * a)); g.drawLine (l, 4.5f);
+        g.setColour (neon.withAlpha (0.65f * a)); g.drawLine (l, 1.4f);
+    };
+    const float topGap = w / 64.0f, bottomGap = w / 6.5f;
+    for (int i = -22; i <= 22; ++i)
+        glowLine ({ w * 0.5f + (float) i * topGap, horizonY + 1.0f, w * 0.5f + (float) i * bottomGap, h }, 1.0f);
+    const float phase = std::fmod (time * 0.9f, 1.0f);
+    for (int k = 0; k < 14; ++k)
+    {
+        const float z = ((float) k + phase) / 14.0f, y = horizonY + gh * z * z;
+        glowLine ({ 0.0f, y, w, y }, juce::jmin (1.0f, z * 2.0f));
+    }
+}
+
 void Ambient::paintSky (juce::Graphics& g, bool frosted)
 {
     renderSoft (frosted);
@@ -468,6 +649,7 @@ void Ambient::paintSky (juce::Graphics& g, bool frosted)
     if (frosted) return;              // the foreground is already in the blurred soft layer
     drawStars (g);
     if (kind == Kind::meteors) drawMeteors (g);
+    if (kind == Kind::synthwave) drawSun (g);
     if (kind == Kind::moon)
     {
         if (satellite.ember)
@@ -481,4 +663,12 @@ void Ambient::paintSky (juce::Graphics& g, bool frosted)
     g.setOpacity (1.0f);              // drawImage uses the current colour's alpha
     if (strip.isValid()) g.drawImageAt (strip, 0, (int) stripY);
     if (kind == Kind::city) drawCityLife (g);
+    if (kind == Kind::synthwave) drawGrid (g);
+    if (kind == Kind::aurora)
+        for (auto& p : parts)
+        {   // light snow, small
+            g.setColour (C (0xffffffff).withAlpha (0.3f + 0.55f * p.depth));
+            const float d = 1.0f + p.depth * 2.2f;
+            g.fillEllipse (p.x - d * 0.5f, p.y - d * 0.5f, d, d);
+        }
 }

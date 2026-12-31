@@ -48,6 +48,8 @@ Click **LOOK** under the logo to pick a theme. The layout stays the same and onl
 | **I really want to stay at your house** ✨ | Animated: the Earth turns slowly above the Moon's cratered horizon, in deep blue, lilac and purple |
 | **The Edgerunner** ✨ | Animated: a rainy neon city at night, with flying cars, flickering windows and buzzing signs, in teal and yellow |
 | **Starry Night** ✨ | Animated: a black, starry sky over dark hills and pines, with the odd meteor and now and then a meteor shower ([palette](https://colorhunt.co/palette/0b132b1c25413a506b5bc0be)) |
+| **Northern Lights** ✨ | Animated: green and violet auroras ripple over snowy pines and a frozen lake that mirrors them, with light snow (new in 2.4.5) |
+| **Synthwave Sunset** ✨ | Animated: a striped retro sun sinks behind neon-edged mountains while a glowing grid rolls toward you (new in 2.4.5) |
 | **Cherry Blossom** | Navy dusk with cream text and blossom-pink accents ([palette](https://colorhunt.co/palette/f4f0ebd5b0b03b3b5e1a1d46)) |
 | **Light** | Clean white panels with blue accents |
 | **Bloom in the Window** | A soft light theme: light greys in steps instead of white, waveforms and meters made of fine bars, and a blue accent. It has its own button shapes and lettering too |
@@ -55,7 +57,7 @@ Click **LOOK** under the logo to pick a theme. The layout stays the same and onl
 ![The nine still themes](docs/screenshots/themes.png)
 
 ### Animated themes and glass panels
-Nine themes animate the window background: **Snow**, **Fire**, **Garden of Words** (rain), **God of Thunder!** (lightning), **5cm per Second** (cherry petals), **Wake me Up When September Ends** (autumn leaves), **I really want to stay at your house** (the Earth from the Moon), **The Edgerunner** (a neon city) and **Starry Night** (stars and meteors). **Panels** in the LOOK window sets how the panels look:
+Eleven themes animate the window background: **Snow**, **Fire**, **Garden of Words** (rain), **God of Thunder!** (lightning), **5cm per Second** (cherry petals), **Wake me Up When September Ends** (autumn leaves), **I really want to stay at your house** (the Earth from the Moon), **The Edgerunner** (a neon city), **Starry Night** (stars and meteors), **Northern Lights** (auroras over a frozen lake) and **Synthwave Sunset** (a retro sun and neon grid). **Panels** in the LOOK window sets how the panels look:
 - **Solid:** the classic look.
 - **Glass:** see-through panels.
 - **Frosted:** see-through with a soft blur (Gaussian-style), like frosted glass.
@@ -67,6 +69,7 @@ The animation pauses while RiffForge is minimised. It runs in the screen-drawing
 ![Snow and Fire with glass and frosted panels](docs/screenshots/animated-themes.png)
 ![Garden of Words, God of Thunder!, 5cm per Second and Wake me Up When September Ends](docs/screenshots/animated-themes-2.png)
 ![I really want to stay at your house, The Edgerunner and Starry Night](docs/screenshots/animated-themes-3.png)
+![Northern Lights and Synthwave Sunset with glass and frosted panels](docs/screenshots/animated-themes-4.png)
 
 ### LOOK
 The **LOOK** button under the logo opens one window for how RiffForge looks:
@@ -75,8 +78,11 @@ The **LOOK** button under the logo opens one window for how RiffForge looks:
 - **Riff slots shown:** 6, 8, 12 or 18. Fewer slots means bigger riff buttons in the same space. The riff bank never runs out: when it fills, a new page opens.
 - **Riff colour** (stripe, outline or full fill) and **riff label** (the name, name + bars, or name + time).
 - **Riff scrolling:** the dial (smooth scroll) or arrows (page by page).
+- **Levels meter:** its style and speeds (see LEVELS below).
+- **FX frame:** a light around the layers while effects are on: cyan while the riff's **RIFF FX** are on, orange while **MASTER FX** are on, and with both on the two colours flow into each other. Styles: **Halo** (a soft glow, the default), **Rails** (lines along the top and bottom), **Electric** (one live wire with surges of current running round it), **Patrol** (a light circling the edge) or **Off**. You choose which of the two it shows, whether it pulses to the tempo while playing, and its strength (1 to 10, 5 by default). A small preview shows the style as you choose.
 
-<img src="docs/screenshots/look.png" width="420" alt="The LOOK window">
+<img src="docs/screenshots/look.png" width="620" alt="The LOOK window">
+<img src="docs/screenshots/fx-frame.png" width="620" alt="The Halo FX frame with RIFF FX and MASTER FX on">
 
 ### Glow
 **GLOW** has an **ON/OFF** button, and under it one button that shows the scene and intensity (like "THEME · 5"). That button opens **Stage scenes**:
@@ -99,7 +105,9 @@ Click **RECENTS** (between NEW and OPEN) any time for the **Recent Projects** wi
 <img src="docs/screenshots/recents-window.png" width="420" alt="Recent Projects window">
 
 ## Community
-Come hang out on the **[RiffForge Discord](https://discord.gg/MGCbetZPn8)**. Share your riffs and songs, get help with setup, report bugs and suggest features. You can also get there from inside the app: the **?** key at the end of the file keys, or **DISCORD** on the **APP & HELP** card in SETTINGS.
+Come hang out on the **[RiffForge Discord](https://discord.gg/MGCbetZPn8)**. Share your riffs and songs, get help with setup, report bugs and suggest features. You can also get there from inside the app: the **?** key at the end of the file keys, or **DISCORD** on the **APP & HELP** card in SETTINGS. To send a bug report or an idea straight to the team without an account, use **Send feedback...** in the same **?** menu (2.4.5).
+
+Share your finished songs and riffs on **[CloudForge](https://thecloudforge.io)**, RiffForge's own free website (2.4.5): see [Share to CloudForge](#share-to-cloudforge).
 
 ## System requirements
 | | Windows | macOS | Linux |
@@ -130,22 +138,25 @@ RiffForge has to be able to write to the folder it's installed in. On macOS, kee
 - **Undo and redo** for the whole song: recordings, layers, mix, drums, bass, tone, plugins, riffs and the song timeline, up to 100 steps back. See [Undo and redo](#undo-and-redo).
 - **Re-amping:** every take keeps your dry guitar, so you can change its tone after recording: hear the take through a new amp, capture or plugin while it loops, then print it. See [Re-amping](#re-amping).
 - **Foot switch:** record, play and switch riffs hands-free with a MIDI foot switch or controller (or a keyboard's sustain pedal). Page-turner pedals that act like a keyboard work too. See [Foot switch](#foot-switch).
-- **Song timeline:** drag riffs from the riff bank onto the timeline, reorder blocks, set repeats, and play from any block.
-- **Your plugins:** hosts VST3 (and Audio Units on macOS) after the built-in rack. Plugin settings are saved inside the project.
+- **Reference track** (2.4.5): **REF** (at the bottom right, above UNDO) loads a finished song to compare yours with. Click to switch between them (A/B): it plays from the same place, through MASTER, turned to your song's loudness (LUFS) unless you turn that off. Right-click for more. Saved with the song as a path; never in exports.
+- **Song timeline:** drag riffs from the riff bank onto the timeline, reorder blocks, set repeats, and play from any block, or drag the playhead to any point.
+- **Song versions** (2.4.5): the **VERSION** key (under REF; its tooltip and menu show which version you're on) keeps other arrangements of the same riffs in one song (a radio edit, a live version...). Make one from a copy or from nothing, switch, rename, delete; export plays the one you're on, the riffs are shared, and switching can be undone.
+- **Your plugins:** hosts VST3 (and Audio Units on macOS, Legacy VST (VST2) plugins on Windows) after the built-in rack. Plugin settings are saved inside the project. Each Legacy VST plugin runs in its own helper program (`RiffForge-vsthost.exe`), so one that crashes doesn't take RiffForge with it. Plugins load and close one at a time, with a card that says how far it is ("Closing plugins, 4 of 23"), so a song with big plugins never looks frozen when you open another song or quit.
 - **Amp Rack:** play through **NAM and NAM2 captures** (Neural Amp Modeler, A1 and A2) and **cab impulse responses**, your own or downloaded from [TONE3000](https://www.tone3000.com) inside RiffForge, or the 4 classic amp models (4x oversampled) and 3 classic cabs. Plus a gate (5 types, including a keyed **Metal** gate), compressor, up to **4 pedals** before the amp (**8**, anywhere in the chain, in **AMP FORGE**) (built-in boost, overdrive, distortion and fuzz, or NAM pedal captures), chorus (5 types: chorus, ensemble, stereo, vibrato, flanger), tempo-synced delay (digital, ping-pong, tape, doubler) and reverb (room, plate, hall, chamber, spring, Cloud), 11 factory presets, your own presets, A/B tone slots and **Undo** for every tone edit. **AMP FORGE** lets you arrange the chain yourself: drag blocks into any order, pedals after the amp, a second amp and cab. See [Amp Rack: NAM captures, IRs and TONE3000](#amp-rack-nam-captures-irs-and-tone3000) and [AMP FORGE](#amp-forge).
 - **Virtual Drummer:** two real, sampled acoustic kits (**Black Pearl** and **Red Zeppelin**, from Glen MacArthur's AVL Drumkits) with five velocity layers per drum, plus the original synthesized **Classic** kit. Five bigger kits are free optional downloads: the **Muldjord Kit**, the **Salamander Drumkit**, the **DRS Kit**, and two metal kits, the **Black Freitag Kit** and the **Crocell Kit** (see [Downloadable drum kits](#downloadable-drum-kits)). Includes **over 250 drum patterns sorted by genre** (44 of them Metal) (Rock, Metal, Punk, Blues, Jazz, Country, Funk, Pop, Soul & R&B, Hip-Hop, Reggae, Latin, World and Dance), from real drummers' grooves and RiffForge's own, plus **your own MIDI drum patterns**, and an **AI Drummer** that listens to your riff and writes a part that follows it (see [AI Drummer](#ai-drummer)). Also a **ROOM** to play in (from a tight booth or a ringing garage to a studio live room, a club or an arena), an **INTENSITY** knob for how hard the drummer plays, a step editor with ghost notes and 1, 2 or 4-bar patterns (or the whole riff), swing, crash on beat one, a fill on the last bar, and a metronome. See [Drum patterns](#drum-patterns). Hits vary slightly the way a real drummer's do, and the closed hi-hat cuts off a ringing open one.
 - **Virtual Bassist:** a bass player who listens to your riff and plays along. It hears the riff's notes and chords (single notes, power chords and open chords, clean or distorted) and writes a bass line in a style: **Follow the riff**, **Root eighths**, **Lock to the kick**, **Long notes** or **Groove**. It has its own lane under the drums, a note roll you can edit, and MIDI export. It plays a real sampled bass: Growlybass Lite is built in, and two bigger basses are free downloads, including a 5-string for drop-tuned metal (see [Virtual Bassist](#virtual-bassist)).
 - **Low latency:** ASIO (built into the Windows download), WASAPI exclusive mode, CoreAudio and ALSA. Takes are automatically shifted to make up for driver, amp and plugin latency.
-- **Export:** WAV (16 or 24-bit, or 32-bit float), FLAC, MP3, Opus, OGG Vorbis and AAC/M4A (AAC on Windows and macOS), for full songs or single riffs. WAV and FLAC keep the sample rate the song was recorded at. **Stems** are one full-length file per layer name, lined up with the song (see [Stems](#stems)), and can include the **dry** clean guitar for re-amping elsewhere.
+- **Export:** WAV (16 or 24-bit, or 32-bit float), FLAC, MP3, Opus, OGG Vorbis and AAC/M4A (AAC on Windows and macOS), for full songs or single riffs. WAV and FLAC keep the sample rate the song was recorded at. **Stems** are one full-length file per layer name, lined up with the song (see [Stems](#stems)), and can include the **dry** clean guitar for re-amping elsewhere. **Loudness** (2.4.5) normalises the mix to -14 LUFS (Spotify, YouTube, CloudForge), -16 (Apple Music), -11 (loud) or -23 (broadcast), or leaves it as mixed; peaks stay under -1 dB, stems stay as mixed, and the export tells you the mix's loudness. **Ending** (2.4.5): **Exact length** (the default) stops at the end of the last bar, so the file is exactly what's in the song and a riff loops cleanly; **Let it ring out** keeps rendering past the last bar until echoes and reverb have died away (2 seconds at most), then ends up to a second after the last sound with a short fade. Stems always run and end with the mix. Share to CloudForge ends the same way as the Ending you picked.
+- **Share to CloudForge** (2.4.5): put a song or a riff on [CloudForge](https://thecloudforge.io) straight from MIX DOWN, optionally with the project so others can remix it (see [Share to CloudForge](#share-to-cloudforge)).
 - **Crash recovery:** while a song has unsaved changes, RiffForge keeps a copy every minute and right after each take. If it doesn't close properly, it offers to bring the work back the next time it starts.
 - **Sharing:** export a single riff file for a bandmate to add a part to, then import it back.
 - **Coming from RiffWorks:** open your old RiffWorks songs (`.rws`) and they become RiffForge songs: riffs, layers, mix and song timeline, with the drums worked out for the Virtual Drummer. See [Coming from RiffWorks](#coming-from-riffworks).
 - **Tap tempo window:** tap a pad with your mouse, trackpad or Space bar and RiffForge works out the BPM, ignoring a stray tap. Then use it or keep the current tempo.
 - **Built-in updater:** checks for new versions at launch (you can turn this off), verifies the download, and installs it with one click.
-- **Status lights** on the LAYERS, VIRTUAL DRUMMER, VIRTUAL BASSIST, AMP RACK, PLUGINS, TUNER and FX4ALL tabs and the SETTINGS cog show at a glance which ones are in use.
-- **Chromatic tuner**, analog-style VU meters, eighteen themes (nine of them animated), glass and frosted panels, corner styles, a riff bank of 6 to 18 slots, and Stage scene glow, all drawn in code.
-- **Mix like RiffWorks:** seven effects on every layer, the same seven on the whole riff (LAYER FX) and on the whole song (FX4ALL). Layer faders show their level in dB, and pan shows L, C or R.
-- **Wrong-speed warning:** RiffForge checks that your audio device really runs at the sample rate its driver reports, and warns you (with how to fix it) before anything gets recorded out of tune.
+- **Status lights** on the LAYERS, VIRTUAL DRUMMER, VIRTUAL BASSIST, AMP RACK, PLUGINS, TUNER, RIFF FX and MASTER FX tabs and the SETTINGS cog show at a glance which ones are in use.
+- **Chromatic tuner**, analog-style VU meters, twenty themes (eleven of them animated), glass and frosted panels, corner styles, a riff bank of 6 to 18 slots, and Stage scene glow, all drawn in code.
+- **Mix like RiffWorks:** seven effects on every lane (each layer, the drums and the bass), the same seven on the whole riff (RIFF FX) and on the whole song (MASTER FX), and plugins of its own for every lane. Layer faders show their level in dB, and the pan knob reads PAN C, PAN L30 or PAN R30.
+- **Wrong-speed warning:** RiffForge checks that your audio device really runs at the sample rate its driver reports, and warns you (with how to fix it) before anything gets recorded out of tune. It measures twice before it warns, so a device that was just plugged in and is still settling doesn't set it off. From 2.4.5 it restarts the device once by itself before warning (some drivers start at the wrong speed now and then), and the warning has a **Restart audio device** key to try again.
 
 ## Getting a build
 
@@ -190,30 +201,37 @@ The window follows the classic RiffWorks layout: three hardware-style sections, 
 
 **SONG (top)**
 - The transport buttons are back to start, stop, play/pause, and next block. While the song plays, the play button is a pause button: press it again (or Space) and the song carries on from where it paused. **STOP** goes back to the start.
-- The file keys are NEW, RECENTS (your recent songs, see [Recent projects](#recent-projects)), OPEN, SAVE, SAVE AS... and MIX DOWN (export), each with its icon. The **?** key at the end of the row opens a menu with the user guide and the [RiffForge Discord](https://discord.gg/MGCbetZPn8).
+- The file keys are NEW, RECENTS (your recent songs, see [Recent projects](#recent-projects)), OPEN, SAVE, SAVE AS... and MIX DOWN (export), each with its icon. The **?** key at the end of the row opens a menu with the user guide, the [RiffForge Discord](https://discord.gg/MGCbetZPn8) and **Send feedback...** (2.4.5).
 - The **song timeline** shows your arrangement as a row of riff blocks on a time ruler:
   - **Drag a riff tile** from the riff bank onto the timeline to add it.
   - Drag blocks to reorder them.
   - **Right-click** a block to change its repeats, duplicate it or remove it.
   - **Double-click** a block to play from there.
+  - **Click or drag along the time ruler**, or drag the red marker, to put the playhead exactly where you want it. While the song plays, it carries on from there when you let go; while it's stopped, the song's PLAY starts there.
 - GAIN is the master volume, with twin VU meters and a limit lamp.
 
 **RIFFS (middle)**
-- The keys are IMPORT, CREATE, DELETE, EXPORT (share one riff as a file) and DUPLICATE.
+- The keys are IMPORT, CREATE, DELETE, EXPORT (share one riff as a file), DUPLICATE and **SORT** (2.4.5): sort the bank **By name** (naturally, so Riff 2 comes before Riff 10), **By song order** (the order riffs first play in the song, the rest after), or **Close gaps only**. The riffs fill the bank from the first slot with no gaps, keep their colours, and one Undo puts them back.
 - The **riff bank** shows each riff as its own coloured rectangle, with a small icon of which layers are recorded.
   - Click a riff to work on it. Double-click an empty slot to create one.
+  - **Drag a riff to another slot** to move it: onto a free slot it goes there, onto a taken one the riffs after it move along to the next free slot. Its colour goes with it, as in RiffWorks. **Move left** and **Move right** in its right-click menu do the same one slot at a time. Double-clicking a free slot creates the new riff in that slot.
   - Right-click a riff to rename, duplicate or delete it.
-  - The SCROLL knob pages through the bank when you have more than 18 riffs.
+  - The SCROLL knob (or page arrows, if you chose them in LOOK) turns to the next page when the bank fills.
 
 **RIFF RECORDER (main area)**
 - Stop, loop-play and record buttons; the riff name; TEMPO / LENGTH / SIGNATURE readouts. Drag a readout, scroll it, or double-click to type. Tempos go to 0.01 BPM: type one like 117.25, or hold Shift while you drag or scroll to move in 0.1 steps.
+- **RIFF GAIN** (2.4.5): the whole riff louder or softer (-24 to +6 dB), after its RIFF FX, drums and bass included, like RiffWorks' riff gain knob. RiffWorks imports bring their riff gain across.
+- **Volume envelopes** (2.4.5): in the layer editor, press a layer's envelope key (the line through four points; it's lit in the layer's colour when the layer has an envelope, yellow while it's shown) (or right-click it and choose **Volume envelope**) to open a line over the take (choose it again, or *Hide envelope* on the lane's right-click menu, to close it). Click to add points, drag them, double-click to delete; right-click for Silence (a beat or bar), fades and Reset. It works before the layer's FX (tails ring on), on top of the fader, per riff, in playback, mixdown and stems.
+- **Editing a layer** (2.4.5): right-click a layer and choose **Edit in the layer editor...** (on the main screen, layers aren't edited, so a stray click never changes a take; its **CLEAR** button still works). In the editor, drag across a layer's lane to select part of it (it snaps to 16ths of a beat; hold Shift for anywhere), or double-click to select a bar. Right-click the selection to **Cut**, **Copy**, **Paste**, **Silence** it, make it louder or softer (+6 to -12 dB), or **Fade in** / **Fade out**. Ctrl+X, Ctrl+C, Ctrl+V and Delete work too (Cmd on a Mac), and Esc lets go of the selection. To paste, click where the part should go (or right-click there: *Paste ... at bar n, beat n*); it can go into another layer, another riff, or an empty layer. Pastes crossfade into the take (equal power, 10 ms; 50 or 200 ms under *Crossfade when pasting*), and cuts and silences ramp at their edges so nothing clicks. Each edit is undoable, makes a new take and keeps the old one, and is done to the dry guitar too, so re-amping matches.
+- **Layer editor** (2.4.5): right-click a layer and choose **Edit in the layer editor...** for a bigger window to edit in. The riff bank runs down the left (click a riff to edit its layers, or use the arrows at the bottom), the song is a strip along the bottom with its own play keys (back a block, play/pause, next block), a play/stop key above the layers loops the riff you're editing, and every layer of the riff is stacked in the middle (scroll if there are many). Zoom with **-** / **+**, the slider or Ctrl+mouse wheel; Shift+wheel or the scroll bar moves along; **FIT RIFF** shows it all. The toolbar has Cut, Copy, Paste, Silence, Volume, Fade in/out, the paste crossfade, snap (16ths, 8ths, beats or off) and Undo; each lane has M, S, its **FX** and **PLUGINS** (they open their drawer under the lane, as on the main screen) and the envelope key for its volume envelope, and **RIFF FX** and **MASTER FX** are at the top. There's no save button: every edit goes into the song as you make it, and Ctrl+Z undoes it. Esc or X closes it.
 - **Every riff has its own layers,** like RiffWorks. A layer you add or record in the chorus exists only in the chorus, and a riff can have up to 99. A new song or riff starts with no layers, just the drums and bass, like RiffWorks: press record and your first take makes a layer (or use **+ ADD LAYER** to name one first). **DUPLICATE** copies a riff with its layers and takes. Right-click a layer > **Copy to riff** puts it on the other riff's layer with the same name, or adds one. With more layers than fit, scroll the list (or use the SCROLL knob); **↑ ↓** arm the layer above or below and scroll to it.
   - Songs from before 2.4.0 had one set of layers for the whole song. When you open one, each riff keeps the layers it has recordings on (a riff with none keeps them all). Songs saved by 2.4.0 still open in older versions.
 - **Every layer has an icon,** like RiffWorks: the instrument on it. It goes by the layer's name at first ("Bass", "Vox", "Acoustic L"...). Click it to pick another of the 17, for this layer or for every layer with that name in the song.
-- **Every riff has its own tempo, length and time signature** (1 to 16 beats a bar), so a song can go from a 4/4 verse at 120 BPM into a 3/4 bridge at 150. The drums, metronome and count-in follow each riff. A new riff starts with the tempo, time signature, length and tone of the riff you had selected.
+- **Every riff has its own tempo, length and time signature** (1 to 16 beats a bar, over 4, 8 or 16 since 2.4.5; the tempo always counts quarter notes), so a song can go from a 4/4 verse at 120 BPM into a 3/4 bridge at 150. The drums, metronome and count-in follow each riff. A new riff starts with the tempo, time signature, length and tone of the riff you had selected.
+- **Recordings follow the tempo** (2.4.5): change a riff's tempo and its recorded layers are time-stretched to it a moment later, without changing pitch (with their clean guitar, for re-amping). Undo keeps them as they were. Each stretch starts from the original recording, which is saved with the song, and back at the recorded tempo the layer plays the original. Best within about 25% faster or slower. Uses [Signalsmith Stretch](https://github.com/Signalsmith-Audio/signalsmith-stretch) (MIT).
 - **Every riff has its own mix and tone, too.** Each layer's volume, pan, mute and solo, the drum lane's volume, mute and solo, the Virtual Drummer's pattern and the **AMP RACK** tone all belong to the riff you're looking at. So a guitar can sit on the left in the verse and on the right in the chorus. **MIX TO ALL RIFFS** (beside the layers) gives every riff's layers the mix of this riff's layer with the same name, and **COPY TO ALL RIFFS** (on AMP RACK) copies this riff's tone to every riff, when you do want them the same. While a song plays, your guitar goes through the tone of the riff that's playing. The drum kit and the PLUGINS chain are the same for the whole song. Recorded takes don't stretch, so if you change the tempo or time signature of a riff that already has takes, RiffForge reminds you.
 - **LEAD IN:** no count-in, or 1 to 4 bars of clicks before recording starts.
-- **ARM:** which layer records next. Click an armed layer's **R** button again (or press its number again) to disarm it, or pick **NONE**.
+- **ARM:** which layer records next. Click an armed layer's **REC** key again (or press its number again) to disarm it, or pick **NONE**.
 - **TAKES:** **SINGLE** records one pass of the riff. **LOOP** keeps the riff going and records pass after pass until you press stop. Take 1 goes on the armed layer, and each take after it gets a new layer ("Rhythm Take 2", "Rhythm Take 3"...) with the same volume and pan. With **MUTE** lit (next to TAKES), the extra layers are muted so they don't all play at once: solo one to hear it, and keep or delete whichever you like. With **MUTE** off, nothing is muted: you hear every take so far while you record the next, which is handy for stacking parts. You can flip **MUTE** any time, even mid-session: the takes recorded so far are muted or unmuted along with the ones to come (key **H**, or a foot switch).
 
   <img src="docs/screenshots/loop-mute.png" width="230" alt="TAKES set to LOOP, with MUTE next to it"> A pass you stop partway through is dropped, and **Undo** removes the whole session.
@@ -224,13 +242,14 @@ The window follows the classic RiffWorks layout: three hardware-style sections, 
   <img src="docs/screenshots/tap-tempo.png" width="360" alt="Tap Tempo window">
 - The tape across the top shows bars and beats with the playhead.
 - Tabs:
-  - **LAYERS:** the recorded layers, with mute, solo, volume and pan for this riff. The Virtual Drummer and the Virtual Bassist have lanes above them while they are on in this riff, marked with a spark where layers have **R**; click it to open their tab. **+ DRUMMER** and **+ BASSIST** under the lanes switch them on when they are off.
+  - **LAYERS:** the recorded layers, with mute, solo, volume and pan for this riff. The Virtual Drummer and the Virtual Bassist have lanes above them while they are on in this riff, marked with a spark where layers have **REC**; click it to open their tab. Switch them on in their own tabs (VIRTUAL DRUMMER, VIRTUAL BASSIST).
   - **VIRTUAL DRUMMER:** RiffForge's built-in drums. Pick a **KIT** (Black Pearl, Red Zeppelin, Classic, or a kit you've downloaded) for the whole song, then a **SESSION** (a groove, by genre), its **PART** and the step grid for each riff. **MORE KITS...** opens the Drum Kits window, where you download, use and delete the optional kits. To play your own drum plugin instead (Kontakt, EZdrummer, Superior Drummer, Addictive Drums...), see [Drum plugins](#drum-plugins). New songs start with Black Pearl; songs made before 1.8.0 keep the Classic kit until you change it.
   - **AMP RACK:** this riff's guitar tone: a classic amp or a NAM capture, a classic cab or an IR, and effects, with presets and A/B tone slots. **BROWSE TONE3000** and **MY TONES...** open the Tones window. The **RE-AMP** strip along the bottom changes the tone of takes you've already recorded (see [Re-amping](#re-amping)).
-  - **PLUGINS:** your VST3/AU chain.
-  - **TUNER**
+  - **PLUGINS:** your VST3/AU chain (Legacy VST too on Windows).
+  - **TUNER:** chromatic, or a tuning (Standard, Drop D, half and whole step down, Drop C#/C/B, DADGAD, Open D/G/E, 7-string, bass and 5-string bass; 2.4.5) that shows which string you're playing and measures against it. **A4 =** 430 to 450 Hz, and **STROBE** for strobe bands instead of the needle (2.4.5).
   - **SETTINGS:** audio device, guitar input, latency compensation, app updates, the **Foot switch** (see [Foot switch](#foot-switch)), **Folders**, and a **Diagnostic log** for troubleshooting.
-    - **Folders:** choose where **Projects** start (save, open, share a riff, import riffs and RiffWorks imports; the default is `Documents/RiffForge`) and where **Exports** start (audio, stems and MIDI; the default is the projects folder). **Crash recovery** is where the copy of unsaved work is kept (the default is RiffForge's own folder on this computer); keep it on an internal drive, because if it's on a USB or network drive that isn't connected when RiffForge closes unexpectedly, there's no copy to bring back. **RESET** goes back to the default. If a chosen folder can't be found (a drive that's unplugged, say), RiffForge uses the default until it's back.
+    - **Folders:** choose where **Projects** start (save, open, share a riff, import riffs and RiffWorks imports; the default is `Documents/RiffForge`) and where **Exports** start (audio, stems and MIDI; the default is the projects folder). **Crash recovery** is where the copy of unsaved work is kept (the default is RiffForge's own folder on this computer); keep it on an internal drive, because if it's on a USB or network drive that isn't connected when RiffForge closes unexpectedly, there's no copy to bring back. **RESET** goes back to the default. If a chosen folder can't be found (a drive that's unplugged, say), RiffForge uses the default until it's back. **Recordings** (2.4.5, a scratch disk) is off by default: choose a folder, on an external drive if you like, and every take is also written there as a 24-bit WAV while you record it, with its dry guitar beside it as "(dry)", so it's on disk the moment you play it even if something crashes mid-take. Loop takes go into one file, pass after pass. The take still goes into the song as always; **OFF** stops writing the files. If the folder can't be found when you record, the take is recorded into the song only and RiffForge says so.
+    - **Send feedback** (2.4.5): **FEEDBACK...** here, or **Send feedback...** in the **?** menu, sends a bug report, idea or anything else to the RiffForge team on [CloudForge](https://thecloudforge.io). No account needed. It shows exactly what goes with it before you send: RiffForge's version, your operating system, your audio settings (driver, device, sample rate, buffer, latency offset and whether it's calibrated), and your processor and memory. You can add an email address for a reply and the end of your diagnostic log.
     - **Diagnostic log:** when it's on, RiffForge writes `RiffForge diagnostic log.txt` to your Desktop. The log contains your OS and hardware, the audio devices your computer lists, the device setup each time it changes, where any latency comes from (the driver, buffer, amp rack, each plugin and the extra offset, with likely causes flagged), your theme, panel and glow settings and window size, and when recording starts and stops. It contains no audio, songs or song names, and nothing is sent anywhere. Turning it on shows exactly what it collects first.
 - Each tab has a status light, lit when that part is in use and grey when it isn't:
   - LAYERS: the riff has recordings (red while recording)
@@ -245,7 +264,7 @@ The window follows the classic RiffWorks layout: three hardware-style sections, 
 - Input on/off and the input channel, with an input LED meter.
 - The guitar button turns monitoring on and off.
 - CLICK sets metronome volume. GAIN sets input gain.
-- LEVELS shows the output meter. **LOAD** shows how hard the audio is working, green to red. If it stays near the top while you play, or your audio driver reports dropouts, RiffForge suggests what helps: a bigger buffer in SETTINGS, plugging in a laptop, or turning off amps and effects you aren't using. SETTINGS also shows how much memory the song's audio uses.
+- LEVELS shows the output meter. Its style is up to you in **LOOK** under **LEVELS METER**: Classic (as before), Fine, Desk, Thin, Peak + RMS or Smooth, with how fast the level falls, how long the peak mark stays and how fast it falls after that; a preview plays a test riff while you choose. (Bloom in the Window keeps its own bars.) **LOAD** shows how hard the audio is working, green to red. If it stays near the top while you play, or your audio driver reports dropouts, RiffForge suggests what helps: a bigger buffer in SETTINGS, plugging in a laptop, or turning off amps and effects you aren't using. SETTINGS also shows how much memory the song's audio uses.
 
 **Getting started**
 1. **Settings:** pick your interface and a buffer of 64–256 samples, then turn **INPUT** on (use headphones).
@@ -255,9 +274,9 @@ The window follows the classic RiffWorks layout: three hardware-style sections, 
 5. Drag riffs onto the song timeline and press the song play button.
 6. Use **MIX DOWN** to export. An **Exporting** window shows how far along it is and which file it's on (the mix, then each stem), with **Cancel**; a message with **Show** says when it's done.
 
-**Keyboard:** Space = play/stop (pause/carry on while the song plays) · R = record · M = metronome · H = mute/hear loop takes · C = comp the armed layer · 1–9 = arm layer · ↑ ↓ = arm the layer above/below · ← → or Page Up/Down = previous/next riff · Delete = delete the armed layer · Esc = stop · Ctrl/Cmd + S / Shift+S / O / N / E = save / save as / open / new / export · Ctrl/Cmd + Z / Shift+Z (or Y) = undo / redo
+**Keyboard:** Space = play/stop (pause/carry on while the song plays) · R = record · M = metronome · H = mute/hear loop takes · C = comp the armed layer · 1–9 = arm layer · ↑ ↓ = arm the layer above/below · ← → or Page Up/Down = previous/next riff · Delete = delete the armed layer · Esc = stop (in the layer editor, when stopped: close it) · in the layer editor, Ctrl/Cmd + X / C / V = cut / copy / paste the selected part, Delete = remove it · Ctrl/Cmd + S / Shift+S / O / N / E = save / save as / open / new / export · Ctrl/Cmd + Z / Shift+Z (or Y) = undo / redo
 
-**If takes sound late or early:** RiffForge already corrects for the latency your driver reports. If takes still sound a bit off against the drums, adjust **Extra offset** in Settings (positive if late, negative if early).
+**If takes sound late or early:** RiffForge already corrects for the latency your driver reports. If takes still sound a bit off against the drums, adjust **Extra offset** in Settings (positive if late, negative if early). Or press **CALIBRATE...** (2.4.5): with a cable from an output to the guitar input (or the guitar cable held to a headphone), RiffForge plays clicks, measures how long they take to come back, and sets the offset for that audio device in every song.
 
 ### Undo and redo
 The two arrows at the bottom right (or **Ctrl/Cmd+Z** and **Shift+Ctrl/Cmd+Z**) take back what you did, one step at a time, and do it again. They work while the riff or the song plays, but not while you record.
@@ -270,13 +289,22 @@ The two arrows at the bottom right (or **Ctrl/Cmd+Z** and **Shift+Ctrl/Cmd+Z**) 
 - While you type in a text field, **Ctrl/Cmd+Z** undoes the typing.
 
 ### Stems
-**MIX DOWN** > *Also export stems* writes one file per **layer name**, plus the drums (and the bass, when the Virtual Bassist plays). "Guitar 2" in the verse and "Guitar 2" in the bridge go into one Guitar 2 file, at their places in the song, repeats included. Every stem runs the whole song, with silence where that layer isn't playing, so they line up when you drop them into Logic, Cubase, Reaper or any other DAW. Name a part the same in every riff and it's one stem.
+**MIX DOWN** > *Also export stems* writes one file per **layer name**, plus the drums (and the bass, when the Virtual Bassist plays). "Guitar 2" in the verse and "Guitar 2" in the bridge go into one Guitar 2 file, at their places in the song, repeats included. Every stem runs the whole song, with silence where that layer isn't playing, so they line up when you drop them into Logic, Cubase, Reaper or any other DAW. They all end where the mix does. Name a part the same in every riff and it's one stem.
 
 *Dry stems too* adds each layer's clean guitar as you played it (before the amp and effects), at full volume in the centre, to re-amp in another program. Takes recorded before RiffForge 2.2, and RiffWorks imports, don't have a clean guitar.
 
 *Drums as MIDI too* adds the drums as a MIDI file. You can also export it on its own: **VIRTUAL DRUMMER > SESSION > Export the song's drums as MIDI...**. It holds the whole arrangement, repeats included, as the Virtual Drummer plays it (swing, intensity, accents and ghost notes, fills, the crash where a new riff starts), with each riff's tempo and time signature and a marker at each riff. General MIDI notes work with BFD, Superior Drummer, EZdrummer, Addictive Drums and most others; or choose your drum plugin's notes (as set under **NOTES...**). For an imported RiffWorks song, that's its transcribed InstantDrummer performance, ready for your own drum sounds.
 
 WAV and FLAC keep the sample rate the song was recorded at, and **WAV 32-bit float** keeps every sample exactly as it was mixed.
+
+### Share to CloudForge
+New in 2.4.5. **[CloudForge](https://thecloudforge.io)** is RiffForge's free, open-source website for songs and riffs made in RiffForge.
+
+1. **Connect once.** Make an account at thecloudforge.io (free, 16+, two-factor sign-in required). In RiffForge, **MIX DOWN** > **Share to CloudForge...** > **CONNECT TO CLOUDFORGE...** opens the site's Connect page; check the code and press Connect. Your password never goes into the app: it gets its own key, kept in the system password store (Windows Credential Manager, macOS Keychain, Linux secret service when installed), renewed automatically and expired after 90 days unused. Up to 5 computers, listed by name in the site's **Settings > Connected apps**; **DISCONNECT** removes this one.
+2. **Fill in the details.** The whole song, or just the selected riff (played once, up to 60 s, in CloudForge Riffs). Title and genre are required; tunings, guitars and a description are optional. Tick **This is a remix** and pick the original (search, paste its link or pick from favorites; filled in automatically for projects downloaded from CloudForge). **Explicit** adds a badge and says what it's about. **Allow remixing** (off by default) adds the RiffForge project (up to 25 MB) for anyone to download; without it, only the mix and a small details file go up (tempo, riffs, layers, effects, kit, bass, gear, credits), never takes or plugin settings.
+3. **Share.** A **Check before you share** page shows your answers and what's uploaded (BACK keeps everything; closing the window keeps what you typed for next time). After you agree, RiffForge renders the mix at -14 LUFS as OGG (160 kbps) with its waveform and uploads it; the song's page opens when it's up. Nothing is public until every file has arrived, and Cancel works at any point.
+
+Uploads are checked file by file (exact size, file type and a SHA-256 fingerprint). A file that fails is sent again up to 3 more times; a failed or cancelled share is removed from the site at once so it doesn't use your 500 MB; and every share from RiffForge is announced in the site's bell and by email (at most hourly, can be switched off). Edit, add lyrics (timed LRC lines follow along) or delete a song from its page.
 
 ### Re-amping
 Every take you record keeps your **dry guitar**: the signal as it came in, before the AMP RACK and PLUGINS. So a take's tone isn't final; you can change it any time, like re-amping in a studio.
@@ -288,23 +316,30 @@ On **AMP RACK**, the **RE-AMP** strip along the bottom does it:
 
 The dry guitar is kept with the new take, so you can re-amp it again and again. It's saved in the song (as mono FLAC, so songs grow by about half again). Takes recorded before 2.2 don't have a dry guitar, so they can't be re-amped.
 
-### FX: each layer, LAYER FX and FX4ALL
+### FX: each lane, RIFF FX and MASTER FX
 Add effects to what you've recorded, for mixing. There are **FX strips** in three places, and they all work the same way:
-- **A layer's FX:** the **FX** button on each layer. On that layer's recorded sound, before its volume and pan.
-- **LAYER FX:** next to **+ ADD LAYER**. On the whole riff: its layers (after their own FX) and, with **Drums and bass too** ticked (the default), its drums and bass. While it's on, the button lights **cyan** and every layer's FX button in that riff shows a cyan bar and dot.
-- **FX4ALL:** the tab after TUNER. On every riff in the song, on top of each riff's LAYER FX, just before the master limiter. Switches choose whether the Virtual Drummer and Virtual Bassist go through it. While it's on, every FX button glows **orange** around its edge.
+- **FX:** the **FX** key on each lane: every layer, and the Virtual Drummer's and Bassist's lanes. It opens a drawer under the lane with that lane's FX, on its sound before its volume and pan; the same key, or **CLOSE** in the drawer, closes it again (the effects stay on). In the flat themes the drawers take the theme's colours; OG keeps its wood and metal look.
+- **RIFF FX:** the **RIFF FX** tab at the top switches it on in the riff you're on (it's off in a new riff). It then has a lane of its own after the layers, with **ON**, **M** (mute it for a moment) and its **FX** key. It works on the whole riff: its layers (after their own FX) and, with **DRUMS** and **BASS** in its drawer, its drums and bass. While it has anything on, every layer's FX key has a cyan lamp.
+- **MASTER FX:** at the top, after **RIFF FX**. On every riff in the song, just before the master limiter, and on the Virtual Drummer and Virtual Bassist unless you untick them. While it has anything on, every FX key has an orange ring.
 
-(Before 2.4.4, LAYER FX was called RIFF FX, and FX4ALL was the SONG FX button.)
+(In 2.4.4, RIFF FX was called LAYER FX and MASTER FX was called FX4ALL. Before that, MASTER FX was the SONG FX button.)
 
-![A layer's FX strip](docs/screenshots/fx-layer.png)
+**Plugins per lane:** the **PLUGINS** key beside **FX** opens a drawer with that lane's own plugins (VST3, AU on a Mac, or Legacy VST on Windows), after its FX. RIFF FX has one too, after its FX, on the whole riff. **+ ADD PLUGIN** adds one, **OPEN EDITOR** shows its own window, and each can be switched off, moved up or down, or removed. They're saved with the song, settings included. The **PLUGINS** tab is still the chain for your guitar while you play and record.
 
-Each strip has seven effects in a fixed order: **Filter** (low-, high- or band-pass) → **Drive** (soft, hard clip, fuzz, bit crush) → **EQ** (low shelf, a movable mid, high shelf) → **Compressor** → **Modulation** (chorus, flanger, tremolo, vibrato) → **Delay** (free, or in time with the riff: 1/4, 1/8, dotted 1/8, 1/16, 1/4 triplet; ping-pong) → **Reverb**. Click an effect's name to switch it on; turning a knob on one that's off switches it on too. An FX button lights up when its strip has anything on, and its tooltip says what.
+**Copy FX from lane to lane:** right-click a lane (or its **⋯** menu) and choose **Copy FX and plugins**, then **Paste FX and plugins here** on another lane: both, the FX only, or the plugins only. The recording, volume and pan stay as they are.
+
+Each strip has seven effects in a fixed order, with everything RiffWorks' own effects had (2.4.5): **Filter** (low-, high- or band-pass; fixed, **envelope** auto-wah, or a 4, 6 or 8-step **sequence** in time with the riff) → **Drive** (soft, hard clip, fuzz, bit crush, or **3 bands** with their own level, compression and distortion, like TripWire) → **EQ** (low and high shelves and a mid at frequencies you set, a low cut and a high cut) → **Compressor** → **Modulation** (chorus, flanger, phaser, tremolo, vibrato, auto-pan, and low-, band- and high-pass sweeps, on a sine, triangle, square, saw or random shape, free or in time with the riff, triplets included) → **Delay** (free, or in time with the riff: 1/4, 1/8, dotted 1/8, 1/16, and 1/4, 1/8 or 1/16 triplets; ping-pong; or **4 taps**, like 4x4, each with its own level and time, two of them bouncing from side to side; damping) → **Reverb** (room, hall, plate, spring, shiny). Click an effect's name to switch it on; turning a knob on one that's off switches it on too. An FX button lights up when its strip has anything on, and its tooltip says what.
 
 - Effects are live: nothing is written into your takes, so you can change them any time, and **Undo** takes back every change.
 - None of them delays the sound, so layers stay in time.
-- **COPY TO ALL LAYERS** in a layer's strip gives its FX to the other layers in this riff. **ALL OFF** in LAYER FX switches off everything in the riff: LAYER FX and every layer's own FX (the settings are kept). (**MIX TO ALL RIFFS** copies volume, pan, mute and solo, not FX.)
-- **MIX DOWN** includes all of them. **Stems** include each layer's FX and LAYER FX, but not FX4ALL.
+- **COPY TO ALL LAYERS** in a layer's FX gives them to every other layer in the riff. (**MIX TO ALL RIFFS** copies volume, pan, mute and solo, not FX.)
+- **ALL OFF** switches a strip's effects off and keeps their settings. In RIFF FX it switches off each layer's own FX in the riff too. **ON** on a lane's FX switches its FX as a whole, the same way.
+- **PRESETS** (2.4.5) in every FX strip: twelve built in (Slapback, Dotted-eighth echo, Dub echo, Big room, Ambient swell, Wide chorus, Jet flanger, Tremolo, Tight comp, Telephone, Lo-fi, Bright and present), plus your own, saved by name in RiffForge's settings for every song.
+- **MIX DOWN** includes all of them. **Stems** include FX and RIFF FX, but not MASTER FX.
 - They're saved with the song. Older versions of RiffForge ignore them.
+
+### Bouncing layers
+**Bounce layers** (2.4.5): right-click a layer, choose **Bounce layers to a new layer...**, tick the layers to mix, and they become one new **Bounce** layer as they sound now (volume, pan, volume envelope, FX and plugins; tails from the end come round into the start). The originals are muted (an option) and kept; RIFF FX, RIFF GAIN and MASTER FX still play on top. Undo takes it back.
 
 ### Importing audio and REX loops
 Right-click a layer and choose **Import audio...**, or drop a file anywhere on RiffForge, to put audio into a layer of the riff you're on (a dropped file goes into the first empty layer, or a new one). **Undo** puts the layer back.
@@ -344,6 +379,8 @@ Record and play hands-free. Under **SETTINGS → Foot switch**, **SET UP...** op
 - Out of the box, a keyboard's **sustain pedal** (CC 64) records and its **soft pedal** (CC 67) plays and stops. The window shows the last message it heard, to help with setup.
 
 Your pedals are remembered for every song. Pedals that act like a **computer keyboard** (page turners and the like) need no setup: Space plays and stops, R records, and the arrow keys or Page Up/Down switch riffs.
+
+**MIDI learn (knobs and faders):** right-click **MASTER**, the metronome's **CLICK**, a layer's volume or pan fader, or the drum or bass lane's volume, and choose **MIDI learn**. Then turn a knob or move a fader on your controller: it now moves that control, end to end. It listens on the same MIDI input as the foot switch. One controller knob moves one control (learning it for another control moves it over), and **Forget its MIDI control** on the same menu lets it go. Layer faders are learned by layer number, so "layer 2 volume" follows layer 2 in every riff. What you learn is remembered for every song.
 
 ### Amp Rack: NAM captures, IRs and TONE3000
 The **AMP RACK** tab plays your guitar through a **NAM capture** ([Neural Amp Modeler](https://www.neuralampmodeler.com)): a trained model of a real amp, pedal or full rig. Both kinds play: **NAM** (A1, the original) and **NAM2** (A2, newer and lighter on your computer). The cab can be a **cab impulse response** (IR, a .wav). You don't need plugins for a great tone.
@@ -537,7 +574,7 @@ What comes across exactly:
 - every riff, with its name, exact tempo (fractional tempos like 117.5 BPM too, so riffs loop just as they did), length in bars, time signature and notes (riffs at different tempos in one song too)
 - every riff's own layers, as in RiffWorks: each take (16-bit and 32-bit) with its volume, pan, mute and solo, named from RiffWorks' layer icons ("Rhythm Guitar"), and with the icon closest to the one it had
 - duplicated riffs, and the song timeline (a block that plays a riff twice becomes a block with 2 repeats)
-- every time signature: x/4 riffs as they are (1 to 16 beats a bar); others become x/4 riffs exactly as long, because RiffWorks counts its tempo in quarter notes (64 bars of 4/16 become 16 bars of 4/4; 6/8 becomes 3/4; 7/8 or 9/8 count eighths at double the tempo), noted in the riff's notes
+- every time signature: x/4 riffs as they are (1 to 16 beats a bar); others become x/4 riffs exactly as long, because RiffWorks counts its tempo in quarter notes (64 bars of 4/16 become 16 bars of 4/4; 6/8 becomes 3/4), noted in the riff's notes. Since 2.4.5, signatures like 7/8, 9/8 or 7/16 come across as they are, at RiffWorks' tempo
 
 **The drums.** RiffWorks doesn't save InstantDrummer's audio in a song, only which drummer and part played and how hard. So:
 - If the song has a **bounce of the whole song** (made with Mix To Riff), the drums are in it. RiffForge rebuilds the guitars from the layers, takes them out of the bounce, and transcribes what's left (kick, snare, toms, hi-hats, ride and crashes) into each riff's Virtual Drummer part, as it was played: a **WHOLE RIFF** part, every bar of it, fills included. When a riff is played several times in the song, its part is the pass most like the others. The drums play as loud, next to the guitars, as they were in the bounce.
@@ -553,11 +590,13 @@ Each riff's notes say which InstantDrummer part it had, so you can pick another 
 
 ![Drums transcribed from RiffWorks' drum stem in the Virtual Drummer](docs/screenshots/riffworks-drums.png)
 
-Some things work a little differently. RiffWorks' own effect settings aren't in the file, but your takes were recorded with the tone you heard, so they sound as they did. Riffs over 64 bars are split into parts, and song blocks that started partway into a riff start at its beginning. A list of anything like this appears when the import finishes.
+Some things work a little differently. RiffWorks' riff and layer effects (2.4.5) come across as RIFF FX and the layers' FX, with their settings; the import log says anything that came across differently. Your takes were recorded with the tone you heard (the amp and input effects), so they sound as they did. Riffs over 64 bars are split into parts, and song blocks that started partway into a riff start at its beginning. A list of anything like this appears when the import finishes.
 
 **The import summary** shows what came across at a glance: the number of riffs, layers and song blocks and the song's length; a **song map** of the arrangement (hover a block for its riff, tempo and length); the song's **tempos and time signatures** (ones RiffWorks had in another meter, like 7/8, are marked); and the **drums**, as a ring of where each riff's drums came from: transcribed from RiffWorks' drum stems, the song's export or its bounce (what InstantDrummer really played), or a RiffForge pattern standing in. Then every riff in a table, with its tempo, time signature, bars, layers and a drums badge.
 
-It also gives the import a **grade** (A+ to F) from its takes (40%), drums (40%: InstantDrummer's real drums count fully, a stand-in pattern half) and timing (20%), and says which of the drum stems, a bounce in the song and the song's export it found. **Cancel import** lets the import go and returns to the start window; **Save later** keeps it open, unsaved, to look around first.
+It also gives the import a **grade** (A+ to F) from its takes (35%), drums (35%: InstantDrummer's real drums count fully, a stand-in pattern half), timing (15%) and, from 2.4.5, effects (15%: the riff and layer effects that were on, brought across with their settings), and says which of the drum stems, a bounce in the song and the song's export it found. **Cancel import** lets the import go and returns to the start window; **Save later** keeps it open, unsaved, to look around first.
+
+From 2.4.5, the song also keeps its import summary (the grade, each riff's tempo, time signature, layers, drums and effects, and the notes) and remembers that it came from RiffWorks. Songs imported with an earlier version don't have this: import them again in 2.4.5 or later to get it.
 
 **For the best import**, bring a recording of the song so RiffForge can hear InstantDrummer's real drums (the [user guide's checklist](https://webdevhero2010.github.io/RiffForge/#riffworks-best-import) has the details):
 1. Export each song's layers from RiffWorks and keep the `Layers` folder next to the song (each riff's drums on their own: the cleanest source).
@@ -579,7 +618,7 @@ cmake -S . -B build -DRIFFFORGE_TESTS=ON
 cmake --build build --config Release --target RiffForgeTests
 build/RiffForgeTests_artefacts/Release/RiffForgeTests
 ```
-The tests are headless. They cover song and stem rendering, every one of RiffForge's own drum patterns, the pattern library, importing MIDI drum grooves (played, swung, too long, and files that can't be used), odd time signatures, every amp preset staying within full scale, and save/load (including Share Riff files and Electron-version files). They play NAM and NAM2 captures at 48 and 44.1 kHz, run the Amp Rack with a capture into an IR cab, check every path through the rack has the same latency, and read canned TONE3000 answers (sign-in links, PKCE, tone lists, model choice). They also check the live record path against a simulated audio device, to confirm latency compensation lands a note exactly on the beat, including in every take of a loop recording, that MUTE can be flipped mid-session, and that each take's dry guitar lines up with it. They check re-amping (HEAR IT live and in time, PRINT TONE lined up, with tails carried round the loop), comping (splitting and merging pieces, equal-power crossfades, saving the takes a comp uses), punch-in (the take plays on outside the punch range), foot switch presses, latching pedals and learning, and RiffWorks imports (made-up .rws songs: takes read sample for sample, mix, long riffs split, the timeline, InstantDrummer styles, levels and headroom, riffs exported on their own, and drums transcribed exactly from a bounce with guitars in it, as a whole riff and as loud as they were), and WHOLE RIFF drum parts (following the riff's length, and saving parts longer than 8 bars). They install a small SFZ drum kit to check downloadable kits (unpacking, playing, choke groups, deleting, and falling back to Black Pearl). Finally, they build a small real VST3 plugin and use it to check that RiffForge can scan, load, process audio through, bypass, and save and restore a plugin.
+The tests are headless. They cover song and stem rendering, every one of RiffForge's own drum patterns, the pattern library, importing MIDI drum grooves (played, swung, too long, and files that can't be used), odd time signatures, every amp preset staying within full scale, and save/load (including Share Riff files and Electron-version files). They play NAM and NAM2 captures at 48 and 44.1 kHz, run the Amp Rack with a capture into an IR cab, check every path through the rack has the same latency, and read canned TONE3000 answers (sign-in links, PKCE, tone lists, model choice). They also check the live record path against a simulated audio device, to confirm latency compensation lands a note exactly on the beat, including in every take of a loop recording, that MUTE can be flipped mid-session, and that each take's dry guitar lines up with it. They check re-amping (HEAR IT live and in time, PRINT TONE lined up, with tails carried round the loop), comping (splitting and merging pieces, equal-power crossfades, saving the takes a comp uses), punch-in (the take plays on outside the punch range), foot switch presses, latching pedals and learning, MIDI learn (binding, moving a fader end to end, saving, handing over from the foot switch), and RiffWorks imports (made-up .rws songs: takes read sample for sample, mix, long riffs split, the timeline, InstantDrummer styles, levels and headroom, riffs exported on their own, and drums transcribed exactly from a bounce with guitars in it, as a whole riff and as loud as they were), and WHOLE RIFF drum parts (following the riff's length, and saving parts longer than 8 bars). They install a small SFZ drum kit to check downloadable kits (unpacking, playing, choke groups, deleting, and falling back to Black Pearl). Finally, they build a small real VST3 plugin and use it to check that RiffForge can scan, load, process audio through, bypass, and save and restore a plugin.
 
 ## Code layout
 ```
@@ -600,7 +639,7 @@ Source/AiDrummer*.*       The AI Drummer: hearing a riff's rhythm, the Drumify m
 Source/VirtualBassist.*   The Virtual Bassist: hearing a riff's notes and chords, writing bass lines
 Source/Bass*.*            The bass sounds (built in and downloaded) and the VIRTUAL BASSIST tab
 Tools/basses/             Makes the built-in Growlybass Lite from Growlybass
-ThirdParty/               Airwindows effects and the Cloud Seed reverb (MIT), WavPack decoding (BSD), VelociLoops REX reader (Unlicense)
+ThirdParty/               Airwindows effects and the Cloud Seed reverb (MIT), WavPack decoding (BSD), VelociLoops REX reader (Unlicense), Signalsmith Stretch and Linear (MIT), FST plugin headers (GPLv3+)
 Source/NamAmp.*           Plays NAM captures (A1 and A2), resampling when the device isn't at the capture's rate
 Source/ToneLibrary.*      Your NAM captures and IRs, with where they came from
 Source/Tone3000.*         TONE3000 sign-in (OAuth with PKCE), browsing and downloads
@@ -618,13 +657,16 @@ Source/SfzKit.*           Plays downloaded drum kits through sfizz
 Source/KitLibrary.*       The downloadable kit catalogue: download, unpack, check and delete
 Source/KitManager.*       The Drum Kits window
 Source/PluginScanner.*    Scans plugins in a separate helper process
+Source/VstFormat.*        Legacy VST (VST2) plugins on Windows: starts a helper program for each and talks to it
+Source/VstHostApp.cpp     That helper program, RiffForge-vsthost.exe
+Source/VstBridge.h        What the two say to each other
 Source/Ambient*.*         The animated theme backgrounds
 Source/Project.*          Data model and .riffforge file format
 Source/History.*          Undo and redo: the song's states, what changed between them, and which plugins to bring back
 Source/RiffWorks.*        Opening RiffWorks songs (.rws)
 Source/DrumTranscriber.*  Drum audio to Virtual Drummer hits (for RiffWorks bounces)
 Source/Widgets.h          Hardware skin: brushed panels, screws, chrome knobs, keycaps, LCDs, VU + LED meters
-Tests/                    Headless engine tests + a tiny VST3 used to test hosting
+Tests/                    Headless engine tests + a tiny VST3 and Legacy VST used to test hosting
 ```
 
 ## License
@@ -638,9 +680,13 @@ RiffForge is built on [JUCE](https://juce.com), which is used under its AGPLv3 o
 
 **Effects:** the Amp Rack's Airwindows effects (SoftGate, DigitalBlack, Gatelope, ChorusEnsemble, StereoChorus, Vibrato, TapeDelay2, Doublelay, kPlateA, kGuitarHall2, Chamber2) are by Chris Johnson ([airwindows.com](https://www.airwindows.com), MIT), in the [airwin2rack](https://github.com/baconpaul/airwin2rack) form by Paul Walker and contributors (MIT). The Cloud reverb is the [Cloud Seed core](https://github.com/GhostNoteAudio/CloudSeedCore) by Ghost Note Audio (MIT); RiffForge isn't made by Ghost Note Audio. Both are in [ThirdParty](ThirdParty) with their licences.
 
+**Time-stretching:** [Signalsmith Stretch](https://github.com/Signalsmith-Audio/signalsmith-stretch) and [Signalsmith Linear](https://github.com/Signalsmith-Audio/linear) by Geraint Luff / Signalsmith Audio Ltd (MIT), in [ThirdParty](ThirdParty) with their licences.
+
 **Lettering:** "THE RIFFFORGE PROJECT" above the transport keys uses letter outlines from the [Syncopate](https://fonts.google.com/specimen/Syncopate) typeface by Brian J. Bonislawsky, Astigmatic (Apache License 2.0), converted to vector paths; see [ThirdParty/syncopate](ThirdParty/syncopate) for its licence and the changes. No font file is included.
 
 **REX loops:** `.rx2`, `.rex` and `.rcy` files are read with [VelociLoops](https://github.com/kunitoki/VelociLoops) by kunitoki (the Unlicense: public domain), a clean-room implementation of the format; it isn't made or endorsed by Reason Studios. It includes Takuya Ooura's FFT package (free for any use). It's in [ThirdParty/velociloops](ThirdParty/velociloops) with its licence and the one change RiffForge makes (a lower length limit, so a damaged file can't use gigabytes of memory). REX, REX2 and ReCycle are trademarks of their owner.
+
+**Legacy VST (VST2) plugins:** `RiffForge-vsthost.exe` is built with the headers of [FST](https://git.iem.at/zmoelnig/FST) by IOhannes m zmölnig (GNU GPL version 3 or later), a description of the plugin interface made without Steinberg's SDK. RiffForge doesn't contain or use the VST2 SDK. They're in [ThirdParty/fst](ThirdParty/fst) with the licence and RiffForge's changes.
 
 **WavPack:** RiffWorks takes saved as WavPack (`.wv`) are read with the decoding part of [WavPack](https://www.wavpack.com) by David Bryant (Copyright (c) 1998–2024 David Bryant, BSD 3-Clause licence), in [ThirdParty/wavpack](ThirdParty/wavpack) with its licence.
 
@@ -666,7 +712,6 @@ Questions or ideas before you start? Ask on the [Discord](https://discord.gg/MGC
 Bug reports, ideas and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Limitations and ideas for next steps
-- VST2 plugins aren't supported (Steinberg no longer distributes the VST2 SDK). Most current plugins ship as VST3.
+- Legacy VST (VST2) plugins work on Windows only. 32-bit ones also need `RiffForge-vsthost32.exe` next to RiffForge, which a 32-bit build of the `RiffForgeVstHost` target makes.
 - The PLUGINS chain is for audio effects, and is the same for the whole song. Instrument plugins can play the Virtual Drummer's drums (see [Drum plugins](#drum-plugins)).
-- Takes don't time-stretch when you change tempo.
-- Possible additions: per-layer plugin inserts, importing audio files onto a layer, time-stretching takes.
+- A lane's plugins aren't latency-compensated: one that delays its sound plays that much late.

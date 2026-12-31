@@ -114,6 +114,12 @@ FootSwitch::Action FootSwitch::handle (const juce::MidiMessage& m)
     // what came in, and whether it's a press
     Binding b;
     bool press = false;
+    if (m.isController() && learning == Action::count && onControl && onControl (m))
+    {
+        last = "CC " + juce::String (m.getControllerNumber()) + " = " + juce::String (m.getControllerValue()) + " (MIDI learn)";
+        if (onMessage) onMessage();
+        return Action::count;
+    }
     if (m.isController())
     {
         const int key = (m.getChannel() - 1) * 128 + m.getControllerNumber();

@@ -57,7 +57,7 @@ Written write (const Project& p, const Plan& pl, int lowestBassNote, std::functi
                 const auto* r = p.findRiff (id);
                 if (r == nullptr) { tick(); continue; }
                 const int beats = r->beatsPerBar, steps = beats * 4 * juce::jmin (r->bars, 4);
-                const double stepSeconds = 60.0 / juce::jmax (1.0, r->bpm) / 4.0;
+                const double stepSeconds = 60.0 / juce::jmax (1.0, r->beatBpm()) / 4.0;
                 std::vector<AiDrummer::Rhythm> heard;
                 for (auto& [buf, sr] : recordings (p, *r, false)) heard.push_back (AiDrummer::detect (*buf, sr, stepSeconds, steps));
                 AiDrummer::Options o;
@@ -73,7 +73,7 @@ Written write (const Project& p, const Plan& pl, int lowestBassNote, std::functi
         const auto* r = p.findRiff (id);
         if (r == nullptr) { tick(); continue; }
         const int beats = r->beatsPerBar, steps = beats * 4 * juce::jmin (r->bars, 8);
-        const double stepSeconds = 60.0 / juce::jmax (1.0, r->bpm) / 4.0;
+        const double stepSeconds = 60.0 / juce::jmax (1.0, r->beatBpm()) / 4.0;
         std::vector<std::vector<Bassist::HeardNote>> heard;
         for (auto& [buf, sr] : recordings (p, *r, true)) heard.push_back (Bassist::hear (*buf, sr, stepSeconds, steps));
         Bassist::Options o;

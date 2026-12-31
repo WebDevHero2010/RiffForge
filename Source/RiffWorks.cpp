@@ -27,6 +27,11 @@ Import combine (std::vector<Import> parts, const juce::String& songName)
     }
     out.project.name = songName;
     out.riffFile = true;
+    {   // (riffs from several RiffWorks files: name them all)
+        juce::StringArray files;
+        for (auto& part : parts) files.addArray (part.files);
+        out.project.importedFrom = importMark ("RiffWorks", files.joinIntoString (", "));
+    }
     std::set<juce::String> used;
     for (auto& part : parts)
     {
@@ -62,6 +67,7 @@ Import combine (std::vector<Import> parts, const juce::String& songName)
     }
     out.blocks = (int) out.project.song.size();
     out.log.insert (0, "RiffWorks riffs put together in one song: " + out.files.joinIntoString (", "));
+    attachReport (out);
     return out;
 }
 
@@ -116,11 +122,12 @@ Import::Grade Import::grade() const
     // the timing: exact, or a time signature shown another way (the same length), or a tempo changed
     double timePoints = 0;
     for (auto& r : riffInfo)
-        timePoints += std::abs (r.rwBpm - r.bpm) > 0.005 && r.rwMeter == juce::String (r.beats) + "/4" ? 0.6     // tempo changed
-                    : r.rwMeter != juce::String (r.beats) + "/4" ? 0.9                                           // 7/8 as 7/4 (same length)
+        timePoints += std::abs (r.rwBpm - r.bpm) > 0.005 && r.rwMeter == juce::String (r.beats) + "/" + juce::String (r.unit) ? 0.6     // tempo changed
+                    : r.rwMeter != juce::String (r.beats) + "/" + juce::String (r.unit) ? 0.9                                           // 7/8 as 7/4 (same length)
                     : 1.0;
     g.timing = riffInfo.empty() ? 100 : (int) std::lround (100.0 * timePoints / (double) riffInfo.size());
-    g.percent = (int) std::lround (0.4 * g.takes + 0.4 * g.drums + 0.2 * g.timing);
+    g.fx = fxEffects > 0 ? (int) std::lround (100.0 * juce::jlimit (0.0, 1.0, fxPoints / fxEffects)) : 100;
+    g.percent = (int) std::lround (0.35 * g.takes + 0.35 * g.drums + 0.15 * g.timing + 0.15 * g.fx);
     g.letter = g.percent >= 97 ? "A+" : g.percent >= 90 ? "A" : g.percent >= 80 ? "B" : g.percent >= 70 ? "C" : g.percent >= 60 ? "D" : "F";
     return g;
 }
@@ -169,6 +176,244 @@ static const std::vector<std::pair<const char*, const char*>>& sessionStyles()
         { "afroisland", "genre:World" },
     };
     return table;
+}
+
+// ---- 2.4.5: RiffWorks' effects as RIFF FX and layer FX. RiffWorks has the same seven: Attaq (AutoWah), TripWire
+// (Overdrive), No Equal (Eq), Stamina (Compressor), Tempest (Modulator), 4x4 (Echo) and SuperTanker (Reverb).
+// An effect is on when its "bypass" key says "on" (that's its power switch, whatever the name says). The
+// compressor, EQ, reverb and TripWire were worked out from real songs; the wah, the modulator and the 4x4's
+// names are from the RiffWorks manual (no song with them on to check against yet), found by the words in them.
+FxStrip effectsFrom (const std::map<juce::String, juce::String>& fx, juce::StringArray& notes)
+{
+    FxStrip f;
+    auto has = [&] (const juce::String& key) { return fx.find (key) != fx.end(); };
+    auto str = [&] (const juce::String& key) { auto it = fx.find (key); return it == fx.end() ? juce::String() : it->second.trim(); };
+    auto val = [&] (const juce::String& key, double def) { auto it = fx.find (key); return it == fx.end() || it->second.trim().isEmpty() || it->second == "off" ? def : it->second.getDoubleValue(); };
+    auto on = [&] (const juce::String& effect) { return str (effect + ".bypass") == "on"; };
+    // the first key of an effect whose name has all these words (any case)
+    auto find = [&] (const juce::String& effect, juce::StringArray words) -> juce::String
+    {
+        const auto from = effect + ".";
+        for (auto it = fx.lower_bound (from); it != fx.end() && it->first.startsWith (from); ++it)
+        {
+            const auto name = it->first.substring (from.length()).toLowerCase();
+            bool all = true;
+            for (auto& w : words) all = all && name.contains (w.toLowerCase());
+            if (all) return it->first;
+        }
+        return {};
+    };
+    auto unit = [] (double v) { return v > 1.0 ? v / 100.0 : v; };   // 0..1 (or a percentage)
+    auto dB = [] (double gain) { return gain > 0 ? 20.0 * std::log10 (gain) : -60.0; };
+    auto freq = [&] (const juce::String& key) { const auto v = str (key); return v.isEmpty() || v == "off" ? 0.0 : v.getDoubleValue(); };
+    auto clampNote = [&] (double v, double lo, double hi, const juce::String& what)
+    {
+        if (v < lo - 1e-6 || v > hi + 1e-6) notes.addIfNotAlreadyThere (what + " was " + juce::String (v, 1) + " in RiffWorks: set to " + juce::String (juce::jlimit (lo, hi, v), 1) + ", as far as RiffForge goes");
+        return juce::jlimit (lo, hi, v);
+    };
+
+    if (on ("Compressor"))
+    {   // Stamina: COMPRESSION (how far below the top it starts: more is a lower threshold), SLOPE (the ratio),
+        // attack and release in ms; it makes up its own gain, so MAKEUP gets about what it takes away
+        auto& c = f.comp;
+        c.on = true;
+        const double amount = val ("Compressor.threshold", 10);
+        c.threshold = (float) -clampNote (amount, 0, 50, "Compressor amount");
+        c.ratio = (float) juce::jlimit (1.0, 20.0, val ("Compressor.ratio", 4));
+        c.attack = (float) juce::jlimit (0.5, 100.0, val ("Compressor.attack", 10));
+        c.release = (float) juce::jlimit (20.0, 1000.0, val ("Compressor.release", 100));
+        c.makeup = (float) juce::jlimit (0.0, 24.0, amount * (1.0 - 1.0 / c.ratio) * 0.5);
+    }
+    if (on ("Eq"))
+    {   // No Equal: low cut, low shelf, a peak, high shelf, high cut. A band with its frequency "off" is off.
+        auto& e = f.eq;
+        e.on = true;
+        if (const double lc = freq ("Eq.LowCutFreq"); lc > 0) e.lowCut = (float) clampNote (lc, 20, 500, "EQ low cut (Hz)");
+        if (const double hc = freq ("Eq.HighCutFreq"); hc > 0) e.highCut = (float) clampNote (hc, 1000, 20000, "EQ high cut (Hz)");
+        if (const double lf = freq ("Eq.LowShelfFreq"); lf > 0)
+        {
+            e.lowFreq = (float) clampNote (lf, 40, 500, "EQ low frequency (Hz)");
+            e.low = (float) clampNote (val ("Eq.LowShelfGain", 0), -15, 15, "EQ low (dB)");
+        }
+        if (const double pf = freq ("Eq.PeakFreq"); pf > 0)
+        {
+            e.midFreq = (float) clampNote (pf, 200, 5000, "EQ mid frequency (Hz)");
+            e.mid = (float) clampNote (val ("Eq.PeakGain", 0), -15, 15, "EQ mid (dB)");
+        }
+        if (const double hf = freq ("Eq.HighShelfFreq"); hf > 0)
+        {
+            e.highFreq = (float) clampNote (hf, 1500, 12000, "EQ high frequency (Hz)");
+            e.high = (float) clampNote (val ("Eq.HighShelfGain", 0), -15, 15, "EQ high (dB)");
+        }
+    }
+    if (on ("Reverb"))
+    {   // SuperTanker: its type, size, damping and mix (0 .. 1)
+        auto& r = f.reverb;
+        r.on = true;
+        const auto type = str ("Reverb.reverbtype").toLowerCase();
+        r.type = type.contains ("spring") ? "spring" : type.contains ("plate") ? "plate" : type.contains ("hall") ? "hall"
+               : type.contains ("shin") || type.contains ("metal") ? "shiny" : "room";
+        if (type.isNotEmpty() && ! type.contains (r.type) && ! (r.type == "shiny" && type.contains ("metal")))
+            notes.addIfNotAlreadyThere ("Reverb type \"" + str ("Reverb.reverbtype") + "\" came across as " + r.type);
+        r.size = (float) (100.0 * juce::jlimit (0.0, 1.0, unit (val ("Reverb.size", 0.5))));
+        r.damping = (float) (100.0 * juce::jlimit (0.0, 1.0, unit (val ("Reverb.damping", 0.5))));
+        r.mix = (float) (100.0 * juce::jlimit (0.0, 1.0, unit (val ("Reverb.mix", 0.25))));
+    }
+    if (on ("Overdrive"))
+    {   // TripWire: three bands at two crossovers, each with a level, compression and drive, distortion on or off
+        auto& d = f.drive;
+        d.on = true;
+        d.type = "bands";
+        d.mix = 100;
+        d.lowX = (float) juce::jlimit (60.0, 2000.0, val ("Overdrive.LowCrossoverFreq", 400));
+        d.highX = (float) juce::jlimit (800.0, 12000.0, val ("Overdrive.HighCrossoverFreq", 4000));
+        static const char* names[] { "Low", "Mid", "High" };
+        for (int b = 0; b < 3; ++b)
+        {
+            const juce::String n = juce::String ("Overdrive.") + names[b];
+            auto& band = d.bands[(size_t) b];
+            band.level = (float) juce::jlimit (-24.0, 12.0, dB (val (n + "Level." + names[b] + "Level", 1.0)));
+            band.comp = (float) juce::jlimit (0.0, 10.0, val (n + "Compression", 0));
+            band.drive = (float) juce::jlimit (0.0, 36.0, dB (val (n + "Drive." + names[b] + "Drive", 4.0)));
+            if (str (n + "DistortionOn") == "on")
+            {
+                const auto shape = str (n + "DistortionShape").toLowerCase();
+                band.shape = shape.contains ("fuzz") ? "fuzz" : shape.contains ("hard") || shape.contains ("clip") ? "hard" : "soft";
+                if (! shape.contains ("fuzz") && ! shape.contains ("hard") && ! shape.contains ("clip") && ! shape.contains ("soft") && shape.isNotEmpty())
+                    notes.addIfNotAlreadyThere ("TripWire distortion \"" + str (n + "DistortionShape") + "\" came across as soft");
+            }
+        }
+    }
+    if (on ("AutoWah"))
+    {   // Attaq: MANUAL, ENVELOPE or SEQUENCE; RANGE (where the wah is), BANDWIDTH, FILTER (LP, BP, HP),
+        // SENSITIVITY, and the sequence's steps and speed
+        auto& w = f.filter;
+        w.on = true;
+        const auto mode = str (find ("AutoWah", { "mode" })).toLowerCase();
+        w.mode = mode.contains ("env") ? "envelope" : mode.contains ("seq") ? "sequence" : "fixed";
+        const auto type = str (find ("AutoWah", { "filter" })).toLowerCase();
+        w.type = type.contains ("hp") || type.contains ("high") ? "high" : type.contains ("lp") || type.contains ("low") ? "low" : "band";
+        if (auto k = find ("AutoWah", { "range" }); k.isNotEmpty()) w.cutoff = (float) (250.0 * std::pow (2.0, juce::jlimit (0.0, 1.0, unit (val (k, 0.5))) * 5.5));
+        if (auto k = find ("AutoWah", { "band" }); k.isNotEmpty()) w.resonance = (float) (10.0 * juce::jlimit (0.0, 1.0, unit (val (k, 0.3))));
+        if (auto k = find ("AutoWah", { "sens" }); k.isNotEmpty()) w.sensitivity = (float) (10.0 * juce::jlimit (0.0, 1.0, unit (val (k, 0.5))));
+        if (auto k = find ("AutoWah", { "step" }); k.isNotEmpty() && ! k.containsIgnoreCase ("seq"))
+            if (const int n = (int) val (k, 8); n == 4 || n == 6 || n == 8) w.numSteps = n;
+        for (int i = 0; i < 8; ++i)
+            if (auto k = find ("AutoWah", { "sequence" + juce::String (i + 1) }); k.isNotEmpty()) w.steps[(size_t) i] = (float) juce::jlimit (0.0, 1.0, unit (val (k, 0.5)));
+        if (auto k = find ("AutoWah", { "speed" }); k.isNotEmpty())
+        {
+            const auto v = str (k);
+            w.stepLength = v.contains ("16") ? "1/16" : v.contains ("1/4") || v == "4" ? "1/4" : "1/8";
+        }
+        notes.addIfNotAlreadyThere ("Attaq (auto-wah) settings are read by the names in the RiffWorks manual: check how it sounds");
+    }
+    if (on ("Modulator"))
+    {   // Tempest: PHASER, TREMOLO, FLANGER, CHORUS, VIBRATO, AUTOPAN, LP/BP/HP FILTER; SHAPE; DEPTH, RANGE, SPEED, TEMPO SYNC
+        auto& m = f.mod;
+        m.on = true;
+        auto type = str (find ("Modulator", { "type" }));
+        if (type.isEmpty()) type = str (find ("Modulator", { "effect" }));
+        if (type.isEmpty()) type = str (find ("Modulator", { "mode" }));
+        const auto t = type.toLowerCase();
+        m.type = t.contains ("phas") ? "phaser" : t.contains ("trem") ? "tremolo" : t.contains ("flang") ? "flanger" : t.contains ("vib") ? "vibrato"
+               : t.contains ("pan") ? "autopan" : t.contains ("lp") ? "lowpass" : t.contains ("bp") ? "bandpass" : t.contains ("hp") ? "highpass" : "chorus";
+        const auto shape = (str (find ("Modulator", { "shape" })) + str (find ("Modulator", { "wave" }))).toLowerCase();
+        m.shape = shape.contains ("tri") ? "triangle" : shape.contains ("squ") ? "square" : shape.contains ("saw") ? "saw" : shape.contains ("rand") ? "random" : "sine";
+        if (auto k = find ("Modulator", { "depth" }); k.isNotEmpty()) m.depth = (float) (100.0 * juce::jlimit (0.0, 1.0, unit (val (k, 0.5))));
+        if (auto k = find ("Modulator", { "range" }); k.isNotEmpty()) m.mix = (float) (100.0 * juce::jlimit (0.0, 1.0, unit (val (k, 0.5))));
+        if (str (find ("Modulator", { "sync" })) == "on") m.sync = "1/4";
+        if (auto k = find ("Modulator", { "speed" }); k.isNotEmpty())
+        {
+            const auto v = str (k);
+            if (v.contains ("/"))
+            {
+                m.sync = v.contains ("16") ? "1/16" : v.contains ("1/8") ? "1/8" : v.contains ("1/2") ? "1/2" : v.contains ("1/1") ? "1/1" : "1/4";
+                if (v.containsIgnoreCase ("t") && (m.sync == "1/4" || m.sync == "1/8" || m.sync == "1/16")) m.sync << "t";   // (1/8T, "1/8 triplet")
+            }
+            else m.rate = (float) juce::jlimit (0.05, 10.0, val (k, 1));
+        }
+        notes.addIfNotAlreadyThere ("Tempest (modulation) settings are read by the names in the RiffWorks manual: check how it sounds");
+    }
+    if (on ("Echo"))
+    {   // 4x4: FEEDBACK, DAMPING, MIX, and four taps, each with a LEVEL and a DELAY TIME (or tempo-synced)
+        auto& d = f.delay;
+        d.on = true;
+        d.mode = "taps";
+        if (auto k = find ("Echo", { "feedback" }); k.isNotEmpty()) d.feedback = (float) (95.0 * juce::jlimit (0.0, 1.0, unit (val (k, 0.35))));
+        if (auto k = find ("Echo", { "damp" }); k.isNotEmpty()) d.damping = (float) (100.0 * juce::jlimit (0.0, 1.0, unit (val (k, 0.5))));
+        if (auto k = find ("Echo", { "mix" }); k.isNotEmpty()) d.mix = (float) (100.0 * juce::jlimit (0.0, 1.0, unit (val (k, 0.25))));
+        const bool synced = str (find ("Echo", { "sync" })) == "on";
+        if (synced) d.sync = "1/16";
+        for (int t = 0; t < 4; ++t)
+        {
+            const auto n = juce::String (t + 1);
+            auto& tap = d.taps[(size_t) t];
+            if (auto k = find ("Echo", { "level", n }); k.isNotEmpty()) tap.level = (float) (100.0 * juce::jlimit (0.0, 1.0, unit (val (k, 0.0))));
+            if (auto k = find ("Echo", { "time", n }); k.isNotEmpty())
+            {
+                const double v = val (k, 375);
+                tap.time = (float) juce::jlimit (20.0, 2000.0, v <= 4.0 ? v * 1000.0 : v);   // (seconds, or ms)
+                tap.steps = juce::jlimit (1, 16, juce::roundToInt (v <= 4.0 && synced ? v * 4.0 : 2.0));
+            }
+        }
+        notes.addIfNotAlreadyThere ("4x4 (delay) settings are read by the names in the RiffWorks manual: check how it sounds");
+    }
+    return f;
+}
+
+juce::String describeFx (const FxStrip& f)
+{
+    auto n = [] (double v, int dp = 0) { return juce::String (v, dp).trimCharactersAtEnd (".").replace (".0", ""); };
+    auto hz = [&] (double v) { return v >= 1000 ? n (v / 1000.0, 1) + " kHz" : n (v) + " Hz"; };
+    auto db = [&] (double v) { return (v > 0 ? "+" : "") + n (v, 1) + " dB"; };
+    juce::StringArray out;
+    if (f.filter.on)
+    {
+        juce::String d = f.filter.type == "high" ? "high-pass" : f.filter.type == "band" ? "band-pass" : "low-pass";
+        d << ", " << hz (f.filter.cutoff);
+        if (f.filter.mode == "envelope") d << ", auto-wah";
+        if (f.filter.mode == "sequence") d << ", " << f.filter.numSteps << "-step sequence";
+        out.add ("Filter (" + d + ")");
+    }
+    if (f.drive.on)
+    {
+        if (f.drive.type == "bands")
+        {
+            juce::StringArray b; static const char* names[] { "low", "mid", "high" };
+            for (int i = 0; i < 3; ++i)
+            {
+                const auto& x = f.drive.bands[(size_t) i];
+                juce::String s = juce::String (names[i]) + " " + db (x.level);
+                if (x.shape != "off") s << " " << x.shape;
+                b.add (s);
+            }
+            out.add ("Drive (3 bands: " + b.joinIntoString (", ") + ")");
+        }
+        else out.add ("Drive (" + f.drive.type + ", " + n (f.drive.amount, 1) + ")");
+    }
+    if (f.eq.on)
+    {
+        juce::StringArray e;
+        if (f.eq.lowCut >= 20) e.add ("low cut " + hz (f.eq.lowCut));
+        if (f.eq.low != 0) e.add (db (f.eq.low) + " at " + hz (f.eq.lowFreq));
+        if (f.eq.mid != 0) e.add (db (f.eq.mid) + " at " + hz (f.eq.midFreq));
+        if (f.eq.high != 0) e.add (db (f.eq.high) + " at " + hz (f.eq.highFreq));
+        if (f.eq.highCut >= 1000) e.add ("high cut " + hz (f.eq.highCut));
+        out.add ("EQ" + (e.isEmpty() ? juce::String() : " (" + e.joinIntoString (", ") + ")"));
+    }
+    if (f.comp.on) out.add ("Compressor (" + n (f.comp.threshold, 1) + " dB, " + n (f.comp.ratio, 1) + ":1)");
+    if (f.mod.on) out.add ("Modulation (" + f.mod.type + ", " + (f.mod.sync != "off" ? f.mod.sync : n (f.mod.rate, 2) + " Hz") + ")");
+    if (f.delay.on)
+    {
+        if (f.delay.mode == "taps")
+        {
+            int taps = 0; for (auto& t : f.delay.taps) taps += t.level > 0 ? 1 : 0;
+            out.add ("Delay (" + juce::String (taps) + " taps, " + n (f.delay.feedback) + "% feedback)");
+        }
+        else out.add ("Delay (" + (f.delay.sync != "off" ? f.delay.sync : n (f.delay.time) + " ms") + ", " + n (f.delay.feedback) + "% feedback)");
+    }
+    if (f.reverb.on) out.add ("Reverb (" + f.reverb.type + ", " + n (f.reverb.size) + "% size, " + n (f.reverb.mix) + "% mix)");
+    return out.joinIntoString (", ");
 }
 
 juce::String matchPattern (const juce::String& drummer, const juce::String& part, int beats)
@@ -249,18 +494,21 @@ struct Layer
     float gain = 1, pan = 0;
     bool mute = false, solo = false;
     juce::int64 startOffset = 0;
+    std::map<juce::String, juce::String> fx;   // 2.4.5: its effects ("Reverb.size" -> "0.95")
 };
 
 struct RwRiff
 {
     juce::String id, title, notes;
     double tempo = 120;          // BPM (quarter notes)
-    int bars = 4, beats = 4;     // as RiffForge counts them: beats are quarter notes (see parseRiff)
+    int bars = 4, beats = 4;     // as RiffForge counts them (see parseRiff)
+    int unit = 4;                // 2.4.5: 8 or 16 for a riff that keeps its x/8 or x/16 (tempo then counts those beats)
     juce::String meterNote;      // how a RiffWorks time signature that isn't x/4 was brought across
     juce::String rwMeter = "4/4";   // the time signature as RiffWorks had it
     double rwTempo = 120;        // the tempo as RiffWorks showed it
     double sampleRate = 44100;
     float riffGain = 1;
+    std::map<juce::String, juce::String> fx;   // 2.4.5: its riff effects
     std::vector<Layer> layers;
     bool drumsOn = false;
     juce::String drummer, part;
@@ -440,13 +688,29 @@ RwRiff parseRiff (const juce::String& id, const std::map<juce::String, juce::Str
             r.meterNote = was + " in RiffWorks: " + juce::String (r.beats) + "/4 here (same length)";
         }
         else
-        {   // 7/8, 9/8...: counted in eighths (or 16ths) at double (or 4x) the tempo
+        {   // 7/8, 9/8...: counted in eighths (or 16ths) at double (or 4x) the tempo. 2.4.5: RiffForge has real
+            // x/8 and x/16 riffs, which play exactly that (a beat is an eighth), so they keep their signature.
             r.tempo *= den / 4.0;
-            r.meterNote = was + " in RiffWorks: " + juce::String (r.beats) + "/4 here at " + Project::bpmText (r.tempo) + " BPM (same length)";
+            if (den == 8 || den == 16) r.unit = den;
+            else r.meterNote = was + " in RiffWorks: " + juce::String (r.beats) + "/4 here at " + Project::bpmText (r.tempo) + " BPM (same length)";
         }
     }
     if (const double sr = get ("transport.samplerate").getDoubleValue(); sr > 1000) r.sampleRate = sr;
     if (auto g = get ("riffgain.riffgain"); g.isNotEmpty()) r.riffGain = (float) g.getDoubleValue();
+    // 2.4.5: the effects: the riff's (rifffx) and each layer's, by the effect's name
+    auto effectsOf = [&] (const juce::String& where)
+    {
+        static const juce::StringArray names { "Compressor", "Eq", "Reverb", "Overdrive", "Echo", "Modulator", "AutoWah" };
+        std::map<juce::String, juce::String> out;
+        const auto from = pre + where + ".";
+        for (auto it = k.lower_bound (from); it != k.end() && it->first.startsWith (from); ++it)
+        {
+            const auto rest = it->first.substring (from.length());
+            if (names.contains (rest.upToFirstOccurrenceOf (".", false, false))) out[rest] = it->second;
+        }
+        return out;
+    };
+    r.fx = effectsOf ("rifffx");
 
     std::set<int> indices;
     for (auto& [key, v] : k)
@@ -472,6 +736,7 @@ RwRiff parseRiff (const juce::String& id, const std::map<juce::String, juce::Str
         l.mute = get (L + ".mute") == "on";
         l.solo = get (L + ".solo") == "on";
         l.startOffset = get ("recorder." + L + ".startoffset").getLargeIntValue();
+        l.fx = effectsOf (L);
         r.layers.push_back (l);
     }
     r.drumsOn = get ("drumbay.drummer.power") == "on";
@@ -646,8 +911,26 @@ std::optional<Import> importSong (juce::InputStream& in, const juce::String& fil
     im.riffFile = riffFile;
     im.files.add (fileName);
     auto& p = im.project;
+    p.importedFrom = importMark ("RiffWorks", fileName);   // 2.4.5: kept with the song (CloudForge shows it as started in RiffWorks)
     auto log = [&] (const juce::String& s) { im.log.add (s); };
     auto note = [&] (const juce::String& s) { if (im.notes.addIfNotAlreadyThere (s)) log ("NOTE: " + s); };
+    // 2.4.5: the grade's effects part: each effect that was on counts 1 when it came across exactly, 0.8
+    // when read by the manual's names (no song to check them against yet), and 0.1 less for each setting
+    // that came across differently (no lower than half)
+    auto scoreFx = [&] (const std::map<juce::String, juce::String>& fx, const juce::StringArray& why)
+    {
+        int on = 0, manual = 0, diffs = 0;
+        for (auto name : { "Compressor", "Eq", "Reverb", "Overdrive", "AutoWah", "Modulator", "Echo" })
+            if (auto it = fx.find (juce::String (name) + ".bypass"); it != fx.end() && it->second.trim() == "on")
+            {
+                ++on;
+                if (juce::String (name) == "AutoWah" || juce::String (name) == "Modulator" || juce::String (name) == "Echo") ++manual;
+            }
+        for (auto& w : why) if (! w.contains ("names in the RiffWorks manual")) ++diffs;
+        if (on == 0) return;
+        im.fxEffects += on;
+        im.fxPoints += juce::jmax (0.5 * on, on - 0.2 * manual - 0.1 * diffs);
+    };
     {
         auto get = [&] (const char* k) { auto it = song.find (k); return it == song.end() ? juce::String ("?") : it->second; };
         log ("File: " + fileName + " (" + juce::String (zip.getNumEntries()) + " files inside" + (riffFile ? ", a single riff" : "") + ")");
@@ -1089,11 +1372,12 @@ std::optional<Import> importSong (juce::InputStream& in, const juce::String& fil
         // beta 4: progress through the rest too (it used to sit at 92% here, on big songs for minutes)
         say (0.92f + 0.04f * (float) built++ / (float) std::max<size_t> (1, order.size()),
              "Building the riffs: " + rw.title + " (" + juce::String (built) + " of " + juce::String ((int) order.size()) + ")");
-        const double bpm = Project::clampBpm (rw.tempo);   // 2.4.0: to 0.01 BPM, so it loops exactly as it did
-        if (std::abs (rw.tempo - bpm) > 0.005)
+        const double quarters = rw.tempo * 4.0 / rw.unit;   // (x/8, x/16: the tempo in quarter notes, as RiffWorks showed it)
+        const double bpm = Project::clampBpm (quarters);   // 2.4.0: to 0.01 BPM, so it loops exactly as it did
+        if (std::abs (quarters - bpm) > 0.005)
             ++im.tempoRounded;
-        if (std::abs (rw.tempo - bpm) > 0.005)
-            note (rw.title + ": tempo " + juce::String (rw.tempo, 3) + " BPM became " + Project::bpmText (bpm) + " (RiffForge tempos go from 40 to 300 BPM in steps of 0.01), so it may loop slightly off.");
+        if (std::abs (quarters - bpm) > 0.005)
+            note (rw.title + ": tempo " + juce::String (quarters, 3) + " BPM became " + Project::bpmText (bpm) + " (RiffForge tempos go from 40 to 300 BPM in steps of 0.01), so it may loop slightly off.");
         if (first) { p.bpm = bpm; p.beatsPerBar = rw.beats; first = false; }
         const int pieces = (rw.bars + maxBars - 1) / maxBars;
         if (pieces > 1) note (rw.title + " is " + juce::String (rw.bars) + " bars long, so it's split into " + juce::String (pieces) + " riffs of up to " + juce::String (maxBars) + " bars.");
@@ -1101,7 +1385,7 @@ std::optional<Import> importSong (juce::InputStream& in, const juce::String& fil
         {
             const int bars = juce::jmin (maxBars, rw.bars - piece * maxBars);
             Riff r = p.makeRiff (pieces > 1 ? rw.title + " (" + juce::String (piece + 1) + "/" + juce::String (pieces) + ")" : rw.title);
-            r.bars = bars; r.bpm = bpm; r.beatsPerBar = rw.beats;
+            r.bars = bars; r.bpm = bpm; r.beatsPerBar = rw.beats; r.beatUnit = rw.unit;
             r.notes = rw.notes;
             if (rw.meterNote.isNotEmpty())
             {
@@ -1139,7 +1423,31 @@ std::optional<Import> importSong (juce::InputStream& in, const juce::String& fil
                 m.mute = l.mute;
                 m.solo = l.solo;
                 m.icon = LayerIcons::fromWords (l.icon);   // the picture it had there, as near as there is
+                // 2.4.5: its effects in RiffWorks, as this layer's FX
+                if (! l.fx.empty())
+                {
+                    juce::StringArray why;
+                    m.fx = effectsFrom (l.fx, why);
+                    scoreFx (l.fx, why);
+                    if (m.fx.active()) log ("Layer FX on " + unique + " in " + r.name + ": " + m.fx.summary());
+                    for (auto& w : why) note (w);
+                }
                 ++im.layers;
+            }
+
+            // 2.4.5: the riff's effects in RiffWorks, as RIFF FX (on its layers: RiffWorks' riff effects
+            // weren't on InstantDrummer)
+            if (! rw.fx.empty())
+            {
+                juce::StringArray why;
+                r.fx = effectsFrom (rw.fx, why);
+                scoreFx (rw.fx, why);
+                if (r.fx.active())
+                {
+                    r.fxDrums = r.fxBass = false;
+                    log ("RIFF FX in " + r.name + ": " + r.fx.summary());
+                }
+                for (auto& w : why) note (w);
             }
 
             // drums
@@ -1196,8 +1504,15 @@ std::optional<Import> importSong (juce::InputStream& in, const juce::String& fil
             {
                 Import::RiffInfo info;
                 info.riffId = r.id; info.name = r.name;
-                info.bpm = r.bpm; info.rwBpm = rw.rwTempo; info.beats = r.beatsPerBar; info.bars = r.bars;
+                info.bpm = r.bpm; info.rwBpm = rw.rwTempo; info.beats = r.beatsPerBar; info.unit = r.beatUnit; info.bars = r.bars;
                 info.rwMeter = rw.rwMeter; info.layers = r.numLayers();
+                if (r.fx.active()) { info.riffFx = r.fx.summary(); info.fxDetails.add ("RIFF FX: " + describeFx (r.fx)); }
+                for (int t = 0; t < juce::jmin (r.numLayers(), (int) r.mix.size()); ++t)
+                    if (r.mix[(size_t) t].fx.active())
+                    {
+                        ++info.layersWithFx;
+                        info.fxDetails.add (r.names[(size_t) t] + ": " + describeFx (r.mix[(size_t) t].fx));
+                    }
                 info.seconds = r.bars * r.beatsPerBar * 60.0 / r.bpm;
                 if (rw.drummer.isNotEmpty() && rw.drummer != "None") info.drummer = drummerLabel (rw);
                 if (! rw.drumsOn) info.drums = Import::Drums::off;
@@ -1397,6 +1712,34 @@ std::optional<Import> importSong (juce::InputStream& in, const juce::String& fil
             }
         }
     }
+    // 2.4.5: RiffWorks' riff gain comes across as RIFF GAIN. Everything above was worked out with it folded
+    // into the layers, drums and bass (that's how they're balanced), so it's taken back out of them here:
+    // the riff sounds the same, and its RIFF GAIN knob shows what RiffWorks had. Where taking it out would
+    // push a lane past its range, only as much as fits moves to the knob.
+    for (auto& [rwId, ids] : riffIds)
+    {
+        const float minG = juce::Decibels::decibelsToGain (Riff::minGainDb), maxG = juce::Decibels::decibelsToGain (Riff::maxGainDb);
+        for (auto& rid : ids)
+        {
+            auto* r = p.findRiff (rid);
+            if (r == nullptr) continue;
+            float g = juce::jlimit (minG, maxG, riffs[rwId].riffGain);
+            if (std::abs (g - 1.0f) < 1.0e-4f) continue;
+            if (g < 1.0f)   // (the lanes get louder: they mustn't go past their tops)
+            {
+                float need = r->drums.enabled ? r->drumVolume / Riff::maxDrumVolume : 0.0f;   // (a lane that's off stays as it is)
+                if (r->bass.enabled) need = juce::jmax (need, r->bassVolume / 1.2f);
+                for (auto& m : r->mix) need = juce::jmax (need, m.volume / 1.2f);
+                g = juce::jmax (g, juce::jmin (1.0f, need));
+            }
+            if (std::abs (g - 1.0f) < 1.0e-4f) continue;
+            r->gain = g;
+            if (r->drums.enabled) r->drumVolume /= g;
+            if (r->bass.enabled) r->bassVolume /= g;
+            for (auto& m : r->mix) m.volume /= g;
+            log ("RIFF GAIN in " + r->name + ": " + juce::String (juce::Decibels::gainToDecibels (g), 1) + " dB (RiffWorks' riff gain " + juce::String (riffs[rwId].riffGain, 3) + ")");
+        }
+    }
     {
         for (auto& r : p.riffs) log ("Layers in " + r.name + ": " + juce::StringArray (r.names.data(), (int) r.names.size()).joinIntoString (", "));
         juce::StringArray blocks;
@@ -1406,7 +1749,63 @@ std::optional<Import> importSong (juce::InputStream& in, const juce::String& fil
     }
     for (auto& id : p.songSegments())
         if (auto* r = p.findRiff (id)) im.songMap.push_back ({ id, p.riffSeconds (*r) });
+    attachReport (im);
     say (1.0f, "Done");
     return im;
+}
+
+juce::var reportVar (const Import& im)
+{
+    auto obj = [] { return new juce::DynamicObject(); };
+    auto* r = obj();
+    const auto g = im.grade();
+    auto* gr = obj();
+    gr->setProperty ("letter", g.letter); gr->setProperty ("percent", g.percent); gr->setProperty ("takes", g.takes);
+    gr->setProperty ("drums", g.drums); gr->setProperty ("timing", g.timing); gr->setProperty ("fx", g.fx);
+    r->setProperty ("grade", juce::var (gr));
+    r->setProperty ("riffs", im.riffs); r->setProperty ("layers", im.layers); r->setProperty ("blocks", im.blocks);
+    r->setProperty ("takesTotal", im.takesTotal); r->setProperty ("takesMissing", im.takesMissing);
+    r->setProperty ("tempoRounded", im.tempoRounded); r->setProperty ("fxEffects", im.fxEffects);
+    auto* d = obj();
+    d->setProperty ("fromBounce", im.drumsFromBounce); d->setProperty ("fromStems", im.drumsFromStems);
+    d->setProperty ("matched", im.drumsMatched); d->setProperty ("usedExport", im.usedExport);
+    r->setProperty ("drums", juce::var (d));
+    juce::Array<juce::var> rows;
+    for (auto& ri : im.riffInfo)
+    {
+        auto* o = obj();
+        o->setProperty ("name", ri.name);
+        o->setProperty ("bpm", std::round (ri.bpm * 100.0) / 100.0);
+        o->setProperty ("rwBpm", std::round (ri.rwBpm * 100.0) / 100.0);
+        o->setProperty ("meter", juce::String (ri.beats) + "/" + juce::String (ri.unit));
+        o->setProperty ("rwMeter", ri.rwMeter);
+        o->setProperty ("bars", ri.bars); o->setProperty ("layers", ri.layers);
+        using D = Import::Drums;
+        o->setProperty ("drums", ri.drums == D::countIn ? "countIn" : ri.drums == D::stems ? "stems" : ri.drums == D::bounce ? "bounce"
+                                 : ri.drums == D::songExport ? "songExport" : ri.drums == D::pattern ? "pattern" : "off");
+        if (ri.drummer.isNotEmpty()) o->setProperty ("drummer", ri.drummer);
+        if (ri.pattern.isNotEmpty()) o->setProperty ("pattern", ri.pattern);
+        if (ri.riffFx.isNotEmpty()) o->setProperty ("riffFx", ri.riffFx);
+        o->setProperty ("layersWithFx", ri.layersWithFx);
+        rows.add (juce::var (o));
+    }
+    r->setProperty ("riffRows", rows);
+    // the notes, without any that name a file or a folder (the song's export, a missing take...)
+    static const juce::StringArray fileWords { ".rws", ".rwr", ".wav", ".mp3", ".aif", ".flac", ".ogg", ".m4a", ".txt", ".riffforge" };
+    juce::Array<juce::var> notes;
+    for (auto& n : im.notes)
+    {
+        const bool path = n.containsChar ('/') || n.containsChar ('\\') || n.contains (":\\");
+        bool file = false;
+        for (auto& w : fileWords) file = file || n.containsIgnoreCase (w);
+        if (! path && ! file) notes.add (n);
+    }
+    r->setProperty ("notes", notes);
+    return juce::var (r);
+}
+
+void attachReport (Import& im)
+{
+    if (auto* o = im.project.importedFrom.getDynamicObject()) o->setProperty ("report", reportVar (im));
 }
 }

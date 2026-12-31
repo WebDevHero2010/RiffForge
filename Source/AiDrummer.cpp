@@ -153,7 +153,7 @@ Rhythm listen (const Project& p, const Riff& r, int layer, int maxBars)
 {
     const int bars = juce::jmin (r.bars, maxBars);
     const int steps = r.beatsPerBar * 4 * bars;
-    const double stepSeconds = 60.0 / juce::jmax (1.0, r.bpm) / 4.0;
+    const double stepSeconds = 60.0 / juce::jmax (1.0, r.beatBpm()) / 4.0;
     std::vector<Rhythm> heard;
     for (int i = 0; i < (int) r.takes.size(); ++i)
     {

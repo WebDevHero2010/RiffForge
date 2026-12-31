@@ -53,6 +53,10 @@ public:
 private:
     // zero latency; a short head with longer partitions behind it keeps long rooms cheap
     juce::dsp::Convolution conv { juce::dsp::Convolution::NonUniform { 1024 } };
+    // The convolution runs in pieces of at most this. Its first partition is as big as its largest block,
+    // and it transforms that whole partition on every call: prepared for the engine's 16384-sample bus,
+    // each 256-sample callback cost two 32768-point FFTs (about nine-tenths of the audio thread's time).
+    static constexpr int convBlock = 512;
     juce::AudioBuffer<float> wet;
     juce::String current = "dry";
     std::atomic<bool> active { false };

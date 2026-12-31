@@ -8,6 +8,10 @@
 #include "AiDrummerBox.h"
 #include "VirtualBassist.h"
 #include "MainComponent.h"
+#include "FxEditor.h"
+#include "CloudShare.h"
+#include "ShareCloudForge.h"
+#include "LookPanels.h"
 #include "PluginScanner.h"
 #include "SampleKit.h"
 #include "MicAccess.h"
@@ -84,6 +88,13 @@ public:
     void initialise (const juce::String& commandLine) override
     {
         if (PluginScan::startWorkerIfAsked (commandLine)) return;   // a scanner process: no window, no audio
+       #if JUCE_WINDOWS
+        // 2.4.5: a program RiffForge starts (the web browser for a CloudForge page, a TONE3000 sign-in or the
+        // guide) inherits RiffForge's working folder, which is the folder RiffForge.exe is in. A browser that
+        // stays open then holds that folder, and it can't be deleted or replaced even after RiffForge closes.
+        // Nothing in RiffForge uses relative paths, so work from the home folder instead.
+        juce::File::getSpecialLocation (juce::File::userHomeDirectory).setAsCurrentWorkingDirectory();
+       #endif
         const bool fullSpeed = keepFullSpeedInBackground();
         juce::PropertiesFile::Options o;
         o.applicationName = "RiffForge";
@@ -134,6 +145,7 @@ public:
             if (arg == "--forge") forgeForScreenshots = true;   // the AMP RACK shot in AMP FORGE, with a chain of its own
             if (arg.startsWith ("--bass=")) bassForScreenshots = arg.fromFirstOccurrenceOf ("=", false, false);   // writes a bass line in this style for every riff
             if (arg.startsWith ("--ai-drummer=")) aiDrummerForScreenshots = arg.fromFirstOccurrenceOf ("=", false, false);   // the model folder: shows the AI DRUMMER and its part
+            if (arg.startsWith ("--fx-frame=")) fxFrameForScreenshots = arg.fromFirstOccurrenceOf ("=", false, false);   // STYLE:riff|master|both (FX FRAME)
             if (arg.startsWith ("--add-layers=")) addLayersForScreenshots = arg.fromFirstOccurrenceOf ("=", false, false).getIntValue();   // presses "add layer" N times
             if (arg.startsWith ("--drum-pattern=")) drumPatternForScreenshots = arg.fromFirstOccurrenceOf ("=", false, false);
             if (arg.startsWith ("--drum-room=")) drumRoomForScreenshots = arg.fromFirstOccurrenceOf ("=", false, false);
@@ -440,6 +452,19 @@ public:
                 o.flush();
             };
             save (up, "update.png");
+            {   // the LOOK window with each LEVELS meter style, its preview after three seconds of the test riff
+                const auto style = Theme::meterStyle;
+                for (int i = 0; i < 6; ++i)
+                {
+                    Theme::meterStyle = (Theme::MeterStyle) i;
+                    LookPanels::LookPanel lp;
+                    lp.setLookAndFeel (&window->main->getLookAndFeel());
+                    lp.playForTesting (90);
+                    save (lp, ("look_meter" + juce::String (i) + ".png").toRawUTF8());
+                    lp.setLookAndFeel (nullptr);
+                }
+                Theme::meterStyle = style;
+            }
             {
                 auto pp = MainComponent::panelPickerForTesting();
                 pp->setLookAndFeel (&window->main->getLookAndFeel());
@@ -475,6 +500,58 @@ public:
                 save (*box, "foot_switch.png");
                 box->setLookAndFeel (nullptr);
             }
+            if (window->main->stateForTesting().riff().numLayers() > 1)
+            {
+                // 2.4.5: the LAYER EDITOR: the whole riff with part of a layer selected, then zoomed in with an envelope
+                const auto& rf = window->main->stateForTesting().riff();
+                const double bpb = rf.beatsPerBar;
+                window->main->layerEditorForTesting (0, bpb, bpb * 2.5, 0, false);
+                save (*window->main, "layer_editor.png");
+                window->main->layerEditorForTesting (1, bpb * 1.5, bpb * 2, bpb * 2, true);
+                save (*window->main, "layer_editor_zoom.png");
+                // Beta 2: an envelope on the first layer, whose colour is often the theme's accent (it has to stand out)
+                window->main->layerEditorForTesting (0, 0, 0, 0, true);
+                save (*window->main, "layer_editor_envelope.png");
+                // ...and with it hidden: the envelope key is lit in the layer's colour (it has one)
+                window->main->layerEditorForTesting (0, 0, 0, 0, false);
+                save (*window->main, "layer_editor_envelope_lit.png");
+                // a layer's FX in its drawer, in the editor as on the main screen
+                window->main->layerEditorForTesting (0, 0, 0, 0, false);
+                window->main->editLanesForTesting().toggleDrawer (LayerDrawer::Kind::fx, 0);
+                save (*window->main, "layer_editor_fx.png");
+                window->main->editLanesForTesting().toggleDrawer (LayerDrawer::Kind::fx, 0);
+                window->main->layerEditorForTesting (-1, 0, 0, 0, false);
+                // 2.4.5: the Share to CloudForge window
+                auto share = window->main->shareCloudForgeForTesting();
+                save (*share, "share_cloudforge.png");
+                if (auto* sc = dynamic_cast<ShareCloudForge*> (share.get()))
+                {   // ...the review page agreed to before every upload
+                    sc->showReviewForTesting (true); save (*share, "share_cloudforge_agree.png");
+                    sc->showReviewForTesting (false);
+                }
+                if (auto* sc = dynamic_cast<ShareCloudForge*> (share.get()))
+                {   // a remix: the original picked, and the picker
+                    sc->showRemixForTesting (false); save (*share, "share_cloudforge_remix.png");
+                    sc->showRemixForTesting (true);  save (*share, "share_cloudforge_remix_pick.png");
+                    sc->showRemixForTesting (false);
+                    sc->shareRiffForTesting();
+                }
+                save (*share, "share_cloudforge_riff.png");
+                if (auto* sc = dynamic_cast<ShareCloudForge*> (share.get()))
+                {
+                    sc->showReviewForTesting (true); save (*share, "share_cloudforge_riff_agree.png");
+                    sc->showReviewForTesting (false);
+                }
+                {   // MIX DOWN's keys, with the CloudForge logo on its Share key
+                    juce::AlertWindow box ("Mix down", "Render the song to a file.", juce::MessageBoxIconType::NoIcon);
+                    box.addButton ("Export...", 1);
+                    ShareCloudForge::addShareKey (box, 2);
+                    box.addButton ("Cancel", 0);
+                    save (box, "mixdown_share_key.png");
+                }
+                auto feedback = window->main->sendFeedbackForTesting();
+                save (*feedback, "send_feedback.png");
+            }
             if (auto summary = window->main->importSummaryForTesting())
                 save (*summary, "import_summary.png");   // after --import-rws
             {
@@ -485,6 +562,19 @@ public:
                 { if (dynamic_cast<RiffProgress*> (&c)) c.repaint(); for (auto* ch : c.getChildren()) redraw (*ch); };
                 redraw (*window->main);
                 save (*window->main, "punch.png");
+                {   // the messages: a note, a note with a key, an error, the busy note with and without a bar, and a question
+                    const char* names[] { "msg_note.png", "msg_undo.png", "msg_error.png", "msg_loading.png", "msg_busy.png", "msg_closing.png" };
+                    for (int i = 0; i < 6; ++i) { window->main->showMessageForTesting (i); save (*window->main, names[i]); }
+                    window->main->showMessageForTesting (-1);
+                    std::unique_ptr<juce::AlertWindow> ask (window->main->getLookAndFeel().createAlertWindow ("Delete layer", "Delete the layer \"Lead\" and its recording in Verse?",
+                                                                                                             "Delete", "Cancel", {}, juce::MessageBoxIconType::WarningIcon, 2, nullptr));
+                    ask->setLookAndFeel (&window->main->getLookAndFeel());
+                    save (*ask, "msg_ask.png");
+                    std::unique_ptr<juce::AlertWindow> ask2 (window->main->getLookAndFeel().createAlertWindow ("Unsaved changes", "Save the changes to My Song before opening another?",
+                                                                                                              "Save", "Don't save", "Cancel", juce::MessageBoxIconType::QuestionIcon, 3, nullptr));
+                    ask2->setLookAndFeel (&window->main->getLookAndFeel());
+                    save (*ask2, "msg_ask3.png");
+                }
                 st.punch = {};
             }
             {
@@ -531,6 +621,70 @@ public:
                     }
                     for (auto it = added.rbegin(); it != added.rend(); ++it) Project::removeLayer (*r, *it);
                     st.changed (R_EDITOR | R_RIFFS);
+                }
+            }
+            {
+                // the drawers under a lane: a layer's FX and PLUGINS, and RIFF FX under + ADD LAYER
+                auto& st = window->main->stateForTesting();
+                auto& lanes = window->main->lanesForTesting();
+                if (st.riff().numLayers() > 0)
+                {
+                    const auto before = st.riff().mix[0].fx;
+                    auto& fx = st.riff().mix[0].fx;
+                    fx.mod.on = fx.delay.on = fx.reverb.on = true;
+                    st.changed (R_EDITOR);
+                    window->main->showTab ("LAYERS");
+                    window->main->flushRefreshForTesting();
+                    lanes.toggleDrawer (LayerDrawer::Kind::fx, 0);
+                    save (*window->main, "drawer_fx.png");
+                    // 2.4.5: the new options (RiffWorks' effects): EQ cuts and moved shelves, a phaser on a triangle in time
+                    fx.eq.on = true; fx.eq.lowCut = 80; fx.eq.highCut = 10000; fx.eq.low = 4; fx.eq.lowFreq = 200; fx.eq.high = -3; fx.eq.highFreq = 3000;
+                    fx.mod.type = "phaser"; fx.mod.shape = "triangle"; fx.mod.sync = "1/2"; fx.reverb.type = "spring";
+                    st.changed (R_EDITOR);
+                    lanes.toggleDrawer (LayerDrawer::Kind::fx, 0);
+                    lanes.toggleDrawer (LayerDrawer::Kind::fx, 0);
+                    save (*window->main, "drawer_fx_new.png");
+                    lanes.setFxDeviceForTesting (1);
+                    lanes.toggleDrawer (LayerDrawer::Kind::fx, 0);
+                    lanes.toggleDrawer (LayerDrawer::Kind::fx, 0);
+                    save (*window->main, "drawer_fx_eq.png");
+                    // ... and the bigger three: a 4-tap delay, a sequenced wah, the drive in 3 bands
+                    fx.delay.mode = "taps"; fx.delay.taps[1].level = 45; fx.delay.taps[2].level = 30;
+                    st.changed (R_EDITOR);
+                    lanes.setFxDeviceForTesting (2);
+                    lanes.toggleDrawer (LayerDrawer::Kind::fx, 0);
+                    lanes.toggleDrawer (LayerDrawer::Kind::fx, 0);
+                    save (*window->main, "drawer_fx_taps.png");
+                    fx.filter.on = fx.drive.on = true; fx.filter.mode = "sequence"; fx.drive.type = "bands"; fx.drive.bands[1].shape = "fuzz";
+                    st.changed (R_EDITOR);
+                    lanes.setFxDeviceForTesting (0);
+                    lanes.toggleDrawer (LayerDrawer::Kind::fx, 0);
+                    lanes.toggleDrawer (LayerDrawer::Kind::fx, 0);
+                    save (*window->main, "drawer_fx_seq.png");
+                    {   // the FX box (MASTER FX) with them
+                        const auto was = st.project.songFx;
+                        st.project.songFx = fx;
+                        FxStripEditor box (st, FxStripEditor::Kind::song, {}, -1);
+                        box.setLookAndFeel (&window->main->getLookAndFeel());
+                        save (box, "fxbox_new.png");
+                        box.setLookAndFeel (nullptr);
+                        st.project.songFx = was;
+                    }
+                    lanes.setFxDeviceForTesting (2);
+                    lanes.toggleDrawer (LayerDrawer::Kind::plugins, 0);
+                    save (*window->main, "drawer_plugins.png");
+                    st.riff().fxOff = false;   // (its lane shows while it's on)
+                    st.changed (R_EDITOR);
+                    lanes.toggleDrawer (LayerDrawer::Kind::fx, -1);
+                    save (*window->main, "drawer_riff.png");
+                    lanes.toggleDrawer (LayerDrawer::Kind::plugins, -1);   // RIFF FX's own plugins
+                    save (*window->main, "drawer_riff_plugins.png");
+                    lanes.toggleDrawer (LayerDrawer::Kind::plugins, -1);   // (closed again)
+                    lanes.toggleDrawer (LayerDrawer::Kind::fx, LayerDrawer::drums);
+                    save (*window->main, "drawer_drums.png");
+                    lanes.toggleDrawer (LayerDrawer::Kind::fx, LayerDrawer::drums);
+                    st.riff().mix[0].fx = before;
+                    st.changed (R_EDITOR);
                 }
             }
             if (aiDrummerForScreenshots.isNotEmpty())
@@ -586,6 +740,15 @@ public:
                 if (auto part = Bassist::write (Bassist::listen (st.project, r, -1), r.beatsPerBar, r.bars, o, e)) r.bass = *part;
                 else std::cerr << "bass: " << e << "\n";
             }
+            st.changed (R_ALL);
+        }
+        if (tab == 0 && fxFrameForScreenshots.isNotEmpty())
+        {   // FX FRAME: that style, with RIFF FX and/or MASTER FX on (a delay)
+            auto& st = window->main->stateForTesting();
+            Theme::frameStyle = (Theme::FrameStyle) juce::jlimit (0, 4, fxFrameForScreenshots.upToFirstOccurrenceOf (":", false, false).getIntValue());
+            const auto which = fxFrameForScreenshots.fromFirstOccurrenceOf (":", false, false);
+            if (which != "master") { st.riff().fx.delay.on = true; st.riff().fxOff = false; }
+            if (which != "riff") st.project.songFx.delay.on = true;
             st.changed (R_ALL);
         }
         if (tab == 0 && addLayersForScreenshots > 0)
@@ -779,6 +942,7 @@ private:
     std::unique_ptr<LinkPoller> linkPoller;
     bool toneExampleForScreenshots = false, forgeForScreenshots = false;
     int addLayersForScreenshots = 0;
+    juce::String fxFrameForScreenshots;
     juce::String aiDrummerForScreenshots, bassForScreenshots;
     juce::String drumPatternForScreenshots, drumRoomForScreenshots, rackPresetForScreenshots;
     std::unique_ptr<AudioEngine> engine;

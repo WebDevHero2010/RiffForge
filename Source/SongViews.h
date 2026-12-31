@@ -27,7 +27,13 @@ public:
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    void mouseMove (const juce::MouseEvent&) override;
     void mouseDoubleClick (const juce::MouseEvent&) override;
+    void resized() override;
+    // The playhead, moved by clicking or dragging along the time ruler or by dragging the marker
+    // (2.4.5): song seconds; done = the mouse was let go (playback jumps there then)
+    std::function<void (double seconds, bool done)> onSeek;
 
     bool isInterestedInDragSource (const SourceDetails&) override;
     void itemDragMove (const SourceDetails&) override;
@@ -41,27 +47,37 @@ private:
     int blockAt (juce::Point<float>) const;
     int insertIndexFor (float x) const;
     void showBlockMenu (int idx);
+    void showVersionMenu();     // 2.4.5: SONG VERSIONS
+    void askVersionName (const juce::String& title, const juce::String& start, std::function<void (juce::String)> then);
+public:
+    // The VERSION button: the timeline runs it, the main window shows it at the bottom right, under REF.
+    juce::TextButton versionBtn;
+private:
+    juce::String tipFor;   // the version named in its tooltip
 
+    bool onSeekHandle (juce::Point<float>) const;   // the ruler, or the playhead's marker
+    double secondsAt (float x) const;
     AppState& st;
     int selected = -1, insertAt = -1;
-    double playSec = -1;
+    double playSec = -1, scrubSec = -1;   // scrubSec: where the marker's being dragged (-1: it isn't)
     bool dragStarted = false;
 };
 
 // Riff bank: a grid of riff tiles. Click to select, drag onto the song timeline,
 // double-click an empty slot to create a riff, right-click for more.
-class RiffGrid : public juce::Component, public juce::SettableTooltipClient
+class RiffGrid : public juce::Component, public juce::DragAndDropTarget, public juce::SettableTooltipClient
 {
 public:
     // 2.4.4: how many slots show (LOOK > RIFF SLOTS SHOWN): 3 x 2, 4 x 2, 6 x 2 or 6 x 3
-    static int cols() { return Theme::riffCols(); }
-    static int rows() { return Theme::riffRows(); }
+    int cols() const { return fixedCols > 0 ? fixedCols : Theme::riffCols(); }
+    int rows() const { return fixedRows > 0 ? fixedRows : Theme::riffRows(); }
+    int fixedCols = 0, fixedRows = 0;   // 2.4.5: the LAYER EDITOR's bank stands up (2 wide, as many rows as fit)
     explicit RiffGrid (AppState&);
     void setLive (const juce::String& riffId);
     void setRowOffset (int r) { rowOffset = juce::jlimit (0, maxRowOffset(), r); repaint(); }
     int getRowOffset() const { return rowOffset; }
     // There's always room for one more: a full bank gets an empty row (a new page with the arrows)
-    int maxRowOffset() const { return juce::jmax (0, ((int) st.project.riffs.size()) / cols() + 1 - rows()); }
+    int maxRowOffset() const { return juce::jmax (0, (st.project.lastRiffSlot() + 1) / cols() + 1 - rows()); }   // (up to the last riff's slot)
     int numPages() const { return maxRowOffset() / rows() + (maxRowOffset() % rows() != 0 ? 1 : 0) + 1; }
     int currentPage() const { return (rowOffset + rows() - 1) / rows(); }
     void pageBy (int pages) { setRowOffset (pages > 0 ? (currentPage() + pages) * rows() : juce::jmax (0, (currentPage() + pages) * rows())); if (onScrolled) onScrolled(); }
@@ -70,17 +86,23 @@ public:
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseDoubleClick (const juce::MouseEvent&) override;
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+    // A riff dragged onto another slot moves there; the riffs between shift along, each keeping its colour
+    bool isInterestedInDragSource (const SourceDetails&) override;
+    void itemDragMove (const SourceDetails&) override;
+    void itemDragExit (const SourceDetails&) override;
+    void itemDropped (const SourceDetails&) override;
     std::function<void (const juce::String&)> onPlay;   // a riff was double-clicked
     std::function<void()> onScrolled;                   // the wheel or arrows moved it
     std::function<void()> onCreate;
 private:
     juce::Rectangle<float> cellRect (int visibleIndex) const;
-    int indexAt (juce::Point<float>) const;   // riff index (may be >= riffs.size() for empty cells), -1 if none
+    int slotAt (juce::Point<float>) const;   // the bank slot there (free or not), -1 if none
     void showRiffMenu (int idx);
     AppState& st;
-    int rowOffset = 0, pressed = -1;
+    int rowOffset = 0, pressed = -1, pressedSlot = -1;   // (pressed: the riff, pressedSlot: its slot)
     juce::String live;
     bool dragStarted = false;
+    int dropAt = -1;   // while a riff is dragged over the bank: the slot it would move to
 };
 
 // The riff "tape": bar/beat ruler for the selected riff with a moving playhead.

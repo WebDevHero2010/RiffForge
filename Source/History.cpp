@@ -11,7 +11,7 @@ bool History::State::sameAs (const State& o) const
     if (riffs.size() != o.riffs.size()) return false;
     for (size_t i = 0; i < riffs.size(); ++i)
         if (riffs[i] != o.riffs[i] && ! (*riffs[i] == *o.riffs[i])) return false;
-    return song == o.song && drumKit == o.drumKit && bassInstrument == o.bassInstrument && drumRoom == o.drumRoom
+    return song == o.song && versionName == o.versionName && versions == o.versions && drumKit == o.drumKit && bassInstrument == o.bassInstrument && drumRoom == o.drumRoom
         && drumRoomLevel == o.drumRoomLevel && songFx == o.songFx && songFxDrums == o.songFxDrums && songFxBass == o.songFxBass && drumNotes == o.drumNotes && drumMidiChannel == o.drumMidiChannel
         && plugins == o.plugins && drumPluginUid == o.drumPluginUid;
 }
@@ -23,6 +23,7 @@ void History::State::applyTo (Project& p) const
     for (auto& r : riffs) rs.push_back (*r);
     p.riffs = std::move (rs);
     p.song = song;
+    p.versionName = versionName; p.versions = versions;
     p.drumKit = drumKit; p.bassInstrument = bassInstrument;
     p.drumRoom = drumRoom; p.drumRoomLevel = drumRoomLevel; p.songFx = songFx; p.songFxDrums = songFxDrums; p.songFxBass = songFxBass;
     p.drumNotes = drumNotes; p.drumMidiChannel = drumMidiChannel;
@@ -44,6 +45,7 @@ History::State History::capture (AppState& st) const
         s.riffs.push_back (was != nullptr && *was == r ? was : std::make_shared<const Riff> (r));
     }
     s.song = p.song;
+    s.versionName = p.versionName; s.versions = p.versions;
     s.drumKit = p.drumKit; s.bassInstrument = p.bassInstrument;
     s.drumRoom = p.drumRoom; s.drumRoomLevel = p.drumRoomLevel; s.songFx = p.songFx; s.songFxDrums = p.songFxDrums; s.songFxBass = p.songFxBass;
     s.drumNotes = p.drumNotes; s.drumMidiChannel = p.drumMidiChannel;
@@ -58,7 +60,7 @@ History::State History::capture (AppState& st) const
 juce::String History::settingsOf (const Project& p)
 {
     return juce::StringArray { juce::String ((int) p.metronome), juce::String (p.countInBars), juce::String ((int) p.loopTakes),
-                               juce::String ((int) p.loopMuteTakes), juce::String (p.latencyOffsetMs) }.joinIntoString (" ");
+                               juce::String ((int) p.loopMuteTakes), juce::String (p.latencyOffsetMs), p.referenceFile }.joinIntoString (" ");
 }
 
 // ---------------------------------------------------------------- steps
@@ -163,7 +165,12 @@ void History::forgetUnusedPlugins()
 {
     if (parkedPlugins.empty()) return;
     std::set<juce::String> used;
-    auto add = [&used] (const State& s) { for (auto& p : s.plugins) used.insert (p.uid); used.insert (s.drumPluginUid); };
+    auto add = [&used] (const State& s)
+    {
+        for (auto& p : s.plugins) used.insert (p.uid);
+        used.insert (s.drumPluginUid);
+        for (auto& r : s.riffs) r->forEachPluginList ([&used] (const std::vector<PluginSlotState>& list) { for (auto& p : list) used.insert (p.uid); });   // (the lanes' own)
+    };
     add (base);
     for (auto* steps : { &undoSteps, &redoSteps }) for (auto& s : *steps) add (s.state);
     for (auto it = parkedPlugins.begin(); it != parkedPlugins.end();)
@@ -226,9 +233,10 @@ History::What History::describeRiff (const Riff& a, const Riff& b)
 
     // ---- the riff itself (a new length or time signature also changes the drum pattern)
     if (a.name != b.name) return what ("Rename " + a.name);
-    if (a.beatsPerBar != b.beatsPerBar) return what ("Time signature of " + b.name, true);
+    if (a.beatsPerBar != b.beatsPerBar || a.beatUnit != b.beatUnit) return what ("Time signature of " + b.name, true);
     if (a.bars != b.bars) return what ("Length of " + b.name, true);
     if (a.bpm != b.bpm) return what ("Tempo of " + b.name, true);
+    if (a.gain != b.gain) return what ("RIFF GAIN of " + b.name, true);
 
     // ---- the Virtual Drummer and the Virtual Bassist
     if (! (a.drums == b.drums))
@@ -250,7 +258,20 @@ History::What History::describeRiff (const Riff& a, const Riff& b)
     }
     if (! (a.rack == b.rack)) return what ("Tone of " + b.name, true);
     // ---- FX (2.4.4)
-    if (! (a.fx == b.fx) || a.fxDrumsBass != b.fxDrumsBass) return what (fxStep ("Riff FX of " + b.name, a.fx, b.fx), true);
+    if (a.fxOff != b.fxOff) return what ("RIFF FX " + juce::String (b.fxOff ? "off" : "on") + in);
+    if (a.fxMute != b.fxMute) return what ("RIFF FX " + juce::String (b.fxMute ? "muted" : "unmuted") + in);
+    if (a.drumFxOff != b.drumFxOff) return what ("Drum FX " + juce::String (b.drumFxOff ? "off" : "on") + in);
+    if (a.bassFxOff != b.bassFxOff) return what ("Bass FX " + juce::String (b.bassFxOff ? "off" : "on") + in);
+    if (! (a.drumFx == b.drumFx)) return what (fxStep ("Drum FX of " + b.name, a.drumFx, b.drumFx), true);
+    if (! (a.bassFx == b.bassFx)) return what (fxStep ("Bass FX of " + b.name, a.bassFx, b.bassFx), true);
+    if (a.drumPlugins != b.drumPlugins) return what ("Drum plugins" + in);
+    if (a.bassPlugins != b.bassPlugins) return what ("Bass plugins" + in);
+    if (a.fxPlugins != b.fxPlugins) return what ("RIFF FX plugins" + in);
+    if (a.fxDrums != b.fxDrums) return what ("Drums " + juce::String (b.fxDrums ? "through" : "out of") + " RIFF FX" + in);
+    if (a.fxBass != b.fxBass) return what ("Bass " + juce::String (b.fxBass ? "through" : "out of") + " RIFF FX" + in);
+    if (! (a.fx == b.fx)) return what (fxStep ("Riff FX of " + b.name, a.fx, b.fx), true);
+    for (size_t i = 0; i < b.mix.size() && i < a.mix.size(); ++i)
+        if (a.mix[i].fxOff != b.mix[i].fxOff) return what ("FX " + juce::String (b.mix[i].fxOff ? "off" : "on") + " on " + b.names[i]);
     {
         int changed = 0, at = 0;
         for (size_t i = 0; i < b.mix.size() && i < a.mix.size(); ++i)
@@ -258,6 +279,21 @@ History::What History::describeRiff (const Riff& a, const Riff& b)
         if (changed == 1) return what (fxStep ("FX " + b.names[(size_t) at], a.mix[(size_t) at].fx, b.mix[(size_t) at].fx), true);
         if (changed > 1) return what ("Layer FX" + in);
     }
+    // ---- a layer's own plugins
+    for (size_t i = 0; i < b.mix.size() && i < a.mix.size(); ++i)
+    {
+        const auto &x = a.mix[i].plugins, &y = b.mix[i].plugins;
+        if (std::equal (x.begin(), x.end(), y.begin(), y.end(), [] (auto& p, auto& q) { return p.sameSlot (q); })) continue;
+        const auto layer = " on " + b.names[i];
+        auto has = [] (const std::vector<PluginSlotState>& v, const juce::String& uid) { return std::any_of (v.begin(), v.end(), [&] (auto& p) { return p.uid == uid; }); };
+        for (auto& p : y) if (! has (x, p.uid)) return what ("Add plugin " + p.name + layer);
+        for (auto& p : x) if (! has (y, p.uid)) return what ("Remove plugin " + p.name + layer);
+        for (size_t k = 0; k < y.size() && k < x.size(); ++k) if (x[k].uid != y[k].uid) return what ("Move plugin " + y[k].name + layer);
+        for (size_t k = 0; k < y.size() && k < x.size(); ++k) if (x[k].bypassed != y[k].bypassed) return what (y[k].name + (y[k].bypassed ? " off" : " on") + layer);
+        return what ("Plugins" + layer);
+    }
+    for (size_t i = 0; i < b.mix.size() && i < a.mix.size(); ++i)   // 2.4.5
+        if (! (a.mix[i].env == b.mix[i].env)) return what ("Volume envelope of " + b.names[i], true);
 
     // ---- the mix
     struct Moved { juce::String label; bool run; };
@@ -303,6 +339,14 @@ History::What History::describe (const State& a, const State& b)
     if (edited.size() == 1) return describeRiff (*edited[0].first, *edited[0].second);
     if (edited.size() > 1) return { "Edit " + juce::String (edited.size()) + " riffs", {} };
 
+    // ---- song versions (2.4.5)
+    if (a.versionName != b.versionName || ! (a.versions == b.versions))
+    {
+        if (b.versions.size() > a.versions.size()) return { "New version " + b.versionName, {} };
+        if (b.versions.size() < a.versions.size()) return { "Delete version " + a.versionName, {} };
+        if (a.song == b.song) return { "Rename version " + b.versionName, {} };
+        return { "Switch to version " + b.versionName, {} };
+    }
     // ---- the song
     if (! (a.song == b.song))
     {
@@ -344,8 +388,8 @@ History::What History::describe (const State& a, const State& b)
     if (a.bassInstrument != b.bassInstrument) return { "Bass " + b.bassInstrument, {} };
     if (a.drumRoom != b.drumRoom) return { "Drum room", {} };
     if (a.drumRoomLevel != b.drumRoomLevel) return { "Drum room level", {}, true };
-    if (! (a.songFx == b.songFx)) return { fxStep ("FX4ALL", a.songFx, b.songFx), {}, true };
-    if (a.songFxDrums != b.songFxDrums || a.songFxBass != b.songFxBass) return { "FX4ALL on the drummer and bassist", {}, true };
+    if (! (a.songFx == b.songFx)) return { fxStep ("MASTER FX", a.songFx, b.songFx), {}, true };
+    if (a.songFxDrums != b.songFxDrums || a.songFxBass != b.songFxBass) return { "MASTER FX on the drummer and bassist", {}, true };
     if (! (a.drumNotes == b.drumNotes) || a.drumMidiChannel != b.drumMidiChannel) return { "Drum plugin notes", {} };
     return { "Edit the song", {} };
 }

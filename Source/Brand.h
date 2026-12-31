@@ -107,6 +107,20 @@ namespace Brand
     // The letters are fixed outlines (drawn from Syncopate, Copyright (c) 2010 Brian J. Bonislawsky DBA
     // Astigmatic, Apache License 2.0: see ThirdParty/syncopate), the same on every system. Changed: only the
     // letters used here, as paths, placed and scaled for the plate.
+    // The pick and its wave, as on the app icon and on its 1024-unit grid (the pick is about 560 wide and 520 tall,
+    // around 512, 497). Lines, to be stroked or filled.
+    inline const juce::Path& pick()
+    {
+        static const auto p = juce::Drawable::parseSVGPath ("M338 237H686A144 144 0 0 1 792 478L545 757A46 46 0 0 1 479 757L232 478A144 144 0 0 1 338 237Z");
+        return p;
+    }
+    inline const juce::Path& wave()
+    {
+        static const auto p = juce::Drawable::parseSVGPath ("M327 458C345 458 350 432 367 432C395 432 398 512 422 512C450 512 452 390 482 390C512 390 512 522 542 522"
+                                                            "C572 522 572 412 601 412C630 412 632 478 657 478C675 478 682 458 697 458");
+        return p;
+    }
+
     struct ProjectMark { juce::Path bold, light; };   // light: PROJECT, in thin strokes
     inline const ProjectMark& projectMark()
     {
@@ -194,17 +208,15 @@ namespace Brand
             "14.77 214.14 14.77 214.14 14.3 219.84 14.3 219.84 14.77z");
             // the pick and its wave, as on the app icon
             const auto place = juce::AffineTransform::translation (-194.0f, -237.0f).scaled (0.044f).translated (127.0f, 5.0f);
-            auto line = [&] (const char* d, float width)
+            auto line = [&] (juce::Path shape, float width)
             {
-                auto shape = juce::Drawable::parseSVGPath (d);
                 shape.applyTransform (place);
                 juce::Path outline;
                 juce::PathStrokeType (width, juce::PathStrokeType::curved, juce::PathStrokeType::rounded).createStrokedPath (outline, shape, {}, 8.0f);
                 m.bold.addPath (outline);
             };
-            line ("M338 237H686A144 144 0 0 1 792 478L545 757A46 46 0 0 1 479 757L232 478A144 144 0 0 1 338 237Z", 1.9f);
-            line ("M327 458C345 458 350 432 367 432C395 432 398 512 422 512C450 512 452 390 482 390C512 390 512 522 542 522"
-                  "C572 522 572 412 601 412C630 412 632 478 657 478C675 478 682 458 697 458", 1.7f);
+            line (pick(), 1.9f);
+            line (wave(), 1.7f);
             return m;
         }();
         return mark;

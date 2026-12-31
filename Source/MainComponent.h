@@ -11,7 +11,9 @@
 #include "SongViews.h"
 #include "UpdateWindow.h"
 #include "Ambient.h"
+#include "FxFrame.h"
 #include "KitLibrary.h"
+#include "Encoders.h"
 #include "StartScreen.h"
 #include "ToneLibrary.h"
 
@@ -58,6 +60,8 @@ public:
     static std::unique_ptr<juce::Component> panelPickerForTesting();
     void stepAnimationForTesting (float seconds) { ambient.warmUp (seconds); repaint(); }
     void playSongForTesting() { playSong (0); }
+    LanesComponent& lanesForTesting() { return lanes; }
+    LanesComponent& editLanesForTesting() { return editLanes(); }   // (the LAYER EDITOR's while it's open)
     double fullFrameMsForTesting() const { return fullFrameMs; }
     int ambientFramesForTesting() const { return ambientFrames; }
     bool isPlayingForTesting() { return engine.isPlaying(); }
@@ -88,7 +92,11 @@ public:
     void showRecentsWindow();                       // the RECENTS button
     static juce::String loopMessage (int takes, const juce::String& layer, const juce::String& riff, bool canComp);
     void showLoopToastForTesting (int layer, int takes);
+    // which: 0 a note, 1 a note with UNDO, 2 an error, 3 the busy note with a bar, 4 the busy note without, else none of them
+    void showMessageForTesting (int which);
     void flushRefreshForTesting() { handleUpdateNowIfNeeded(); }
+    // 2.4.5: the LAYER EDITOR, open on a layer with part of it selected and zoomed (closed again with -1)
+    void layerEditorForTesting (int layer, double from, double to, double zoomBeats, bool envelope);
     RecentsScreen* recentsScreen() const;
     void launchedNormally();                       // after startup: post-update message + automatic update check
     void checkForUpdates (bool manual);
@@ -113,7 +121,8 @@ private:
     void cmdImport();
     void showImport (std::shared_ptr<Project> src);
     void cmdExport();
-    void runExport (const juce::File& target, int what, int fmt, bool stems, bool dryStems = false, bool drumMidi = false);
+    void runExport (const juce::File& target, int what, int fmt, bool stems, bool dryStems = false, bool drumMidi = false, double targetLufs = 0,
+                    Export::Ending ending = Export::Ending::exactLength);
     // A RiffWorks song (.rws) as a new song, or (asRiffs) to pick riffs from, like IMPORT.
     void importRiffWorks (const juce::File&, bool asRiffs, const juce::File& songExport = {},
                           std::vector<juce::File> riffsTogether = {}, const juce::String& togetherName = {});   // several .rwr as one song
@@ -138,7 +147,8 @@ public:
 private:
     std::shared_ptr<const RiffWorks::Import> lastImportForTesting;
     bool importing = false;
-    void loadProject (Project&& p, const juce::File& f, bool recovering = false);
+    void loadProject (Project&& p, const juce::File& f, bool recovering = false, std::function<void()> after = {});   // (after: once it's in; the song before's plugins close first)
+    void loadProjectNow (Project&& p, const juce::File& f, bool recovering);
     void createRiff();
     void deleteRiff();
     void duplicateRiff();
@@ -153,6 +163,7 @@ private:
     void playSong (int fromBlock);
     int currentBlock() const;
     void setBpm (double bpm);
+    void setUnit (int unit);
     void setMeter (int beatsPerBar);
     void showTapTempo();
     void applyTheme (Theme::Style s, bool save = true);
@@ -165,17 +176,35 @@ private:
     AudioEngine& engine;
     RFLook look;
     AppState st;
-    juce::TooltipWindow tooltips { this, 700 };
+    juce::TooltipWindow tooltips { nullptr, 700 };   // (2.4.5: a window of its own, so the main window redrawing under it, as it does while playing, can't make it flicker)
 
     // ---- SONG section
     RoundButton bRewind { RoundButton::rewind }, bSongStop { RoundButton::stop, Theme::lcd }, bSongPlay { RoundButton::play }, bForward { RoundButton::forward };
-    juce::TextButton bNew { "NEW" }, bRecents { "RECENTS" }, bOpen { "OPEN" }, bSave { "SAVE" }, bSaveAs { "SAVE AS..." }, bMix { "MIX DOWN" }, bHelp { "HELP / SUPPORT" };   // 2.4.4: HELP / SUPPORT where SONG FX was (FX4ALL took its job)
+    // 2.4.5: REF, the reference track: click for A/B (or to load one), right-click for its menu
+    struct RefKey : juce::TextButton
+    {
+        using juce::TextButton::TextButton;
+        bool popup = false;   // the last click was a right-click
+        void clicked (const juce::ModifierKeys& m) override { popup = m.isPopupMenu(); }
+    };
+    RefKey bRef { "REF" };
+    double refLufs = 0, mixLufs = 0;   // measured (0: not yet)
+    bool refLoaded = false;
+    int refGen = 0;                    // which load / measure is current
+    void chooseReference();
+    void loadReference (const juce::String& path, bool turnOn);
+    void toggleReference();
+    void showReferenceMenu();
+    void measureMixLoudness();
+    void applyReferenceGain();
+    bool referenceMatched() const;
+    juce::TextButton bNew { "NEW" }, bRecents { "RECENTS" }, bOpen { "OPEN" }, bSave { "SAVE" }, bSaveAs { "SAVE AS..." }, bMix { "MIX DOWN" }, bHelp { "HELP / SUPPORT" };   // 2.4.4: HELP / SUPPORT where SONG FX was (MASTER FX took its job)
     SongTimeline timeline { st };
     std::unique_ptr<Knob> masterKnob;
     VUMeter vuL { "L" }, vuR { "R" };
 
     // ---- RIFFS section
-    juce::TextButton bImport { "IMPORT" }, bCreate { "CREATE" }, bDelete { "DELETE" }, bExportRiff { "EXPORT" }, bDuplicate { "DUPLICATE" };
+    juce::TextButton bImport { "IMPORT" }, bCreate { "CREATE" }, bDelete { "DELETE" }, bExportRiff { "EXPORT" }, bDuplicate { "DUPLICATE" }, bSortRiffs { "SORT" };
     RiffGrid grid { st };
     juce::Slider gridScroll;
     juce::TextButton bRiffUp, bRiffDown;   // 2.4.4: LOOK > RIFF SCROLLING > Arrows: a page at a time
@@ -185,8 +214,12 @@ private:
     // ---- RIFF RECORDER section
     RoundButton rStop { RoundButton::stop, Theme::lcd }, rPlay { RoundButton::play }, rRec { RoundButton::record, Theme::rec };
     juce::TextEditor riffName;
-    LcdNumber tempo { 40, 300, 1, [] (double v) { return Project::bpmText (v); }, 0.01, 0.1 }, length { 1, 32, 1 }, signature { 1, 16, 1, [] (double v) { return juce::String ((int) v) + " / 4"; } };
+    LcdNumber tempo { 40, 300, 1, [] (double v) { return Project::bpmText (v); }, 0.01, 0.1 }, length { 1, 32, 1 }, signature { 1, 16, 1, [] (double v) { return juce::String ((int) v); } };
+    // 2.4.5: RIFF GAIN in dB (Riff::gain), the whole riff louder or softer without changing its mix
+    LcdNumber riffGain { Riff::minGainDb, Riff::maxGainDb, 0.5, [] (double v) { return (v > 0.04 ? "+" : "") + juce::String (v, 1) + " dB"; }, 0.1, 0.1 };
     juce::ComboBox leadIn, armSel, takesSel;
+    // 2.4.5: the bottom number of the time signature: 0, 1, 2 = /4, /8, /16
+    LcdNumber sigUnit { 0, 2, 1, [] (double v) { return "/" + juce::String (4 << juce::jlimit (0, 2, (int) v)); } };
     // loop recording: the layers this session made
     struct LoopSession { juce::String riffId, takeName; std::vector<juce::String> newLayers; bool mute = true; } loopSession;
     void loopTake (const juce::String& riffId, int track, int pass, const juce::String& takeId);
@@ -196,6 +229,9 @@ private:
     // the song's play/pause: where it paused (segment, samples into it) and the song it was then
     struct SongPause { int seg = -1; juce::int64 samples = 0; std::vector<juce::String> segs; } songPaused;
     double pausedAt = 0;   // song seconds, for the playhead
+    // The playhead to a point in the song (2.4.5): playing, the song plays on from there once the mouse
+    // is let go; stopped, the song's PLAY starts there
+    void seekSong (double seconds, bool done);
     void toggleSongPause();
     void writeAiParts (bool drums, bool bass, std::function<void()> then = {});   // AI Drummer / Virtual Bassist for every riff
     void showLayer (int layer);   // scroll LAYERS to show it
@@ -220,6 +256,10 @@ private:
     juce::Viewport lanesView;
     void sizeLanes();
     LanesComponent lanes { st };
+    std::unique_ptr<class LayerEditor> layerEditor;   // 2.4.5: open over the main screen (right-click a layer)
+    void openLayerEditor (int layer);
+    void closeLayerEditor();
+    LanesComponent& editLanes();   // the lanes the edit keys act on: the editor's while it's open
     std::unique_ptr<AmpPanel> ampPanel;
     std::unique_ptr<PluginPanel> pluginPanel;
     std::unique_ptr<DrumPanel> drumPanel;
@@ -288,7 +328,8 @@ private:
     juce::TextButton bGlowScene;               // ...the scene and intensity ("NEON · 6"), which opens GLOW: STAGE SCENES
     LcdNumber glowLevel { 1, 10, 1 };          // (not shown since 2.4.4: the intensity is in the scenes window)
     juce::TextButton bLook;                    // 2.4.4: LOOK ("OG · SOLID"): theme, panels, corners and the riff bank
-    FxButton bFx4All { "FX4ALL" };             // 2.4.4: the song's FX, beside the tabs
+    FxButton bFx4All { "MASTER FX" };             // 2.4.4: the song's FX, beside the tabs
+    FxButton bRiffFx { "RIFF FX" };               // the shown riff's RIFF FX on or off (its lane shows while it's on)
     void showGlowPanel();
     void showLookPanel();
     void lookChanged (bool save = true);       // corners or the riff bank changed
@@ -297,6 +338,12 @@ private:
     void styleEditors();   // the riff name's and notes' font, for the theme
     void updateTabLights();
     void repaintGlowAreas();
+    FxFrame::Frame fxFrameNow();
+    void paintFxFrame (juce::Graphics&);
+    void repaintFxFrame();
+    FxFrame::Edge frameEdge;
+    juce::Rectangle<int> frameEdgeFor;
+    bool frameShown = false;
     void paintGlow (juce::Graphics&);
 
     // layout + decoration
@@ -308,7 +355,13 @@ private:
 
     Toast toast;
     juce::RecentlyOpenedFilesList recent;
-    juce::Component::SafePointer<juce::DialogWindow> startWindow, recentsWindow, tapWindow, updateWindow;
+    juce::Component::SafePointer<juce::DialogWindow> startWindow, recentsWindow, tapWindow, updateWindow, shareWindow, feedbackWindow;
+    void showSendFeedback();      // 2.4.5: the ? menu and SETTINGS > APP & HELP
+    void showShareCloudForge();   // 2.4.5
+public:
+    std::unique_ptr<juce::Component> shareCloudForgeForTesting();
+    std::unique_ptr<juce::Component> sendFeedbackForTesting();
+private:
     void showUpdateWindow (const Update::Release* found);
 public:
     void showToneBrowser (const juce::String& tab);
@@ -334,8 +387,18 @@ private:
     KitWatcher deviceWatcher;
     juce::String lastDeviceName;
     bool reopeningDevice = false;
+    // 2.4.6: the last device setup that really ran, and whether we're waiting for that device to come back (unplugged)
+    juce::AudioDeviceManager::AudioDeviceSetup lastGoodSetup;
+    juce::String lastGoodType;
+    bool waitingForDevice = false;
+    double lastReopenTry = 0;
+    void tryDeviceBack();
+    void deviceRetry (int left);
     void deviceLost (const juce::String& why);
     BusyNote busyNote;   // beta 4: opening a big song
+    bool pluginNote = false;   // ...and it's showing that the lanes' plugins are loading (AudioEngine::onLayerPluginLoad)
+    // while a question is up (an alert window), what's behind it is dimmed
+    struct QuestionDim : juce::Component { void paint (juce::Graphics& g) override { g.fillAll (juce::Colours::black.withAlpha (0.45f)); } } questionDim;
     std::map<juce::String, KitLibrary::State> kitStates;
     void installUpdate (const juce::File& script, const juce::String& version);
     // Launch-time update check: its result is shown on the start window's update button
@@ -352,6 +415,13 @@ private:
     int pendingFlags = 0;
 
     bool exporting = false;
+    // 2.4.5: takes follow a riff's tempo (TakeStretch.h). A tempo change waits a moment (the tempo is often
+    // dragged or nudged several times), then the riff's takes are stretched in the background.
+    std::map<juce::String, double> stretchFrom;   // by riff: the tempo its takes are at, while a stretch is waiting
+    int stretchGen = 0;
+    std::set<juce::String> stretching;            // riffs being stretched now (a newer change waits for it)
+    void scheduleStretch (const juce::String& riffId, double oldBpm);
+    void runStretch (const juce::String& riffId);
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainComponent)
 };

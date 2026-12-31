@@ -29,6 +29,8 @@ public:
     {
         std::vector<std::shared_ptr<const Riff>> riffs;
         std::vector<SongBlock> song;
+        juce::String versionName;            // 2.4.5: song versions
+        std::vector<SongVersion> versions;
         juce::String drumKit, bassInstrument, drumRoom;
         float drumRoomLevel = 0;
         FxStrip songFx;
