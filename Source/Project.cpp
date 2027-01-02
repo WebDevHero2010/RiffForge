@@ -328,6 +328,7 @@ void Project::copyMixByName (const Riff& from, Riff& to)
     {
         const int nth = seen[to.names[(size_t) i]]++;
         const auto icon = to.mix[(size_t) i].icon;
+        const auto input = to.mix[(size_t) i].input;   // (chosen for that layer, like its icon)
         const auto fx = to.mix[(size_t) i].fx;   // (FX have their own COPY TO ALL RIFFS: copyFxByName)
         const auto plugins = to.mix[(size_t) i].plugins;   // (and a layer's plugins stay its own)
         const auto env = to.mix[(size_t) i].env;   // (an envelope belongs to its riff: the parts differ)
@@ -335,7 +336,7 @@ void Project::copyMixByName (const Riff& from, Riff& to)
             if (from.names[(size_t) k] == to.names[(size_t) i] && n++ == nth)
             {
                 to.mix[(size_t) i] = from.mix[(size_t) k];
-                to.mix[(size_t) i].icon = icon; to.mix[(size_t) i].fx = fx; to.mix[(size_t) i].plugins = plugins; to.mix[(size_t) i].env = env;
+                to.mix[(size_t) i].icon = icon; to.mix[(size_t) i].input = input; to.mix[(size_t) i].fx = fx; to.mix[(size_t) i].plugins = plugins; to.mix[(size_t) i].env = env;
                 break;
             }
     }
@@ -791,6 +792,7 @@ static juce::var projectToVar (const Project& p, const juce::StringArray* only)
             auto lv = mixVar (r.mix[(size_t) i], r.names[(size_t) i]);
             lv.getDynamicObject()->setProperty ("take", r.takes[(size_t) i].isEmpty() ? juce::var() : juce::var (r.takes[(size_t) i]));
             if (const auto& icon = r.mix[(size_t) i].icon; icon.isNotEmpty()) lv.getDynamicObject()->setProperty ("icon", icon);
+            if (const int in = r.mix[(size_t) i].input; in != LayerMix::defaultInput) lv.getDynamicObject()->setProperty ("input", in);   // 2.4.6
             if (const auto& lid = r.mix[(size_t) i].id; lid.isNotEmpty()) lv.getDynamicObject()->setProperty ("id", lid);
             if (! (r.mix[(size_t) i].fx == FxStrip())) lv.getDynamicObject()->setProperty ("fx", r.mix[(size_t) i].fx.toVar());
             if (r.mix[(size_t) i].fxOff) lv.getDynamicObject()->setProperty ("fxOff", true);
@@ -1030,6 +1032,7 @@ static void projectFromVar (Project& p, const juce::var& v)
                     r.takes.push_back (t.isVoid() ? juce::String() : t.toString());
                     r.mix.push_back (mixFrom (lv));
                     r.mix.back().icon = lv.getProperty ("icon", "").toString();
+                    r.mix.back().input = juce::jmax (LayerMix::defaultInput, (int) lv.getProperty ("input", LayerMix::defaultInput));
                     r.mix.back().id = lv.getProperty ("id", "").toString();
                     r.mix.back().fx = FxStrip::fromVar (lv["fx"]);
                     r.mix.back().fxOff = (bool) lv.getProperty ("fxOff", false);

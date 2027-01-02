@@ -24,6 +24,117 @@ struct AppState
     Project project;
     juce::String selRiff;
     int armed = -1;                // the layer that records next; -1 when none is armed
+    // 2.4.6: more layers that record at the same time as the armed one (AudioEngine::maxAlso more at most). Each layer
+    // records from the input chosen for it (LayerMix::input), or from the one INPUT is set to, and no two that record
+    // together from the same one.
+    std::vector<int> alsoArmed;
+    bool isAlsoArmed (int layer) const { return std::find (alsoArmed.begin(), alsoArmed.end(), layer) != alsoArmed.end(); }
+    bool records (int layer) const { return layer >= 0 && (layer == armed || isAlsoArmed (layer)); }
+    int ownInput (int layer) { auto& r = riff(); return layer >= 0 && layer < r.numLayers() ? r.mix[(size_t) layer].input : LayerMix::defaultInput; }
+    // The input a layer records from: an index into the engine's active inputs, or -1: the mix of the first two
+    int inputOf (int layer)
+    {
+        if (const int own = ownInput (layer); own != LayerMix::defaultInput) return own;
+        const int inputs = engine.activeInputNames().size(), in = engine.getInputChannel();
+        return in < 0 ? (inputs == 1 ? 0 : in) : juce::jlimit (0, juce::jmax (0, inputs - 1), in);   // (as the engine takes it)
+    }
+    bool sameInput (int layerA, int layerB)
+    {
+        const int a = inputOf (layerA), b = inputOf (layerB);
+        return a == b || (a == LayerMix::mixInput && b < 2) || (b == LayerMix::mixInput && a < 2);
+    }
+    // The armed layer moves (1-9, the ARM list, a new layer...): the ones that would have recorded along with it don't any more
+    void arm (int layer)
+    {
+        if (layer != armed || layer < 0) alsoArmed.clear();
+        armed = layer;
+    }
+    bool inputTaken (int layer)   // by another layer that's armed
+    {
+        bool taken = armed >= 0 && armed != layer && sameInput (armed, layer);
+        for (int a : alsoArmed) taken |= a != layer && sameInput (a, layer);
+        return taken;
+    }
+    // (an input that's taken: the arming moves to the layer, as it does with one layer armed)
+    void armOnly (int layer)
+    {
+        if (! alsoArmed.empty())
+            say (TRANS ("Only LAYER is armed now: its input was taken. Click a layer's icon to choose another input for it").replace ("LAYER", riff().layerName (layer)));
+        armed = layer;
+        alsoArmed.clear();
+    }
+    bool busyRecording()   // a take in progress keeps its layers and inputs
+    {
+        if (! engine.isRecording()) return false;
+        say (TRANS ("Stop recording first, then choose the layers and their inputs"));
+        return true;
+    }
+    juce::String tidiedRiff;   // the riff tidyAlso saw last
+    // Without what can't be: layers that are gone, a layer twice, more than the engine takes, two on one input. With no
+    // layer armed, the first of the others is the armed one. Then the engine has them, and their inputs. While it
+    // records, it all stays as it is until the take is done. Returns false if a layer had to go because of its input.
+    bool tidyAlso()
+    {
+        if (engine.isRecording()) return true;
+        const int layers = riff().numLayers();
+        if (armed >= layers) armed = layers - 1;
+        if (armed < 0 && ! alsoArmed.empty())
+        {
+            const int first = alsoArmed.front();
+            alsoArmed.erase (alsoArmed.begin());
+            if (first < layers) armed = first;
+        }
+        std::vector<int> kept;
+        juce::String lost;
+        for (int a : alsoArmed)
+        {
+            if (a < 0 || a >= layers || a == armed || (int) kept.size() >= AudioEngine::maxAlso) continue;
+            bool twice = false, taken = armed >= 0 && sameInput (a, armed);
+            for (int k : kept) { twice |= k == a; taken |= sameInput (a, k); }
+            if (taken && ! twice) lost = riff().layerName (a);
+            if (! twice && ! taken) kept.push_back (a);
+        }
+        alsoArmed = kept;
+        engine.setArmedInput (ownInput (armed));
+        std::vector<AudioEngine::AlsoInput> ins;
+        for (int a : alsoArmed) ins.push_back ({ a, inputOf (a) });
+        engine.setAlsoInputs (ins);
+        const bool sameRiff = std::exchange (tidiedRiff, selRiff) == selRiff;   // (another riff's layers have inputs of their own)
+        if (lost.isEmpty() || ! sameRiff) return true;
+        say (TRANS ("LAYER isn't armed any more: another armed layer records from its input").replace ("LAYER", lost));
+        return false;
+    }
+    // A click on a layer's REC key: the layer records as well as the ones that are armed already, or no longer does. If
+    // one of them has its input, the arming moves to it instead: an input is only ever recorded onto one layer.
+    void armClicked (int layer)
+    {
+        if (busyRecording()) return;
+        if (armed == layer) armed = -1;   // (tidyAlso: the next one takes its place)
+        else if (isAlsoArmed (layer)) alsoArmed.erase (std::remove (alsoArmed.begin(), alsoArmed.end(), layer), alsoArmed.end());
+        else if (armed < 0) armed = layer;
+        else if (inputTaken (layer)) armOnly (layer);
+        else if ((int) alsoArmed.size() >= AudioEngine::maxAlso)
+            say (TRANS ("Up to NUM layers can record at once").replace ("NUM", juce::String (AudioEngine::maxAlso + 1)));
+        else alsoArmed.push_back (layer);
+        if (refresh) refresh (R_EDITOR | R_SETUP);
+    }
+    // The input a layer records from (chosen where its icon is: LayerIconPicker), with everyRiff the other layers with
+    // its name too. A layer that gets one of its own is armed from then on.
+    void setLayerInput (int layer, int input, bool everyRiff)
+    {
+        auto& r = riff();
+        if (layer < 0 || layer >= r.numLayers() || busyRecording()) return;
+        const auto name = r.layerName (layer);
+        r.mix[(size_t) layer].input = input;
+        if (everyRiff)
+            for (auto& x : project.riffs)
+                for (int i = 0; i < x.numLayers(); ++i)
+                    if (x.names[(size_t) i] == name) x.mix[(size_t) i].input = input;
+        history.name ("Input of " + name);
+        if (records (layer)) { if (inputTaken (layer)) armOnly (layer); }
+        else if (input != LayerMix::defaultInput) armClicked (layer);
+        changed (R_EDITOR | R_SETUP, false);
+    }
     PlayMode mode = PlayMode::loop;
     // What Space and the foot switch play: the song if it was played last, or the riff (an empty song has nothing to play)
     bool playsSong() const { return mode == PlayMode::song && ! project.songSegments().empty(); }
@@ -145,7 +256,7 @@ struct AppState
         engine.stop();
         const int i = Project::addLayer (riff());
         if (i < 0) { say ("A riff can have up to " + juce::String (kMaxLayers) + " layers"); return; }
-        armed = i;
+        arm (i);
         changed (R_EDITOR | R_RIFFS);
     }
 
@@ -175,6 +286,7 @@ struct AppState
         r.takes.insert (r.takes.begin() + (std::ptrdiff_t) at, r.takes[(size_t) index]);
         r.mix.insert (r.mix.begin() + (std::ptrdiff_t) at, std::move (mix));
         if (armed > index) ++armed;
+        for (auto& a : alsoArmed) if (a > index) ++a;
         history.name ("Duplicate layer " + base);
         changed (R_EDITOR | R_RIFFS);
         sayWithUndo ("Duplicated " + base + " as " + name);
@@ -195,6 +307,9 @@ struct AppState
         }
         engine.stop();
         Project::removeLayer (r, index);
+        if (armed == index) alsoArmed.clear();   // (the armed layer moves to the one in its place, and that has its own input)
+        alsoArmed.erase (std::remove (alsoArmed.begin(), alsoArmed.end(), index), alsoArmed.end());
+        for (auto& a : alsoArmed) if (a > index) --a;
         if (armed >= 0) armed = r.numLayers() == 0 ? -1 : juce::jlimit (0, r.numLayers() - 1, armed > index ? armed - 1 : armed);   // -1: nothing armed
         changed (R_EDITOR | R_RIFFS);
         sayWithUndo ("Deleted layer " + name);

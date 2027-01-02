@@ -105,6 +105,7 @@ public:
     void setSettings (const RackSettings& s, const Plan& plan, int ampsOn);
     RackSettings getSettings() const;
     void setTempo (double bpm) { tempo.store (bpm); dirty.store (true); }
+    double getTempo() const { return tempo.load(); }
     // The delay the rack adds with these settings at the current rate (the pedals' captures change it).
     int latencyFor (const RackSettings&) const;
     // The rack's delay for the settings it has now (safe from any thread; follows riff changes mid-song).

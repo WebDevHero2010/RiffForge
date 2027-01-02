@@ -224,6 +224,10 @@ struct LayerMix
     // it isn't an edit.
     juce::String id;
     juce::String icon;   // its instrument (LayerIcons.h); empty: the one its name suggests. Kept here so it goes wherever the layer does.
+    // 2.4.6: the audio input it records from: an index into the device's inputs that are on, or one of these. A new layer
+    // has the default: whatever INPUT is set to.
+    static constexpr int defaultInput = -2, mixInput = -1;   // (mixInput: the mix of the first two)
+    int input = defaultInput;
     float volume = 0.8f, pan = 0.0f;
     bool mute = false, solo = false;
     FxStrip fx;          // 2.4.4: Layer FX, on this layer's recorded sound (goes with the layer, like its icon)
@@ -242,7 +246,7 @@ struct LayerMix
     std::vector<PluginSlotState> plugins;
     bool operator== (const LayerMix& o) const
     {
-        return icon == o.icon && volume == o.volume && pan == o.pan && mute == o.mute && solo == o.solo && fx == o.fx && env == o.env && fxOff == o.fxOff && fadeIn == o.fadeIn && fadeOut == o.fadeOut && fadeShape == o.fadeShape && filter == o.filter && balance == o.balance
+        return icon == o.icon && input == o.input && volume == o.volume && pan == o.pan && mute == o.mute && solo == o.solo && fx == o.fx && env == o.env && fxOff == o.fxOff && fadeIn == o.fadeIn && fadeOut == o.fadeOut && fadeShape == o.fadeShape && filter == o.filter && balance == o.balance
             && std::equal (plugins.begin(), plugins.end(), o.plugins.begin(), o.plugins.end(), [] (const PluginSlotState& a, const PluginSlotState& b) { return a.sameSlot (b); });
     }
 };

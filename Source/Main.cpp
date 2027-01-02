@@ -24,6 +24,7 @@
 #include "Tone3000.h"
 #include "AppLinks.h"
 #include "ToneBrowser.h"
+#include "LayerIcons.h"
 #if JUCE_LINUX
  #include <dlfcn.h>
 #endif
@@ -162,6 +163,7 @@ public:
             if (arg.startsWith ("--ai-drummer=")) aiDrummerForScreenshots = arg.fromFirstOccurrenceOf ("=", false, false);   // the model folder: shows the AI DRUMMER and its part
             if (arg.startsWith ("--fx-frame=")) fxFrameForScreenshots = arg.fromFirstOccurrenceOf ("=", false, false);   // STYLE:riff|master|both (FX FRAME)
             if (arg.startsWith ("--add-layers=")) addLayersForScreenshots = arg.fromFirstOccurrenceOf ("=", false, false).getIntValue();   // presses "add layer" N times
+            if (arg.startsWith ("--also-armed=")) alsoArmedForScreenshots = arg.fromFirstOccurrenceOf ("=", false, false).getIntValue();   // 2.4.6: N more layers record along with the first
             if (arg.startsWith ("--drum-pattern=")) drumPatternForScreenshots = arg.fromFirstOccurrenceOf ("=", false, false);
             if (arg.startsWith ("--drum-room=")) drumRoomForScreenshots = arg.fromFirstOccurrenceOf ("=", false, false);
             if (arg.startsWith ("--rack-preset=")) rackPresetForScreenshots = arg.fromFirstOccurrenceOf ("=", false, false).replace ("_", " ");   // the AMP RACK shot with a factory preset   // the AMP RACK shot plays the example NAM capture
@@ -531,6 +533,16 @@ public:
                 save (*box, "foot_switch.png");
                 box->setLookAndFeel (nullptr);
             }
+            {   // 2.4.6: a layer's icon picker, with the inputs it can record from under the icons
+                LayerIconPicker pick ("Layer 1", {}, 0);
+                pick.setInputs ({ "Input channel 1", "Input channel 2", "Input channel 3", "Input channel 4" }, 1, "Input channel 1", "USB Audio Interface");   // (as an interface with four has them)
+                pick.setLookAndFeel (&window->main->getLookAndFeel());
+                juce::Image im (juce::Image::ARGB, pick.getWidth(), pick.getHeight(), true);
+                { juce::Graphics pg (im); pg.fillAll (Theme::bg); pick.paintEntireComponent (pg, false); }
+                auto f5 = dir.getChildFile ("icon_picker.png"); f5.deleteFile();
+                juce::FileOutputStream o5 (f5); juce::PNGImageFormat().writeImageToStream (im, o5); o5.flush();
+                pick.setLookAndFeel (nullptr);
+            }
             if (window->main->stateForTesting().riff().numLayers() > 1)
             {
                 // 2.4.5: the LAYER EDITOR: the whole riff with part of a layer selected, then zoomed in with an envelope
@@ -820,6 +832,13 @@ public:
             for (int i = 0; i < addLayersForScreenshots; ++i) window->main->stateForTesting().addLayer();
             addLayersForScreenshots = 0;
         }
+        if (tab == 0 && alsoArmedForScreenshots > 0)
+        {   // 2.4.6: the first layer armed, and N more that record along with it, each from the next input
+            auto& st = window->main->stateForTesting();
+            st.armed = 0; st.alsoArmed.clear();
+            for (int i = 1; i <= alsoArmedForScreenshots && i < st.riff().numLayers(); ++i) { st.riff().mix[(size_t) i].input = i; st.armClicked (i); }
+            alsoArmedForScreenshots = 0;
+        }
         if (tab == 0 && songLaneForScreenshots >= 0)
         {   // 2.4.6: the Song lane with song parts, 1:52.4 into the song, and each timer look on its own
             auto& st = window->main->stateForTesting();
@@ -1107,6 +1126,7 @@ private:
     std::unique_ptr<LinkPoller> linkPoller;
     bool toneExampleForScreenshots = false, forgeForScreenshots = false;
     int addLayersForScreenshots = 0;
+    int alsoArmedForScreenshots = 0;
     juce::String fxFrameForScreenshots;
     juce::String aiDrummerForScreenshots, bassForScreenshots;
     juce::String drumPatternForScreenshots, drumRoomForScreenshots, rackPresetForScreenshots;

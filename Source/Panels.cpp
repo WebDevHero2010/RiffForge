@@ -3359,6 +3359,7 @@ SetupPanel::SetupPanel (AppState& s) : st (s)
     {
         const int id = channel.getSelectedId();
         st.engine.setInputChannel (id == 1000 ? -1 : id - 1);
+        st.refresh (R_SETUP | R_EDITOR);   // (2.4.6: the layers without an input of their own have this one)
     };
     offset.setSliderStyle (juce::Slider::LinearHorizontal);
     offset.setRange (-50, 200, 1);

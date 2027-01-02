@@ -589,12 +589,19 @@ struct TrackRow : RowBase
         const auto& mx = st.riff().mix[(size_t) i];          // this riff's volume, pan, mute and solo
         accent = Theme::trackColour (i);
         takeId = st.riff().takes[(size_t) i];
-        if (st.armed == i) tint = Theme::rec.withAlpha (0.05f);
+        if (st.records (i)) tint = Theme::rec.withAlpha (0.05f);
         barX = 57.0f;
         open = owner.isDrawerOpen (LayerDrawer::Kind::fx, i) || owner.isDrawerOpen (LayerDrawer::Kind::plugins, i);
-        arm.setTooltip ("Arm this layer for recording (or press 1-9). Click again to disarm it.");
-        arm.setToggleState (st.armed == i, juce::dontSendNotification);
-        arm.onClick = [this] { st.armed = st.armed == index ? -1 : index; st.refresh (R_EDITOR); };   // click again to disarm
+        // 2.4.6: up to three layers record at once, each from an input of its own: a click arms one more, and with
+        // more than one armed each REC key says which input its layer records from
+        arm.setTooltip (TRANS ("Arm this layer for recording (or press 1-9). Click again to disarm it. Up to 3 layers record at once, each from an input of its own and through an AMP RACK of its own. To choose its input, click the layer's icon: until then it has INPUT's"));
+        arm.setToggleState (st.records (i), juce::dontSendNotification);
+        if (st.records (i) && showsInput())
+        {
+            const int in = st.inputOf (i);
+            arm.setButtonText (in < 0 ? juce::String ("1+2") : "IN " + juce::String (in + 1));
+        }
+        arm.onClick = [this] { st.armClicked (index); };   // (click again to disarm)
         {
             // long names ("Rhythm Take 2") get smaller to fit the box rather than being cut off
             const float w = (float) juce::GlyphArrangement::getStringWidthInt (juce::FontOptions (14.0f, juce::Font::bold), layerName);
@@ -602,7 +609,7 @@ struct TrackRow : RowBase
             name.setFont (Theme::soft() ? Skin::ui (size, true) : juce::Font (juce::FontOptions (size, juce::Font::bold)));
         }
         icon.set (LayerIcons::shown (mx.icon, layerName));
-        icon.setTooltip (LayerIcons::label (LayerIcons::shown (mx.icon, layerName)) + ": click to choose another icon for this layer");
+        icon.setTooltip (LayerIcons::label (LayerIcons::shown (mx.icon, layerName)) + ": " + TRANS ("click to choose another icon for this layer, or the input it records from"));
         icon.setTitle ("Icon");
         icon.onPick = [this] { owner.pickIcon (index); };
         icon.addMouseListener (this, false);       // right-click: the layer menu, as on the name
@@ -972,7 +979,7 @@ struct TrackRow : RowBase
         m.addItem (3, "Clear recording", has);
         m.addItem (14, "Duplicate layer", st.riff().numLayers() < kMaxLayers);
         m.addItem (4, "Delete layer" + juce::String (has ? "..." : ""), true);
-        m.addItem (8, "Icon...", true);
+        m.addItem (8, TRANS ("Icon and input..."), true);
         if (owner.editor) m.addItem (9, "Volume envelope", has, envOpen() && ! filterMode());
         if (owner.editor) m.addItem (15, TRANS ("Filter envelope"), has, filterMode());   // 2.4.6
         m.addItem (5, "Add new layer", st.riff().numLayers() < kMaxLayers);
@@ -1035,7 +1042,8 @@ struct TrackRow : RowBase
         {
             g.setColour (Theme::muted.withAlpha (0.65f));
             g.setFont (Skin::font (12.0f));
-            g.drawText (st.armed == index ? "Armed - press Record to record this riff" : owner.editor ? "Empty  (paste a part here: click, then Ctrl+V)" : "Empty  (record, or drop an audio file or REX loop on RiffForge)", realBody().withTrimmedLeft (14), juce::Justification::centredLeft);
+            g.drawText (st.records (index) && showsInput() ? TRANS ("Armed - press Record to record this layer from INPUT").replace ("INPUT", inputName (st.inputOf (index)))
+                        : st.armed == index ? "Armed - press Record to record this riff" : owner.editor ? "Empty  (paste a part here: click, then Ctrl+V)" : "Empty  (record, or drop an audio file or REX loop on RiffForge)", realBody().withTrimmedLeft (14), juce::Justification::centredLeft);
             return;
         }
         const auto& peaks = owner.peaksFor (takeId);
@@ -1086,6 +1094,15 @@ struct TrackRow : RowBase
         g.setColour (Theme::mix (col, clipFill (col), 0.5f).withAlpha (alpha)); g.fillPath (coming);
         g.setColour (Theme::mix (col, Theme::text, 0.88f).withAlpha (alpha)); g.fillPath (played);
     }
+    // ---- 2.4.6: the input a layer records from (several layers record at once, each from its own)
+    bool showsInput() const { return ! st.alsoArmed.empty() || st.ownInput (index) != LayerMix::defaultInput; }
+    juce::String inputName (int input) const
+    {
+        const auto names = st.engine.activeInputNames();
+        if (input < 0) return TRANS ("Mix of first two");
+        return input < names.size() ? names[input] : TRANS ("input NUM (not switched on)").replace ("NUM", juce::String (input + 1));
+    }
+
     LanesComponent& owner; int index; juce::String takeId; bool dim = false;
     LayerIconButton icon;
     LampKey arm { "REC", juce::Colour (0xffff4a2e) };
@@ -1577,6 +1594,16 @@ void LanesComponent::pickIcon (int layer)
     picker->onChoose = [sp = juce::Component::SafePointer<LanesComponent> (this), riffId = r.id, layer] (const juce::String& icon, bool everyRiff)
     {
         if (sp != nullptr) sp->setIcon (riffId, layer, icon, everyRiff);
+    };
+    // 2.4.6: and the input the layer records from (several layers record at once, each from an input of its own).
+    const auto names = st.engine.activeInputNames();
+    const int standard = st.engine.getInputChannel();
+    picker->setInputs (names, r.mix[(size_t) layer].input,
+                       standard < 0 && names.size() > 1 ? TRANS ("Mix of first two") : names[juce::jlimit (0, juce::jmax (0, names.size() - 1), standard)],
+                       st.engine.deviceManager.getAudioDeviceSetup().inputDeviceName);
+    picker->onInput = [sp = juce::Component::SafePointer<LanesComponent> (this), riffId = r.id, layer] (int input, bool everyRiff)
+    {
+        if (sp != nullptr && sp->st.selRiff == riffId) sp->st.setLayerInput (layer, input, everyRiff);
     };
     juce::CallOutBox::launchAsynchronously (std::move (picker), rows[row]->localAreaToGlobal (juce::Rectangle<int> (68, 8, 34, rowH() - 16)), nullptr);
 }

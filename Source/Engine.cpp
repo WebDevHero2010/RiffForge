@@ -249,12 +249,14 @@ void SongRenderer::render (const Snapshot& s, Transport& t, float* L, float* R, 
     // In parts that end where a riff does (2.4.6): each riff's FX and levels are on exactly its own part
     const float* const wasLiveL = liveL; const float* const wasLiveR = liveR;
     float* const wasDryOut = dryOut;
+    const auto wasAlsoL = alsoL, wasAlsoR = alsoR;
     const int most = busL.size() >= (size_t) busSize && layL.size() >= (size_t) busSize ? busSize : juce::jmax (1, n);
     for (int done = 0; done < n;)
     {
         const int part = nextPart (s, t, juce::jmin (most, n - done));
         partBase = done;
         if (wasLiveL != nullptr) { liveL = wasLiveL + done; liveR = wasLiveR + done; }
+        for (size_t k = 0; k < alsoL.size(); ++k) if (wasAlsoL[k] != nullptr) { alsoL[k] = wasAlsoL[k] + done; alsoR[k] = wasAlsoR[k] + done; }
         if (wasDryOut != nullptr) dryOut = wasDryOut + done;
         renderPart (s, t, L + done, R + done, part, muteTrack, clicks);
         done += part;
@@ -262,6 +264,7 @@ void SongRenderer::render (const Snapshot& s, Transport& t, float* L, float* R, 
     partBase = 0;
     for (auto& sp : spares) if (auto* p = sp.load(); p != nullptr && ! p->isClear()) { p->clearSome(); break; }
     liveL = wasLiveL; liveR = wasLiveR; dryOut = wasDryOut;
+    alsoL = wasAlsoL; alsoR = wasAlsoR;
 }
 
 void SongRenderer::enterRiff (const Snapshot& s, Transport& t)
@@ -371,7 +374,7 @@ void SongRenderer::moveTo (const Snapshot& s, int riff)
     out->key = a != nullptr ? a->key : 0;
     out->age = out->quiet = out->faint = 0; out->numLayers = 0;
     out->limit = (juce::int64) (maxRingInSong * renderSr);
-    out->cutAt = -1; out->liveLayer = -1;
+    out->cutAt = -1; out->liveLayer = -1; out->liveAlso = { -1, -1 };
     out->quarter = songClock.end; out->seconds = songClock.endSeconds;
     out->riffPlugs = out->drumPlugs = out->bassPlugs = true;
     out->riffFx = out->drumFx = out->bassFx = {};
@@ -458,7 +461,7 @@ void SongRenderer::playRing (const Snapshot& s, Ring& g, const RiffSnap& r, bool
         const auto i = (size_t) x.layer;
         Vec::clear (L, n); Vec::clear (R, n);
         laneFx (x.stage.fx, i < r.layerFx.size() ? &r.layerFx[i] : nullptr,
-                plugsOpen && x.plugs && x.layer != g.liveLayer && i < r.layerPlugins.size() ? &r.layerPlugins[i] : nullptr, L, R, n, timeIn (g, r), s.plugBlock, sc);
+                plugsOpen && x.plugs && ! g.isLive (x.layer) && i < r.layerPlugins.size() ? &r.layerPlugins[i] : nullptr, L, R, n, timeIn (g, r), s.plugBlock, sc);
         if (i < r.filters.size() && r.filters[i].active()) x.filter.process (r.filters[i], pos, renderSr, L, R, n);
     };
     auto mixIn = [&] (const RingLayer& x, const float* L, const float* R)
@@ -472,7 +475,7 @@ void SongRenderer::playRing (const Snapshot& s, Ring& g, const RiffSnap& r, bool
     for (int k = 0; k < g.numLayers; ++k)
     {
         auto& x = g.layers[(size_t) k];
-        withPlugins += x.plugs && x.layer != g.liveLayer && (size_t) x.layer < r.layerPlugins.size() && anyPlaying (r.layerPlugins[(size_t) x.layer]);
+        withPlugins += x.plugs && ! g.isLive (x.layer) && (size_t) x.layer < r.layerPlugins.size() && anyPlaying (r.layerPlugins[(size_t) x.layer]);
         room4all = room4all && laneBuf[(size_t) k].load() != nullptr;
     }
     if (auto* pool = workers.load(); pool != nullptr && plugsOpen && room4all && g.numLayers >= 2 && withPlugins >= parallelFrom)
@@ -610,6 +613,11 @@ void SongRenderer::renderPart (const Snapshot& s, Transport& t, float* L, float*
             // (you're playing through one of its layers' plugins: they ring on there. Looked up every block: once you've
             // chosen another layer or riff, they're the ring's again)
             g.liveLayer = liveAt >= 0 && &s.riffs[(size_t) juce::jmin (liveAt / kMaxLayers, (int) s.riffs.size() - 1)] == r ? liveAt % kMaxLayers : -1;
+            for (size_t a = 0; a < alsoL.size(); ++a)
+            {   // (2.4.6: the same for the other inputs that are heard through a layer)
+                const int at = alsoL[a] != nullptr ? s.liveAlso[a].load() : -1;
+                g.liveAlso[a] = at >= 0 && &s.riffs[(size_t) juce::jmin (at / kMaxLayers, (int) s.riffs.size() - 1)] == r ? at % kMaxLayers : -1;
+            }
             playRing (s, g, *r, k == drumsTo, k == bassTo, gate.open, n);
         }
         if (drumsTo >= 0) { std::fill (busL.begin(), busL.begin() + n, 0.0f); std::fill (busR.begin(), busR.begin() + n, 0.0f); }
@@ -681,9 +689,10 @@ void SongRenderer::renderPart (const Snapshot& s, Transport& t, float* L, float*
 }
 
 // ---- the live guitar through a layer's FX and plugins
-bool SongRenderer::hasLiveChain (const Snapshot& s)
+bool SongRenderer::hasLiveChain (const Snapshot& s) { return hasLiveChain (s, s.live.load()); }
+
+bool SongRenderer::hasLiveChain (const Snapshot& s, int at)
 {
-    const int at = s.live.load();
     if (at < 0 || at / kMaxLayers >= (int) s.riffs.size()) return false;
     const auto& r = s.riffs[(size_t) (at / kMaxLayers)];
     const auto i = (size_t) (at % kMaxLayers);
@@ -694,6 +703,15 @@ void SongRenderer::startLive (const Snapshot& s)
 {
     livePos = 0;
     liveRiff = nullptr; liveLayer = -1;
+    for (size_t k = 0; k < alsoLive.size(); ++k)
+    {   // 2.4.6: the other inputs
+        auto& v = alsoLive[k];
+        v.pos = 0; v.riff = nullptr; v.layer = -1;
+        const int also = s.liveAlso[k].load();
+        if (alsoL[k] == nullptr || ! hasLiveChain (s, also)) continue;
+        v.riff = &s.riffs[(size_t) (also / kMaxLayers)];
+        v.layer = also % kMaxLayers;
+    }
     const int at = s.live.load();
     if (liveL == nullptr || at < 0 || ! hasLiveChain (s)) return;
     liveRiff = &s.riffs[(size_t) juce::jmin (at / kMaxLayers, (int) s.riffs.size() - 1)];
@@ -702,22 +720,28 @@ void SongRenderer::startLive (const Snapshot& s)
 
 void SongRenderer::liveUpTo (const Snapshot& s, int end)
 {
-    if (liveL == nullptr || end <= livePos) return;
-    const int from = livePos, n = end - from;
-    livePos = end;
-    juce::FloatVectorOperations::copy (tmpL.data(), liveL + from, n);
-    juce::FloatVectorOperations::copy (tmpR.data(), liveR + from, n);
-    float gl = 1.0f, gr = 1.0f;
-    if (liveRiff != nullptr)
+    // (one input: yours, or since 2.4.6 one of the others that record along)
+    auto one = [&] (const float* inL, const float* inR, const RiffSnap* riff, int layer, int& pos, FxProcessor* fx)
     {
-        const auto i = (size_t) liveLayer;
-        const PlugGate gate (plugLock);   // (a mixdown has the plugins: without them for a moment)
-        laneFx (liveFx.get(), &liveRiff->layerFx[i], gate.open ? &liveRiff->layerPlugins[i] : nullptr,
-                tmpL.data(), tmpR.data(), n, timeIn (liveRiff, from), s.plugBlock, *scratch[0]);
-        gl = liveRiff->faderL[i]; gr = liveRiff->faderR[i];
-    }
-    juce::FloatVectorOperations::addWithMultiply (blockL + from, tmpL.data(), gl, n);
-    juce::FloatVectorOperations::addWithMultiply (blockR + from, tmpR.data(), gr, n);
+        if (inL == nullptr || end <= pos) return;
+        const int from = pos, n = end - from;
+        pos = end;
+        juce::FloatVectorOperations::copy (tmpL.data(), inL + from, n);
+        juce::FloatVectorOperations::copy (tmpR.data(), inR + from, n);
+        float gl = 1.0f, gr = 1.0f;
+        if (riff != nullptr)
+        {
+            const auto i = (size_t) layer;
+            const PlugGate gate (plugLock);   // (a mixdown has the plugins: without them for a moment)
+            laneFx (fx, &riff->layerFx[i], gate.open ? &riff->layerPlugins[i] : nullptr,
+                    tmpL.data(), tmpR.data(), n, timeIn (riff, from), s.plugBlock, *scratch[0]);
+            gl = riff->faderL[i]; gr = riff->faderR[i];
+        }
+        juce::FloatVectorOperations::addWithMultiply (blockL + from, tmpL.data(), gl, n);
+        juce::FloatVectorOperations::addWithMultiply (blockR + from, tmpR.data(), gr, n);
+    };
+    one (liveL, liveR, liveRiff, liveLayer, livePos, liveFx.get());
+    for (size_t k = 0; k < alsoLive.size(); ++k) one (alsoL[k], alsoR[k], alsoLive[k].riff, alsoLive[k].layer, alsoLive[k].pos, alsoLive[k].fx.get());
 }
 
 void SongRenderer::renderLive (const Snapshot& s, float* L, float* R, int n)
@@ -950,7 +974,7 @@ void SongRenderer::renderSegmentChunk (const Snapshot& s, Transport& t, const Ri
         int numJobs = 0, withPlugins = 0;
         for (int i = 0; i < (int) r.takes.size() && i < (int) r.gainL.size() && i < kMaxLayers; ++i)
         {
-            if (! r.takes[(size_t) i] || i == muteTrack || (i == previewTrack && t.mode == PlayMode::loop)) continue;
+            if (! r.takes[(size_t) i] || i == muteTrack || i == muteAlso[0] || i == muteAlso[1] || (i == previewTrack && t.mode == PlayMode::loop)) continue;
             if (r.gainL[(size_t) i] == 0 && r.gainR[(size_t) i] == 0) continue;
             FxProcessor* fx = nullptr; bool plugs = false;
             if (laneWork (i, fx, plugs) && laneBuf[(size_t) i].load() != nullptr) { jobs[(size_t) numJobs++] = i; withPlugins += plugs ? 1 : 0; }
@@ -974,6 +998,7 @@ void SongRenderer::renderSegmentChunk (const Snapshot& s, Transport& t, const Ri
     {
         const auto& take = r.takes[(size_t) i];
         if (! take) continue;
+        if (i == muteAlso[0] || i == muteAlso[1]) continue;   // (2.4.6: it records along with muteTrack)
         const auto* env = i < (int) r.env.size() && ! r.env[(size_t) i].empty() ? &r.env[(size_t) i] : nullptr;
         if (i == muteTrack)
         {
@@ -1219,6 +1244,14 @@ void SongRenderer::playLane (const RiffSnap& r, juce::int64 pos, int i, FxProces
         livePos = chunkBase + n;
         if (liveFx != nullptr) liveFx->idle();
     }
+    for (size_t k = 0; k < alsoLive.size(); ++k)
+        if (auto& v = alsoLive[k]; alsoL[k] != nullptr && &r == v.riff && i == v.layer)
+        {   // (2.4.6: or one of the other inputs is)
+            juce::FloatVectorOperations::add (L, alsoL[k] + chunkBase, n);
+            juce::FloatVectorOperations::add (R, alsoR[k] + chunkBase, n);
+            v.pos = chunkBase + n;
+            if (v.fx != nullptr) v.fx->idle();
+        }
     if (fx != nullptr) { fx->process (r.layerFx[(size_t) i], L, R, n, r.tempo); fxUsed[(size_t) i] = true; }   // (FX sync to quarter notes)
     if (plugs) runPlugins (r.layerPlugins[(size_t) i], L, R, n, timeIn (&r, chunkBase), renderSr, block, sc);
     if (i < (int) r.filters.size() && i < kMaxLayers)
@@ -1536,6 +1569,7 @@ AudioEngine::AudioEngine()
     rackNode = graph->addNode (std::move (rp));
     rewire();
     fx.setSize (2, 8192); mix.setSize (2, 8192); dryIn.setSize (1, 8192); previewIn.setSize (1, 8192);
+    for (auto& c : also) c.io.setSize (3, 8192);
     renderer.prepare (48000.0);
     snap = std::make_shared<Snapshot>();
     startTimerHz (30);
@@ -1633,7 +1667,7 @@ void AudioEngine::setProject (Project* p)
     }
     rackRiffId = p->riffs.empty() ? juce::String() : p->riffs.front().id;
     applyRackFor (rackRiffId, true);
-    rackProc->setTempo (p->riffs.empty() ? p->bpm : p->riffs.front().bpm);
+    eachRack ([&] (AmpRackProcessor& rk) { rk.setTempo (p->riffs.empty() ? p->bpm : p->riffs.front().bpm); });
     projectChanged();
 }
 
@@ -1758,7 +1792,7 @@ void AudioEngine::releaseKit (const juce::String& id)
 void AudioEngine::applyRackFor (const juce::String& riffId, bool force)
 {
     if (project == nullptr || (! force && riffId == appliedRackRiff)) return;
-    if (auto* r = project->findRiff (riffId)) { rackProc->setSettings (r->rack); appliedRackRiff = riffId; }
+    if (auto* r = project->findRiff (riffId)) { eachRack ([&] (AmpRackProcessor& rk) { rk.setSettings (r->rack); }); appliedRackRiff = riffId; }
 }
 
 void AudioEngine::setRackRiff (const juce::String& riffId)
@@ -1783,7 +1817,7 @@ void AudioEngine::projectChanged()
         // load every NAM capture and IR the song's riffs use, so riff changes never wait on a file
         std::vector<RackSettings> tones;
         for (auto& r : project->riffs) tones.push_back (r.rack);
-        rackProc->useTones (tones);
+        eachRack ([&] (AmpRackProcessor& rk) { rk.useTones (tones); });
     }
     renderer.room.setRoom (project->drumRoom);   // loads in the background if it changed
     syncLayerPlugins();
@@ -1791,7 +1825,7 @@ void AudioEngine::projectChanged()
                              &layerPlugs, layerPlugBlock);
     renderer.ensureLayerFx (ns->fxLayers, ns->ringFx);   // (before it plays: this allocates)
     if (LaneWorkers::available && ns->parallel) renderer.ensureWorkers (juce::jmax (ns->fxLayers, ns->plugLayers));   // (so do these, the first time)
-    ns->live.store (Snapshot::liveOf (ns->indexOf (monitorRiffId), monitorLayer));
+    liveInto (*ns);
     std::shared_ptr<Snapshot> old;
     { const juce::SpinLock::ScopedLockType sl (snapLock); old = snap; snap = ns; }
     {
@@ -1816,7 +1850,57 @@ void AudioEngine::setMonitorLayer (const juce::String& riffId, int layer)
     monitorRiffId = riffId; monitorLayer = layer;
     std::shared_ptr<Snapshot> s;
     { const juce::SpinLock::ScopedLockType sl (snapLock); s = snap; }
-    if (s != nullptr) s->live.store (Snapshot::liveOf (s->indexOf (riffId), layer));
+    if (s != nullptr) liveInto (*s);
+}
+
+void AudioEngine::liveInto (Snapshot& s) const
+{
+    const int riff = s.indexOf (monitorRiffId);
+    s.live.store (Snapshot::liveOf (riff, monitorLayer));
+    // 2.4.6: the other inputs, each through its own layer of the same riff (a layer has one of each plugin: not twice)
+    for (size_t k = 0; k < also.size(); ++k)
+    {
+        const int layer = also[k].layer;
+        bool twice = layer == monitorLayer;
+        for (size_t j = 0; j < k; ++j) twice |= also[j].layer == layer;
+        s.liveAlso[k].store (twice ? -1 : Snapshot::liveOf (riff, layer));
+    }
+}
+
+void AudioEngine::setAlsoInputs (const std::vector<AlsoInput>& inputs)
+{
+    if (recActive.load() || recDone.load()) return;   // (a recording keeps what it started with)
+    for (size_t k = 0; k < also.size(); ++k)
+    {
+        auto& c = also[k];
+        if (k >= inputs.size() || inputs[k].layer < 0) { c.on.store (false); c.layer = -1; continue; }
+        c.layer = inputs[k].layer;
+        c.input.store (juce::jmax (-1, inputs[k].input));
+        if (c.on.load()) continue;
+        // It was idle, or it's new: the tone and tempo the AMP RACK has right now (while idle it missed the riffs that
+        // played), and for a new one the captures and IRs the song uses
+        if (c.rack == nullptr)
+        {
+            c.rack = std::make_unique<AmpRackProcessor>();
+            c.rack->setSettings (rackProc->getSettings());
+            if (project != nullptr)
+            {
+                std::vector<RackSettings> tones;
+                for (auto& r : project->riffs) tones.push_back (r.rack);
+                c.rack->useTones (tones);
+            }
+            const double sr = sampleRate.load();
+            c.rack->setPlayConfigDetails (2, 2, sr, maxBlock);
+            c.rack->prepareToPlay (sr, maxBlock);
+        }
+        c.rack->setSettings (rackProc->getSettings());
+        c.rack->setTempo (rackProc->getTempo());
+        c.peak.store (0.0f);
+        c.on.store (true);
+    }
+    std::shared_ptr<Snapshot> s;
+    { const juce::SpinLock::ScopedLockType sl (snapLock); s = snap; }
+    if (s != nullptr) liveInto (*s);   // (you hear each through its own layer's FX and plugins)
 }
 
 // ---------------------------------------------------------------- transport
@@ -1958,7 +2042,7 @@ void AudioEngine::setLoopRiff (const juce::String& id)
 }
 
 bool AudioEngine::record (int track, const juce::String& riffId, juce::String& error, bool loop, bool hearTakes,
-                          juce::int64 punchFrom, juce::int64 punchTo, juce::int64 startAt, juce::int64 stopAt)
+                          juce::int64 punchFrom, juce::int64 punchTo, juce::int64 startAt, juce::int64 stopAt, bool along)
 {
     if (! project) return false;
     if (! inputOn.load()) { error = "Turn on your guitar input first"; return false; }
@@ -1980,6 +2064,26 @@ bool AudioEngine::record (int track, const juce::String& riffId, juce::String& e
     recRiffId = riffId; recTrack = track; recOffset = preroll + lat; recLength = length;
     // the dry guitar is taken before the rack and plugins, so it doesn't have their latency
     recDryOffset = std::max<juce::int64> (0, recOffset - processingLatency());
+    // 2.4.6: the layers that record along (setAlsoInputs), on single takes: each has its own rack's latency, and no plugins'
+    const bool punching = ! loop && punchTo > punchFrom && punchFrom >= 0;
+    for (auto& c : also)
+    {
+        c.recording = false;
+        const auto* pr = project->findRiff (riffId);
+        const int layers = pr != nullptr ? pr->numLayers() : 0;
+        if (! along || loop || punching || ! c.on.load() || c.layer < 0 || c.layer >= layers || c.layer == track) continue;
+        bool twice = false;
+        for (auto& o : also) twice |= &o != &c && o.recording && o.recTrack == c.layer;
+        if (twice) continue;
+        const int rackLat = c.rack->latencyNow();
+        const juce::int64 alsoLat = juce::jlimit ((juce::int64) 0, lat, lat - processingLatency() + rackLat);   // (never past the armed layer's: the pass ends by it)
+        c.rec.setSize (3, (int) size, false, true, false);
+        c.rec.clear();
+        c.recTrack = c.layer;
+        c.recOffset = preroll + alsoLat;
+        c.recDryOffset = std::max<juce::int64> (0, c.recOffset - rackLat);
+        c.recording = true;
+    }
     reampTrack.store (-1);   // recording ends HEAR IT
     recLoop = loop; recLat = lat; recLoopPasses = 0; recWritten.store (0);
     recHearTakes = loop && hearTakes; recMuted.store (track);
@@ -2094,28 +2198,36 @@ void AudioEngine::timerCallback()
                 }
             }
         }
-    rackProc->collectGarbage();
+    eachRack ([] (AmpRackProcessor& rk) { rk.collectGarbage(); });
     rackLatencyNow.store (processingLatency());
     if (recLoop && recActive.load()) harvestLoop (false);
     if (! recActive.load() && diskWet != nullptr) closeRecordingFiles();   // (the take's done: its files are finished)
     if (recDone.load())
     {
         juce::AudioBuffer<float> copy, dry;
+        std::array<juce::AudioBuffer<float>, maxAlso> alsoCopy, alsoDry;   // 2.4.6: the layers that recorded along
+        // the riff's length out of what came in: the take from `offset`, its dry guitar from `dryOffset`
+        auto lift = [this] (const juce::AudioBuffer<float>& from, juce::int64 offset, juce::int64 dryOffset,
+                            juce::AudioBuffer<float>& wet, juce::AudioBuffer<float>& dryOut)
+        {
+            const int len = (int) std::min<juce::int64> (recLength, from.getNumSamples() - offset);
+            if (len <= 0) return;
+            wet.setSize (2, (int) recLength);
+            wet.clear();
+            for (int ch = 0; ch < 2; ++ch) wet.copyFrom (ch, 0, from, ch, (int) offset, len);
+            dryOut.setSize (1, (int) recLength);
+            dryOut.clear();
+            const int dlen = (int) std::min<juce::int64> (recLength, from.getNumSamples() - dryOffset);
+            if (dlen > 0) dryOut.copyFrom (0, 0, from, 2, (int) dryOffset, dlen);
+        };
         {
             const juce::SpinLock::ScopedLockType tl (transportLock);
             recDone.store (false);
-            const int len = (int) std::min<juce::int64> (recLength, recBuffer.getNumSamples() - recOffset);
-            if (len > 0)
-            {
-                copy.setSize (2, (int) recLength);
-                copy.clear();
-                for (int ch = 0; ch < 2; ++ch) copy.copyFrom (ch, 0, recBuffer, ch, (int) recOffset, len);
-                dry.setSize (1, (int) recLength);
-                dry.clear();
-                const int dlen = (int) std::min<juce::int64> (recLength, recBuffer.getNumSamples() - recDryOffset);
-                if (dlen > 0) dry.copyFrom (0, 0, recBuffer, 2, (int) recDryOffset, dlen);
-            }
+            lift (recBuffer, recOffset, recDryOffset, copy, dry);
+            for (size_t k = 0; k < also.size(); ++k)
+                if (also[k].recording) lift (also[k].rec, also[k].recOffset, also[k].recDryOffset, alsoCopy[k], alsoDry[k]);
         }
+        recAlsoLayers.clear();
         if (copy.getNumSamples() > 0 && project)
             if (auto* r = project->findRiff (recRiffId))
             {
@@ -2124,9 +2236,20 @@ void AudioEngine::timerCallback()
                 project->takes[id] = { std::make_shared<juce::AudioBuffer<float>> (std::move (copy)), sampleRate.load(),
                                        std::make_shared<juce::AudioBuffer<float>> (std::move (dry)) };
                 r->takes[(size_t) recTrack] = id;
+                for (size_t k = 0; k < also.size(); ++k)
+                {
+                    const int layer = also[k].recTrack;
+                    if (alsoCopy[k].getNumSamples() <= 0 || layer < 0 || layer >= r->numLayers()) continue;
+                    const auto alsoId = newId();
+                    project->takes[alsoId] = { std::make_shared<juce::AudioBuffer<float>> (std::move (alsoCopy[k])), sampleRate.load(),
+                                               std::make_shared<juce::AudioBuffer<float>> (std::move (alsoDry[k])) };
+                    r->takes[(size_t) layer] = alsoId;
+                    recAlsoLayers.push_back (layer);
+                }
                 projectChanged();
                 if (onTakeRecorded) onTakeRecorded (recRiffId, recTrack, id, old);
             }
+        for (auto& c : also) { c.recording = false; c.rec.setSize (0, 0); }   // (their buffers aren't kept: a riff can be minutes long)
     }
     if (transportEnded.exchange (false) && onTransportChanged) onTransportChanged();
     // While playing, the audio thread switches the tone at each riff; once stopped, go back to
@@ -2161,6 +2284,8 @@ void AudioEngine::audioDeviceAboutToStart (juce::AudioIODevice* dev)
     maxBlock = juce::jlimit (32, 8192, dev->getCurrentBufferSizeSamples());
     graph->setPlayConfigDetails (2, 2, sr, maxBlock);
     graph->prepareToPlay (sr, maxBlock);
+    for (auto& c : also)
+        if (c.rack != nullptr) { c.rack->setPlayConfigDetails (2, 2, sr, maxBlock); c.rack->prepareToPlay (sr, maxBlock); }
     renderer.prepare (sr);
     if (livePlayer != nullptr) livePlayer->prepare (sr, maxBlock);
     if (liveBass != nullptr) liveBass->prepare (sr, maxBlock);
@@ -2400,6 +2525,7 @@ juce::String AudioEngine::latencyReport (int extraOffsetMs, juce::AudioIODevice*
 
 juce::StringArray AudioEngine::activeInputNames()
 {
+    if (inputNamesForTesting) return inputNamesForTesting();
     juce::StringArray out;
     if (auto* dev = deviceManager.getCurrentAudioDevice())
     {
@@ -2464,10 +2590,11 @@ void AudioEngine::processChunk (const float* const* in, int numIn, float* const*
     float pk = 0;
     if (inputOn.load() && numIn > 0)
     {
-        const int ch = inputChannel.load();
+        const int own = armedInput.load();   // (2.4.6: the armed layer's, if one was chosen for it: silent if it isn't on)
+        const int ch = own != LayerMix::defaultInput ? own : inputChannel.load();
         const float* a = nullptr; const float* b = nullptr;
         if (ch < 0 && numIn > 1) { a = in[0]; b = in[1]; }
-        else a = in[juce::jlimit (0, numIn - 1, ch < 0 ? 0 : ch)];
+        else if (own == LayerMix::defaultInput || ch < numIn) a = in[juce::jlimit (0, numIn - 1, ch < 0 ? 0 : ch)];
         const float g = inputGain.load();
         for (int i = 0; i < n; ++i)
         {
@@ -2509,6 +2636,43 @@ void AudioEngine::processChunk (const float* const* in, int numIn, float* const*
         live = snap != nullptr && SongRenderer::hasLiveChain (*snap);
     }
     if (live) playRack();
+    // ---- 2.4.6: the other inputs that record along (setAlsoInputs), each through an AMP RACK of its own. Then you hear
+    // them like your own: through the FX and plugins of their own layers if those have any on, or straight (below).
+    std::array<bool, maxAlso> alsoOn {}, alsoLive {}, alsoHeard {};
+    for (size_t k = 0; k < also.size(); ++k)
+    {
+        auto& c = also[k];
+        if (! c.on.load()) continue;
+        alsoOn[k] = true;
+        float* a0 = c.io.getWritePointer (0); float* a1 = c.io.getWritePointer (1); float* ad = c.io.getWritePointer (2);
+        const int ch = c.input.load();
+        const int from = juce::jmax (0, ch);
+        if (inputOn.load() && from < numIn && in[from] != nullptr)
+        {
+            const bool mixed = ch < 0 && numIn > 1 && in[1] != nullptr;   // (the mix of the first two)
+            juce::FloatVectorOperations::copyWithMultiply (a0, in[from] + off, inputGain.load() * (mixed ? 0.5f : 1.0f), n);
+            if (mixed) juce::FloatVectorOperations::addWithMultiply (a0, in[1] + off, inputGain.load() * 0.5f, n);
+            if (const float apk = c.io.getMagnitude (0, 0, n); apk > c.peak.load()) c.peak.store (apk);
+        }
+        else juce::FloatVectorOperations::clear (a0, n);
+        juce::FloatVectorOperations::copy (ad, a0, n);
+        juce::FloatVectorOperations::copy (a1, a0, n);
+        juce::AudioBuffer<float> view (c.io.getArrayOfWritePointers(), 2, n);
+        midi.clear();
+        c.rack->processBlock (view, midi);
+    }
+    if (monitor.load() && inputOn.load() && (alsoOn[0] || alsoOn[1]))
+    {
+        const juce::SpinLock::ScopedLockType sl (snapLock);
+        for (size_t k = 0; k < also.size(); ++k)
+            alsoLive[k] = alsoOn[k] && snap != nullptr && SongRenderer::hasLiveChain (*snap, snap->liveAlso[k].load());
+    }
+    const bool anyAlsoLive = alsoLive[0] || alsoLive[1];
+    auto alsoToRenderer = [&]
+    {
+        for (size_t k = 0; k < also.size(); ++k)
+            if (alsoLive[k]) { renderer.alsoL[k] = also[k].io.getReadPointer (0); renderer.alsoR[k] = also[k].io.getReadPointer (1); alsoHeard[k] = true; }
+    };
     bool liveHeard = false, rendered = false;
     {
         const juce::SpinLock::ScopedLockType tl (transportLock);
@@ -2524,23 +2688,33 @@ void AudioEngine::processChunk (const float* const* in, int numIn, float* const*
                 renderer.dryOut = pv;
                 renderer.dryLead = rackLatencyNow.load();
                 if (live) { renderer.liveL = f0; renderer.liveR = f1; liveHeard = true; }
+                alsoToRenderer();
                 rendered = true;
+                for (size_t k = 0; k < also.size(); ++k)   // (the layers that record along are silent too)
+                    renderer.muteAlso[k] = recActive.load() && also[k].recording ? also[k].recTrack : -1;
                 renderer.render (*s, transport, L, R, n, recActive.load() ? recMuted.load() : -1, true);
                 renderer.previewTrack = -1; renderer.dryOut = nullptr;
                 renderer.liveL = renderer.liveR = nullptr;
+                renderer.alsoL = renderer.alsoR = { nullptr, nullptr };
                 // tempo-synced effects follow the riff that's playing
                 const int cur = transport.curRiff >= 0 ? transport.curRiff : transport.prevRiff;
                 if (cur >= 0 && cur < (int) s->riffs.size() && s->riffs[(size_t) cur].tempo != rackTempo)
-                { rackTempo = s->riffs[(size_t) cur].tempo; rackProc->setTempo (rackTempo); }
+                {
+                    rackTempo = s->riffs[(size_t) cur].tempo; rackProc->setTempo (rackTempo);
+                    for (auto& c : also) if (c.on.load()) c.rack->setTempo (rackTempo);
+                }
                 // ...and so does the guitar's tone (AMP RACK tones are per riff)
                 if (cur >= 0 && cur < (int) s->riffs.size() && cur != rackRiffIdx)
-                { rackRiffIdx = cur; const auto& rr = s->riffs[(size_t) cur]; rackProc->setSettings (rr.rack, rr.rackPlan, rr.rackAmpsOn); rackFollowsPlayback.store (true); }
+                {
+                    rackRiffIdx = cur; const auto& rr = s->riffs[(size_t) cur]; rackProc->setSettings (rr.rack, rr.rackPlan, rr.rackAmpsOn); rackFollowsPlayback.store (true);
+                    for (auto& c : also) if (c.on.load()) c.rack->setSettings (rr.rack, rr.rackPlan, rr.rackAmpsOn);
+                }
                 if (transport.ended && transport.mode != PlayMode::recordOnce) 
                 {
                     if (! ringOut) { playing.store (false); transportEnded.store (true); ringOut = true; ringAge = ringQuiet = 0; }
                     const double rate = s->sr, end = SongRenderer::maxRing * rate, fade = rate;
                     const float peak = juce::jmax (mix.getMagnitude (0, 0, n), mix.getMagnitude (1, 0, n));
-                    if (! live && (double) (ringAge + n) > end - fade)
+                    if (! live && ! anyAlsoLive && (double) (ringAge + n) > end - fade)
                     {
                         auto level = [&] (juce::int64 at) { return (float) juce::jlimit (0.0, 1.0, (end - (double) at) / fade); };
                         for (int c = 0; c < 2; ++c) mix.applyGainRamp (c, 0, n, level (ringAge), level (ringAge + n));
@@ -2551,16 +2725,17 @@ void AudioEngine::processChunk (const float* const* in, int numIn, float* const*
                 }
             }
         }
-        else if (live)
+        else if (live || anyAlsoLive)
         {
             std::shared_ptr<Snapshot> s;
             { const juce::SpinLock::ScopedLockType sl (snapLock); s = snap; }
             if (s)
             {
-                renderer.liveL = f0; renderer.liveR = f1;
+                if (live) { renderer.liveL = f0; renderer.liveR = f1; liveHeard = true; }
+                alsoToRenderer();
                 renderer.renderLive (*s, L, R, n);
                 renderer.liveL = renderer.liveR = nullptr;
-                liveHeard = true;
+                renderer.alsoL = renderer.alsoR = { nullptr, nullptr };
             }
         }
     }
@@ -2575,6 +2750,14 @@ void AudioEngine::processChunk (const float* const* in, int numIn, float* const*
         juce::FloatVectorOperations::add (L, f0, n);
         juce::FloatVectorOperations::add (R, f1, n);
     }
+
+    // (2.4.6: the other inputs too)
+    for (size_t k = 0; k < also.size(); ++k)
+        if (alsoOn[k] && ! alsoHeard[k] && monitor.load() && inputOn.load())
+        {
+            juce::FloatVectorOperations::add (L, also[k].io.getReadPointer (0), n);
+            juce::FloatVectorOperations::add (R, also[k].io.getReadPointer (1), n);
+        }
 
     // ---- recording: the guitar after the rack and plugins (channels 0-1), and before them (channel 2)
     {
@@ -2598,6 +2781,11 @@ void AudioEngine::processChunk (const float* const* in, int numIn, float* const*
         {
             const int m = (int) std::min<juce::int64> (n, recBuffer.getNumSamples() - recPos);
             if (m > 0) { recBuffer.copyFrom (0, (int) recPos, f0, m); recBuffer.copyFrom (1, (int) recPos, f1, m); recBuffer.copyFrom (2, (int) recPos, d, m); }
+            for (auto& c : also)   // 2.4.6: the layers that record along, each into a buffer of its own
+            {
+                const int k = c.recording && c.on.load() ? (int) std::min<juce::int64> (n, c.rec.getNumSamples() - recPos) : 0;
+                for (int chn = 0; chn < 3 && k > 0; ++chn) c.rec.copyFrom (chn, (int) recPos, c.io.getReadPointer (chn), k);
+            }
             writeRecordingFiles (f0, f1, d, n);
             recPos += n;
             if (recPos >= recTarget) { recActive.store (false); recDone.store (true); playing.store (false); transportEnded.store (true); }

@@ -133,6 +133,8 @@ struct Snapshot
     // The layer the live guitar is heard through, its FX and plugins: liveOf (riff index, layer), or -1. Unlike the
     // rest it can change while the snapshot plays (AudioEngine::setMonitorLayer).
     std::atomic<int> live { -1 };
+    // 2.4.6: the same for the other inputs that record along (AudioEngine::setAlsoInputs), each through its own layer
+    std::array<std::atomic<int>, 2> liveAlso { { { -1 }, { -1 } } };
     static int liveOf (int riff, int layer) { return riff < 0 || layer < 0 || layer >= kMaxLayers ? -1 : riff * kMaxLayers + layer; }
     int indexOf (const juce::String& id) const
     {
@@ -186,8 +188,9 @@ public:
             for (auto& p : stageOwned) p = std::make_unique<FxProcessor>();
             riffFx = stageOwned[0].get(); drumFx = stageOwned[1].get(); bassFx = stageOwned[2].get();
             liveFx = std::make_unique<FxProcessor>();
+            for (auto& v : alsoLive) v.fx = std::make_unique<FxProcessor>();
         }
-        for (auto* p : { riffFx, songFx.get(), drumFx, bassFx, liveFx.get() }) p->prepare (sr, busSize);
+        for (auto* p : { riffFx, songFx.get(), drumFx, bassFx, liveFx.get(), alsoLive[0].fx.get(), alsoLive[1].fx.get() }) p->prepare (sr, busSize);
         for (auto* v : { &layerFxOwned, &spareOwned }) for (auto& p : *v) if (p != nullptr) p->prepare (sr, busSize);
     }
     void reset()
@@ -196,7 +199,7 @@ public:
         songClock = {};
         dropRings();
         // FX: whatever's on starts clean (cheap: see FxProcessor::idle)
-        if (riffFx != nullptr) for (auto* p : { riffFx, songFx.get(), drumFx, bassFx, liveFx.get() }) p->idle();
+        if (riffFx != nullptr) for (auto* p : { riffFx, songFx.get(), drumFx, bassFx, liveFx.get(), alsoLive[0].fx.get(), alsoLive[1].fx.get() }) p->idle();
         for (auto& p : layerFx) if (auto* f = p.load()) f->idle();
         for (auto& f : layerFilter) f.reset();
         for (auto& b : layerBalance) b.reset();
@@ -235,10 +238,16 @@ public:
     float* dryOut = nullptr;
     // Punch-in: the muted layer is only silent in [punchFrom, punchTo) of the riff (-1: all of it)
     juce::int64 punchFrom = -1, punchTo = -1;
+    // 2.4.6: more layers that are silent, all through (they record at the same time as muteTrack; -1: none)
+    std::array<int, 2> muteAlso { -1, -1 };
     // The live guitar (after the rack), for as many samples as render() gets: heard through the FX and plugins of the
     // layer in Snapshot::live, then its fader. If that layer's take is playing they go through together. Null: none.
     const float* liveL = nullptr; const float* liveR = nullptr;
     static bool hasLiveChain (const Snapshot&);   // does that layer have FX or plugins on?
+    // 2.4.6: the other inputs that record along (each after a rack of its own), heard the same way through the layers
+    // in Snapshot::liveAlso
+    std::array<const float*, 2> alsoL { nullptr, nullptr }, alsoR { nullptr, nullptr };
+    static bool hasLiveChain (const Snapshot&, int at);   // (at: as Snapshot::live)
     void renderLive (const Snapshot&, float* L, float* R, int n);   // the same while nothing plays: adds it into L/R
     void allNotesOff();     // next render() starts with all notes off (after stopping)
     void idle (int n);      // a block without playback: just sends the note-offs that are due
@@ -266,6 +275,8 @@ private:
         double quarter = 0, seconds = 0;                               // when it ended, on the plugins' clock (PlugTime)
         juce::int64 cutAt = -1;                                        // (age) three newer riffs ring already: it fades out from here (-1: no)
         int liveLayer = -1;                                            // you're playing through this layer's plugins right now: they ring on there
+        std::array<int, 2> liveAlso { -1, -1 };                        // (2.4.6: and so are the other inputs, through these)
+        bool isLive (int layer) const { return layer == liveLayer || layer == liveAlso[0] || layer == liveAlso[1]; }
         int numLayers = 0;
         std::array<RingLayer, kMaxLayers> layers;
     };
@@ -330,6 +341,8 @@ private:
     const RiffSnap* liveRiff = nullptr;
     int liveLayer = -1, livePos = 0;
     std::unique_ptr<FxProcessor> liveFx;   // the layer's FX while its take isn't playing
+    struct AlsoLive { const RiffSnap* riff = nullptr; int layer = -1, pos = 0; std::unique_ptr<FxProcessor> fx; };
+    std::array<AlsoLive, 2> alsoLive;      // 2.4.6: the same for alsoL/R
     void startLive (const Snapshot&);
     void liveUpTo (const Snapshot&, int end);   // on its own, from livePos to end, into blockL/R
     std::unique_ptr<LaneWorkers> workersOwned;
@@ -460,7 +473,7 @@ public:
     // before the punch), stopAt where recording stops (a beat after it; -1: the riff's end). The take is still
     // the riff's whole length, silent outside what was played.
     bool record (int track, const juce::String& riffId, juce::String& error, bool loop = false, bool hearTakes = false,
-                 juce::int64 punchFrom = -1, juce::int64 punchTo = -1, juce::int64 startAt = 0, juce::int64 stopAt = -1);
+                 juce::int64 punchFrom = -1, juce::int64 punchTo = -1, juce::int64 startAt = 0, juce::int64 stopAt = -1, bool along = true);   // (along: with the layers of setAlsoInputs)
     bool isLoopRecording() const { return recLoop && recActive.load(); }
     // MUTE flipped during loop recording: whether the takes already recorded play under the next.
     void setLoopHearTakes (bool hear);
@@ -502,11 +515,25 @@ public:
     bool isInputEnabled() const { return inputOn.load(); }
     void setInputChannel (int c) { inputChannel.store (c); }   // index into active inputs, -1 = mix of first two
     int getInputChannel() const { return inputChannel.load(); }
+    // 2.4.6: the armed layer's own input, in place of inputChannel (LayerMix::input; its defaultInput: it has none)
+    void setArmedInput (int c) { armedInput.store (c); }
     void setMonitor (bool b) { monitor.store (b); }
     bool getMonitor() const { return monitor.load(); }
     // The layer you hear yourself through while monitoring (the armed one): after the rack and PLUGINS, the guitar goes
     // through its FX, its plugins and its fader. Takes are recorded without them: they're on the layer when it plays.
     void setMonitorLayer (const juce::String& riffId, int layer);   // (layer -1: none)
+    // 2.4.6: more layers that record at the same time as the armed one (maxAlso more at most), each from an input of its
+    // own (as setInputChannel's: an index into the active inputs, or -1) and through an AMP RACK of its own, with the riff's
+    // tone like the first. Not through PLUGINS: there's one of each of those. While monitoring you hear them too, each
+    // through the FX, the plugins and the fader of its own layer, like the first (setMonitorLayer has the riff).
+    // record() takes them along on single takes (not TAKES: LOOP, not a punch-in): each gets a take of its own, and
+    // onTakeRecorded comes once, for the armed layer (alsoRecorded() has the others). Message thread; while a
+    // recording runs it changes nothing.
+    struct AlsoInput { int layer = -1, input = 0; };
+    static constexpr int maxAlso = 2;
+    void setAlsoInputs (const std::vector<AlsoInput>&);
+    const std::vector<int>& alsoRecorded() const { return recAlsoLayers; }   // the layers the last take was recorded on as well
+    float takeAlsoPeak (int i) { return i >= 0 && i < maxAlso ? also[(size_t) i].peak.exchange (0.0f) : 0.0f; }
     void playDropSound (int style = 0) { dropGo.store (juce::jlimit (0, 1, style)); }   // 2.4.6: when a riff block drops into the song (0 Click-in, 1 Chirp)
     void setInputGain (float g) { inputGain.store (g); }
     void setMasterMute (bool b) { masterMute.store (b); }
@@ -543,6 +570,7 @@ public:
     juce::String latencyReport (int extraOffsetMs, juce::AudioIODevice* device = nullptr);   // (default: the open device)
     double getSampleRate() const { return sampleRate.load(); }
     juce::StringArray activeInputNames();
+    std::function<juce::StringArray()> inputNamesForTesting;   // (in place of the audio device's)
 
     // ---- 2.4.5: latency calibration. Clicks go out and come back in (a loopback cable, or the guitar
     // cable held to a headphone), and the time they take is measured. While it runs nothing else plays.
@@ -782,6 +810,7 @@ private:
     juce::int64 recDryOffset = 0;                  // the dry guitar (recBuffer channel 2) skips the rack's latency
     std::atomic<int> reampTrack { -1 };
     juce::String monitorRiffId; int monitorLayer = -1;   // message thread (the audio thread has Snapshot::live)
+    void liveInto (Snapshot&) const;                     // ...and liveAlso: the layers you hear yourself through
     std::atomic<int> rackLatencyNow { 0 };          // processingLatency(), for the audio thread (updated by the timer)
     int processingLatency() const { return juce::jmax (0, roundTripLatency() - deviceLatency.load()); }   // rack + plugins
     juce::AudioBuffer<float> dryIn, previewIn;     // audio thread: the guitar before the rack; HEAR IT's dry guitar
@@ -793,6 +822,27 @@ private:
     std::atomic<bool> recHearTakes { false };
     std::atomic<int> recMuted { -1 };              // the layer kept silent while recording (-1: none)
     void harvestLoop (bool final);
+    // 2.4.6: the other inputs that record along (setAlsoInputs)
+    struct AlsoChain
+    {
+        std::unique_ptr<AmpRackProcessor> rack;    // made the first time it's needed, then kept (message thread)
+        std::atomic<bool> on { false };            // the audio thread plays it (set once the rack is ready)
+        std::atomic<int> input { 0 };
+        std::atomic<float> peak { 0.0f };
+        int layer = -1;                            // message thread
+        juce::AudioBuffer<float> io;               // audio thread: left and right (through the rack), and the input as it came
+        juce::AudioBuffer<float> rec;              // as recBuffer: wet left, wet right, dry
+        bool recording = false;                    // set before recActive, while stopped
+        int recTrack = -1;
+        juce::int64 recOffset = 0, recDryOffset = 0;
+    };
+    std::array<AlsoChain, maxAlso> also;
+    std::vector<int> recAlsoLayers;                // message thread
+    template <typename Fn> void eachRack (Fn&& fn)   // the AMP RACK and the other inputs' own (message thread)
+    {
+        fn (*rackProc);
+        for (auto& c : also) if (c.rack != nullptr) fn (*c.rack);
+    }
 
     // 2.4.5: the RECORDINGS folder (SETTINGS > FOLDERS): while recording, the take (after the rack, stereo) and the dry
     // guitar (mono) also go to WAV files there as they come in, written by a background thread so the audio thread
@@ -823,6 +873,7 @@ private:
     bool clockRestarted = false;   // (Beta 3: a wrong speed was found and the device restarted once, by itself, to fix it)   // (the rate the first measurement suggested, waiting for the second to agree)
     std::atomic<bool> inputOn { false }, monitor { true }, masterMute { false };
     std::atomic<int> inputChannel { 0 };
+    std::atomic<int> armedInput { LayerMix::defaultInput };
     std::atomic<bool> calActive { false }, calDone { false };
     juce::AudioBuffer<float> calBuf;   // what came in (one channel)
     std::vector<float> calClick;
